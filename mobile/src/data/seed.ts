@@ -24,7 +24,14 @@ export function buildDemoSeed(today: CivilDate): AlfredData {
 
   return {
     accounts: [checking, livretA, lep],
-    pockets: defaultPockets(),
+    pockets: defaultPockets().map((pocket) => ({
+      ...pocket,
+      accountId: 'demo-cc',
+      paydayFundingCents: pocket.id === 'pocket-besoins' ? 85_000
+        : pocket.id === 'pocket-envies' ? 20_000
+        : pocket.id === 'pocket-epargne' ? 25_000 : undefined,
+      merchantPatterns: pocket.id === 'pocket-besoins' ? ['Loyer (démo)'] : undefined,
+    })),
     allocations: [
       { id: 'demo-alloc-1', pocketId: 'pocket-besoins', date: d(1), amountCents: 120_000 },
       { id: 'demo-alloc-2', pocketId: 'pocket-envies', date: d(1), amountCents: 40_000 },
@@ -44,11 +51,11 @@ export function buildDemoSeed(today: CivilDate): AlfredData {
     transfers: [],
     recurring: [
       {
-        // Paie attendue le 28 du mois précédent : elle finance le mois
-        // affiché (modèle paie-à-paie, jalon 3).
+        // Prévision salaire de DÉMO uniquement (aucun jour de paie par
+        // défaut dans l'appli : déclaration ou détection confirmée).
         id: 'demo-salaire', label: 'Salaire (démo)', kind: 'income', amountCents: 210_000,
-        accountId: 'demo-cc', intervalMonths: 1, dayOfMonth: 28,
-        startDate: dateInMonth(addMonths(month, -1), 28),
+        accountId: 'demo-cc', intervalMonths: 1,
+        startDate: dateInMonth(addMonths(month, -1), 25),
       },
       {
         id: 'demo-loyer', label: 'Loyer (démo)', kind: 'expense', amountCents: -85_000,

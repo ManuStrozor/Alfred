@@ -7,8 +7,11 @@ import { assertCivilDate } from './dates.ts';
  * Modèle cible (audit §6). Principes non négociables :
  * - un compte est une DONNÉE configurable, pas du code (LEP/Livret A/CSL
  *   sont des modèles pré-remplis, cf. templates.ts) ;
- * - une pochette/enveloppe est distincte d'un compte : déplacer de l'argent
- *   entre pochettes ne déplace rien à la banque, et inversement ;
+ * - une pochette est un sous-compte VIRTUEL tenu par Alfred, rattaché à
+ *   un compte principal de n'importe quelle banque (modèle des pockets
+ *   Revolut, généralisé) : alimentée à la paie, elle réserve l'argent des
+ *   prélèvements qui lui sont rattachés ; ce qui n'est dans aucune
+ *   pochette sur le compte principal est le reste à vivre ;
  * - un transfert est typé, montant TOUJOURS positif, source → destination
  *   (correction du signe implicite d'épargne, audit §3.2) ;
  * - montants en centimes entiers, dates civiles ;
@@ -70,6 +73,25 @@ export interface Pocket {
   color: string;
   icon?: string;
   parentId?: string;
+  /**
+   * Compte principal dont cette pochette est un sous-compte virtuel.
+   * Indépendant de la banque : Revolut ou compte lambda sans pockets,
+   * c'est Alfred qui tient la pochette. Absent = pochette globale.
+   */
+  accountId?: string;
+  /**
+   * Montant alimenté automatiquement à chaque paie (≥ 0), comme une
+   * règle « dès que la paie arrive, mettre X € dans cette pochette ».
+   * Absent/0 = pas d'alimentation automatique fixe ; les prélèvements
+   * rattachés connus sont alors réservés à la paie (voir pockets.ts).
+   */
+  paydayFundingCents?: Cents;
+  /**
+   * Organismes / abonnements rattachés : motifs cherchés dans le libellé
+   * et la contrepartie des prélèvements (ex. « EDF », « Netflix »).
+   * Un débit qui matche puise dans cette pochette.
+   */
+  merchantPatterns?: string[];
   /** Objectif d'épargne de la pochette (ex. Vacances : 1 500 €). */
   targetCents?: Cents;
   archivedAt?: CivilDate;
@@ -82,6 +104,10 @@ export interface PocketAllocation {
   date: CivilDate;
   amountCents: Cents; // positif = on alloue, négatif = on désalloue
   note?: string;
+  /** 'payday' = alimentation automatique à la paie (id déterministe, idempotent). */
+  source?: 'manual' | 'payday';
+  /** Mois financé par la paie qui a alimenté (source 'payday'). */
+  fundsMonth?: string;
 }
 
 export type TransactionSource = 'manual' | 'bank' | 'import_file' | 'adjustment';
@@ -112,6 +138,12 @@ export interface Transaction {
   status: TransactionStatus;
   /** Rapprochement : occurrence prévue que cette transaction réalise. */
   forecastOccurrenceId?: string;
+  /**
+   * Paie confirmée par l'utilisateur (déclarée, ou détection bancaire
+   * confirmée). Une paie bancaire non confirmée ne bascule jamais la
+   * période en silence : elle n'est qu'une candidate (voir period.ts).
+   */
+  payConfirmed?: boolean;
 }
 
 /**
@@ -218,6 +250,9 @@ export function validatePocketAllocation(a: PocketAllocation): PocketAllocation 
   assertCents(a.amountCents, "montant d'allocation");
   if (a.amountCents === 0) throw new Error('Allocation à 0 centime : probablement une erreur de saisie.');
   if (!a.pocketId) throw new Error('Allocation sans pochette.');
+  if (a.source === 'payday' && a.amountCents < 0) {
+    throw new Error('Une alimentation de paie est positive.');
+  }
   return a;
 }
 
@@ -251,4 +286,20 @@ export function validateRecurringForecast(f: RecurringForecast): RecurringForeca
     if (f.kind === 'expense' && f.amountCents >= 0) throw new Error('Une dépense prévue est négative (signe explicite).');
   }
   return f;
+}
+
+export function validatePocket(pocket: Pocket): Pocket {
+  if (!pocket.id) throw new Error('Pochette sans identifiant.');
+  if (!pocket.name.trim()) throw new Error('Pochette sans nom.');
+  if (!pocket.color) throw new Error('Pochette sans couleur.');
+  if (pocket.paydayFundingCents !== undefined) {
+    assertCents(pocket.paydayFundingCents, "montant d'alimentation à la paie");
+    if (pocket.paydayFundingCents < 0) {
+      throw new Error("Le montant alimenté à la paie ne peut pas être négatif.");
+    }
+  }
+  for (const pattern of pocket.merchantPatterns ?? []) {
+    if (!pattern.trim()) throw new Error('Motif de prélèvement vide dans une pochette.');
+  }
+  return pocket;
 }

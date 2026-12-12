@@ -5,7 +5,7 @@ import { useRouter } from 'expo-router';
 import { Donut, GlassCard, HeroAmount, WeatherBadge, theme } from '../../src/design/components';
 import { toForecastInput, useAlfred } from '../../src/data/store';
 import { computePayPeriodSnapshot } from '../../src/domain/period';
-import { donutByPocket } from '../../src/domain/pockets';
+import { donutByPocket, pocketReserveSummary } from '../../src/domain/pockets';
 import { balanceAt } from '../../src/domain/forecast';
 import { formatEUR } from '../../src/domain/money';
 
@@ -20,7 +20,9 @@ const MONTHS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet'
  */
 export default function BudgetScreen() {
   const router = useRouter();
-  const { loading, error, persistent, data, today, period, payPeriod, mainAccount } = useAlfred();
+  const {
+    loading, error, persistent, data, today, period, payPeriod, payCandidates, mainAccount,
+  } = useAlfred();
 
   if (loading) {
     return (
@@ -53,6 +55,13 @@ export default function BudgetScreen() {
   const recent = [...data.transactions]
     .sort((a, b) => (a.date < b.date ? 1 : -1))
     .slice(0, 5);
+  const reserve = pocketReserveSummary({
+    accountId: mainAccount.id,
+    accountBalanceCents: balanceAt(input, mainAccount.id, today),
+    pockets: data.pockets,
+    allocations: data.allocations,
+    transactions: data.transactions,
+  });
   const monthLabel = MONTHS[Number(payPeriod.current.displayMonth.slice(5, 7)) - 1] ?? '';
   const nextLabel = MONTHS[Number((payPeriod.next?.displayMonth ?? '').slice(5, 7)) - 1] ?? '';
 
@@ -84,8 +93,23 @@ export default function BudgetScreen() {
             Paie supposée reçue (non enregistrée) : enregistre-la pour ancrer la période.
           </Text>
         ) : null}
+        <Text style={styles.muted}>
+          Réservé en pochettes : {formatEUR(reserve.totalReservedCents)} ·
+          libre sur le compte : {formatEUR(reserve.unallocatedCents)}
+        </Text>
         {!persistent && error ? <Text style={styles.warning}>{error}</Text> : null}
       </GlassCard>
+
+      {payCandidates.map((candidate) => (
+        <GlassCard key={candidate.transactionId} title="Paie détectée ?"
+          onPress={() => router.push('/gerer')}>
+          <Text style={styles.muted}>
+            {formatEUR(candidate.amountCents)} le {candidate.date} ressemble à
+            ta paie ({candidate.reasons.join(', ')}). Confirme-la dans Gérer
+            pour basculer et alimenter tes pochettes.
+          </Text>
+        </GlassCard>
+      ))}
 
       {pinned.map((account) => (
         <GlassCard key={account.id} title={account.name}>

@@ -20,9 +20,10 @@ import type { Transaction } from '../src/domain/types';
  * (créer, lister avec prochaine occurrence, supprimer), transferts
  * typés entre comptes, allocations de pochettes, compte depuis un
  * modèle, pochette. Tout passe par la couche repository (SQLite).
- * Pochettes par défaut Besoins/Envies/Épargne/Dette : modèles
- * renommables ; le sort des pockets Revolut reste à trancher avec
- * Manu (hypothèse documentée dans le README, pas bloquante).
+ * Jalon 4 (décisions Manu) : pochettes-sous-comptes tenues par Alfred
+ * pour n'importe quelle banque, alimentées à la paie, prélèvements
+ * rattachés par organisme ; paie déclarée ou détectée puis confirmée,
+ * aucun jour par défaut, bascule discrète sans écran bilan.
  */
 
 function Chips(props: {
@@ -139,9 +140,18 @@ export default function GererScreen() {
   const [accountName, setAccountName] = useState('');
   const [opening, setOpening] = useState('');
 
+  // Paie
+  const [payAmount, setPayAmount] = useState('');
+  const [payDate, setPayDate] = useState('');
+
   // Pochette
   const [pocketName, setPocketName] = useState('');
   const [pocketColor, setPocketColor] = useState<string>(neon.cyan);
+  const [pocketFunding, setPocketFunding] = useState('');
+  const [pocketMerchants, setPocketMerchants] = useState('');
+  const [configPocket, setConfigPocket] = useState<string | undefined>(undefined);
+  const [configFunding, setConfigFunding] = useState('');
+  const [configMerchants, setConfigMerchants] = useState('');
 
   const run = async (fn: () => Promise<string>) => {
     setError(null);
@@ -189,6 +199,76 @@ export default function GererScreen() {
           Base SQLite non active : les ajouts ne seront pas conservés après fermeture.
         </Text>
       ) : null}
+
+
+      <GlassCard title="Paie">
+        <Text style={styles.muted}>
+          Aucun jour de paie par défaut : déclare-la quand elle arrive, ou
+          confirme celle qu'Alfred détecte sur ton compte. À la bascule,
+          tes pochettes sont alimentées et le reste est ton reste à vivre.
+        </Text>
+        {store.payCandidates.map((candidate) => (
+          <View key={candidate.transactionId}>
+            <Text style={styles.rowText}>
+              Paie détectée ? {formatEUR(candidate.amountCents)} le {candidate.date}
+              {' '}({candidate.reasons.join(', ')})
+            </Text>
+            <Pressable
+              style={styles.button} accessibilityRole="button"
+              onPress={() => run(async () => {
+                const result = await store.confirmDetectedPay(candidate.transactionId);
+                return `Paie confirmée pour ${result.fundsMonth} : `
+                  + `${formatEUR(Math.round(result.reservedEuros * 100))} réservés en pochettes, `
+                  + `reste à vivre ${formatEUR(Math.round(result.resteAVivreEuros * 100))}.`;
+              })}
+            >
+              <Text style={styles.buttonText}>Oui, c'est ma paie</Text>
+            </Pressable>
+          </View>
+        ))}
+        <TextInput value={payAmount} onChangeText={setPayAmount}
+          placeholder="Montant de la paie en €" placeholderTextColor={theme.muted}
+          style={styles.input} keyboardType="decimal-pad"
+          accessibilityLabel="Montant de la paie en euros" />
+        <TextInput value={payDate} onChangeText={setPayDate}
+          placeholder={`Date de réception AAAA-MM-JJ (défaut ${today})`}
+          placeholderTextColor={theme.muted} style={styles.input}
+          accessibilityLabel="Date de réception de la paie" />
+        <Pressable
+          style={styles.button} accessibilityRole="button"
+          onPress={() => run(async () => {
+            const accId = store.mainAccount?.id;
+            if (!accId) throw new Error('Aucun compte principal.');
+            const amount = parseEuros(payAmount);
+            if (!Number.isFinite(amount) || amount <= 0) throw new Error('Montant invalide.');
+            const result = await store.declarePay({
+              amountEuros: amount, accountId: accId,
+              date: payDate.trim() || today,
+            });
+            setPayAmount(''); setPayDate('');
+            return `Paie déclarée pour ${result.fundsMonth} : `
+              + `${formatEUR(Math.round(result.reservedEuros * 100))} réservés en pochettes, `
+              + `reste à vivre ${formatEUR(Math.round(result.resteAVivreEuros * 100))}.`;
+          })}
+        >
+          <Text style={styles.buttonText}>J'ai reçu ma paie</Text>
+        </Pressable>
+        {data.transactions
+          .filter((tx) => tx.payConfirmed)
+          .sort((a, b) => (a.date < b.date ? 1 : -1))
+          .slice(0, 3)
+          .map((tx) => (
+            <Row
+              key={tx.id}
+              label={`Paie confirmée · ${formatEUR(tx.amountCents)}`}
+              detail={tx.date}
+              onDelete={() => run(async () => {
+                await store.undoPay(tx.id);
+                return 'Paie annulée, allocations de paie retirées.';
+              })}
+            />
+          ))}
+      </GlassCard>
 
       <GlassCard title={editingTxId ? 'Éditer la transaction' : 'Ajouter une transaction'}>
         <TextInput value={txLabel} onChangeText={setTxLabel} placeholder="Libellé"
@@ -483,9 +563,23 @@ export default function GererScreen() {
       </GlassCard>
 
       <GlassCard title="Créer une pochette">
+        <Text style={styles.muted}>
+          Sous-compte virtuel tenu par Alfred, quelle que soit ta banque :
+          alimenté automatiquement à la paie, les prélèvements des
+          organismes rattachés y puisent.
+        </Text>
         <TextInput value={pocketName} onChangeText={setPocketName}
           placeholder="Nom (ex. Vacances)" placeholderTextColor={theme.muted}
           style={styles.input} accessibilityLabel="Nom de la pochette" />
+        <TextInput value={pocketFunding} onChangeText={setPocketFunding}
+          placeholder="Alimenté à chaque paie en € (optionnel)"
+          placeholderTextColor={theme.muted} style={styles.input}
+          keyboardType="decimal-pad"
+          accessibilityLabel="Montant alimenté à chaque paie en euros" />
+        <TextInput value={pocketMerchants} onChangeText={setPocketMerchants}
+          placeholder="Organismes rattachés, séparés par des virgules (ex. EDF, Netflix)"
+          placeholderTextColor={theme.muted} style={styles.input}
+          accessibilityLabel="Organismes rattachés à la pochette" />
         <Chips
           options={Object.entries(neon).map(([name, color]) => ({ id: color, label: '●', color }))}
           value={pocketColor}
@@ -495,12 +589,75 @@ export default function GererScreen() {
           style={styles.button} accessibilityRole="button"
           onPress={() => run(async () => {
             if (!pocketName.trim()) throw new Error('Nom de pochette manquant.');
-            const pocket = await store.addPocket(pocketName, pocketColor);
-            setPocketName('');
+            const funding = pocketFunding.trim() ? parseEuros(pocketFunding) : undefined;
+            if (funding !== undefined && (!Number.isFinite(funding) || funding < 0)) {
+              throw new Error('Montant d’alimentation invalide.');
+            }
+            const pocket = await store.addPocket(pocketName, pocketColor, {
+              accountId: store.mainAccount?.id,
+              paydayFundingEuros: funding,
+              merchantPatterns: pocketMerchants.split(',').map((m) => m.trim()).filter(Boolean),
+            });
+            setPocketName(''); setPocketFunding(''); setPocketMerchants('');
             return `Pochette « ${pocket.name} » créée.`;
           })}
         >
           <Text style={styles.buttonText}>Créer la pochette</Text>
+        </Pressable>
+      </GlassCard>
+
+
+      <GlassCard title="Configurer une pochette">
+        <Chips
+          options={pockets.map((p) => ({ id: p.id, label: p.name, color: p.color }))}
+          value={configPocket ?? pockets[0]?.id}
+          onChange={(id) => {
+            setConfigPocket(id);
+            const pocket = pockets.find((p) => p.id === id);
+            setConfigFunding(pocket?.paydayFundingCents !== undefined
+              ? String(pocket.paydayFundingCents / 100).replace('.', ',') : '');
+            setConfigMerchants((pocket?.merchantPatterns ?? []).join(', '));
+          }}
+        />
+        {pockets.map((p) => (
+          <Row
+            key={p.id}
+            label={`● ${p.name}`}
+            color={p.color}
+            detail={`Solde ${formatEUR(pocketBalance(p.id, data.allocations, data.transactions))}`
+              + (p.paydayFundingCents ? ` · +${formatEUR(p.paydayFundingCents)} à la paie` : '')
+              + (p.merchantPatterns?.length ? ` · prélèvements : ${p.merchantPatterns.join(', ')}` : '')}
+          />
+        ))}
+        <TextInput value={configFunding} onChangeText={setConfigFunding}
+          placeholder="Alimenté à chaque paie en € (vide = frais fixes connus)"
+          placeholderTextColor={theme.muted} style={styles.input}
+          keyboardType="decimal-pad"
+          accessibilityLabel="Montant alimenté à chaque paie en euros" />
+        <TextInput value={configMerchants} onChangeText={setConfigMerchants}
+          placeholder="Organismes rattachés, séparés par des virgules"
+          placeholderTextColor={theme.muted} style={styles.input}
+          accessibilityLabel="Organismes rattachés à la pochette" />
+        <Pressable
+          style={styles.button} accessibilityRole="button"
+          onPress={() => run(async () => {
+            const pocket = pockets.find((p) => p.id === (configPocket ?? pockets[0]?.id));
+            if (!pocket) throw new Error('Aucune pochette.');
+            const funding = configFunding.trim() ? parseEuros(configFunding) : undefined;
+            if (funding !== undefined && (!Number.isFinite(funding) || funding < 0)) {
+              throw new Error('Montant d’alimentation invalide.');
+            }
+            await store.updatePocket({
+              ...pocket,
+              accountId: pocket.accountId ?? store.mainAccount?.id,
+              paydayFundingCents: funding !== undefined
+                ? eurosToCents(funding) : undefined,
+              merchantPatterns: configMerchants.split(',').map((m) => m.trim()).filter(Boolean),
+            });
+            return `Pochette « ${pocket.name} » configurée.`;
+          })}
+        >
+          <Text style={styles.buttonText}>Enregistrer la configuration</Text>
         </Pressable>
       </GlassCard>
 

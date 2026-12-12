@@ -42,9 +42,14 @@ import { generateOccurrences } from './forecast.ts';
  *    recalcule sur les jours restants, sans jamais diviser par zéro ni
  *    inventer de jours. Une charge prévue pendant l'extension reste
  *    dans la période courante ; la suivante commence à la paie réelle.
- * 5. Février : la fenêtre 25–30 et le jour attendu sont bornés au
- *    dernier jour du mois (paie attendue le 28 février une année non
- *    bissextile pour le budget de mars).
+ * 5. Février : la fenêtre 25–30 est bornée au dernier jour du mois.
+ * 6. Aucun jour de paie par défaut (décision Manu, 2026-12-12) : pas
+ *    de « 28 » inventé. La bascule se fait quand l'utilisateur déclare
+ *    sa paie reçue, ou quand Alfred détecte le salaire dans les
+ *    transactions du compte connecté et que l'utilisateur confirme
+ *    (bascule discrète, pas d'écran bilan ; annulation possible).
+ *    Une date attendue n'existe que si l'utilisateur a configuré une
+ *    prévision salaire datée ou un jour attendu explicite.
  *
  * Aucune donnée n'est déplacée ni clôturée : changer une date de paie
  * recalcule les périodes, c'est tout (audit §3.5).
@@ -55,8 +60,12 @@ export interface PayConfig {
   windowStartDay: number;
   /** Fin de la fenêtre de paie (jour du mois, borné). Défaut : 30. */
   windowEndDay: number;
-  /** Jour attendu dans la fenêtre, pour les prévisions. Défaut : 28. */
-  expectedDay: number;
+  /**
+   * Jour attendu dans la fenêtre, UNIQUEMENT si l'utilisateur l'a
+   * configuré explicitement. Aucun défaut : sans lui (et sans prévision
+   * salaire datée), Alfred n'invente pas de date de paie.
+   */
+  expectedDay?: number;
   /** Prévision récurrente de salaire, si connue (sinon repérée au libellé). */
   forecastId?: string;
   /** Compte sur lequel la paie arrive. */
@@ -66,7 +75,7 @@ export interface PayConfig {
 export const DEFAULT_PAY_CONFIG: PayConfig = {
   windowStartDay: 25,
   windowEndDay: 30,
-  expectedDay: 28,
+  // Pas d'expectedDay : aucun jour de paie par défaut.
 };
 
 /** Une paie, réelle (transaction) ou attendue (occurrence prévue). */
@@ -110,11 +119,12 @@ export interface PayPeriodResolution {
 }
 
 function validateConfig(config: PayConfig): PayConfig {
-  for (const [label, day] of [
+  const days: [string, number][] = [
     ['début de fenêtre', config.windowStartDay],
     ['fin de fenêtre', config.windowEndDay],
-    ['jour attendu', config.expectedDay],
-  ] as const) {
+  ];
+  if (config.expectedDay !== undefined) days.push(['jour attendu', config.expectedDay]);
+  for (const [label, day] of days) {
     if (!Number.isInteger(day) || day < 1 || day > 31) {
       throw new Error(`Jour de paie invalide (${label}) : ${day}`);
     }
@@ -138,11 +148,12 @@ export function inferFundsMonth(date: CivilDate, config: PayConfig = DEFAULT_PAY
   return day >= config.windowStartDay ? addMonths(month, 1) : month;
 }
 
-/** Date de paie attendue pour financer `displayMonth` (mois précédent, jour borné). */
+/** Date de paie attendue si un jour attendu est configuré, sinon undefined. */
 export function expectedPayDate(
   displayMonth: MonthKey,
   config: PayConfig = DEFAULT_PAY_CONFIG,
-): CivilDate {
+): CivilDate | undefined {
+  if (config.expectedDay === undefined) return undefined;
   return dateInMonth(addMonths(displayMonth, -1), config.expectedDay);
 }
 
@@ -150,20 +161,23 @@ export function expectedPayDate(
 export function payWindow(
   displayMonth: MonthKey,
   config: PayConfig = DEFAULT_PAY_CONFIG,
-): { start: CivilDate; end: CivilDate; expected: CivilDate } {
+): { start: CivilDate; end: CivilDate; expected?: CivilDate } {
   const payMonth = addMonths(displayMonth, -1);
   return {
     start: dateInMonth(payMonth, config.windowStartDay),
     end: dateInMonth(payMonth, config.windowEndDay),
-    expected: dateInMonth(payMonth, config.expectedDay),
+    expected: expectedPayDate(displayMonth, config),
   };
 }
 
 /**
- * Repère les paies réelles dans les données : transactions de revenu
- * rattachées à la prévision de salaire, ou libellées salaire/paie sur le
- * compte configuré. Le rattachement à une occurrence donne le mois
- * financé sans ambiguïté, même en avance ou en retard.
+ * Repère les paies CONFIRMÉES : déclarées par l'utilisateur
+ * (payConfirmed), rattachées à la prévision de salaire, ou saisies
+ * manuellement comme salaire. Une transaction bancaire libellée
+ * salaire mais non confirmée n'ancre rien : c'est une candidate à la
+ * détection (detectPayCandidates), jamais une bascule silencieuse.
+ * Le rattachement à une occurrence donne le mois financé sans
+ * ambiguïté, même en avance ou en retard.
  */
 export function derivePayEvents(input: ForecastInput, config: PayConfig = DEFAULT_PAY_CONFIG): PayEvent[] {
   validateConfig(config);
@@ -182,8 +196,8 @@ export function derivePayEvents(input: ForecastInput, config: PayConfig = DEFAUL
     const linked = Boolean(
       salaryForecast && occurrenceId?.startsWith(`${salaryForecast.id}@`),
     );
-    const labelled = /salaire|paie/i.test(tx.label);
-    if (!linked && !labelled) continue;
+    const manualSalary = tx.source === 'manual' && /salaire|paie/i.test(tx.label);
+    if (!linked && !tx.payConfirmed && !manualSalary) continue;
     // Mois financé : celui de l'occurrence prévue si rattachée
     // (occurrence du 28/12 → janvier, même reçue le 23/12 ou le 02/01),
     // sinon inféré de la date de réception.
@@ -223,8 +237,11 @@ export function expectedPayEvent(
     (f) => f.kind === 'income' && /salaire|paie/i.test(f.label)
       && (!config.accountId || f.accountId === config.accountId),
   );
-  const expectedDate = expectedPayDate(displayMonth, config);
   if (!salaryForecast) {
+    // Sans prévision salaire ni jour attendu configuré : aucune date
+    // inventée, la paie sera déclarée ou détectée.
+    const expectedDate = expectedPayDate(displayMonth, config);
+    if (!expectedDate) return undefined;
     return { date: expectedDate, amountCents: 0, fundsMonth: displayMonth, source: 'expected' };
   }
   // Occurrence prévue autour de la date attendue (fenêtre élargie au mois
@@ -274,8 +291,14 @@ export function resolvePayPeriod(
 ): PayPeriodResolution {
   validateConfig(config);
   assertCivilDate(today, "aujourd'hui");
-  const expected = (m: MonthKey): PayEvent =>
-    expectedFor?.(m) ?? { date: expectedPayDate(m, config), amountCents: 0, fundsMonth: m, source: 'expected' };
+  const expected = (m: MonthKey): PayEvent | undefined => {
+    const fromForecast = expectedFor?.(m);
+    if (fromForecast) return fromForecast;
+    const date = expectedPayDate(m, config);
+    return date
+      ? { date, amountCents: 0, fundsMonth: m, source: 'expected' }
+      : undefined;
+  };
   const actualByMonth = new Map(actualPays.map((p) => [p.fundsMonth, p]));
   const todayMonth = monthKeyOf(today);
 
@@ -399,4 +422,119 @@ export function computePayPeriodSnapshot(
       )
     : undefined;
   return { resolution, current, nextPreview };
+}
+
+/** Candidate paie détectée dans les transactions du compte connecté. */
+export interface PayCandidate {
+  transactionId: string;
+  date: CivilDate;
+  amountCents: Cents;
+  fundsMonth: MonthKey;
+  confidence: 'high' | 'medium';
+  score: number;
+  /** Pourquoi Alfred pense que c'est la paie (affiché à la confirmation). */
+  reasons: string[];
+}
+
+const SALARY_LABEL = /salaire|paie|paye|remuneration|virement.*employeur/i;
+
+function findSalaryForecast(input: ForecastInput, config: PayConfig) {
+  return input.recurring.find((f) => f.id === config.forecastId)
+    ?? input.recurring.find(
+      (f) => f.kind === 'income' && SALARY_LABEL.test(f.label)
+        && (!config.accountId || f.accountId === config.accountId),
+    );
+}
+
+/**
+ * Détection automatique de la paie sur le compte connecté (phase
+ * banque) : repère les crédits qui ressemblent à un salaire — libellé,
+ * contrepartie récurrente, montant proche de la prévision ou des paies
+ * confirmées précédentes, arrivée dans la fenêtre habituelle.
+ * Une candidate ne bascule RIEN : l'utilisateur confirme (bascule
+ * discrète, sans écran bilan) ou ignore ; après confirmation,
+ * l'annulation reste possible (payConfirmed repasse à faux et les
+ * allocations de paie du mois sont retirées, voir store).
+ */
+export function detectPayCandidates(
+  input: ForecastInput,
+  today: CivilDate,
+  config: PayConfig = DEFAULT_PAY_CONFIG,
+): PayCandidate[] {
+  validateConfig(config);
+  const confirmed = derivePayEvents(input, config);
+  const confirmedMonths = new Set(confirmed.map((p) => p.fundsMonth));
+  const confirmedTxIds = new Set(confirmed.map((p) => p.transactionId));
+  const salaryForecast = findSalaryForecast(input, config);
+  const referenceAmounts = [
+    ...(salaryForecast ? [salaryForecast.amountCents] : []),
+    ...confirmed.map((p) => p.amountCents),
+  ].filter((a) => a > 0);
+  const previousCounterparties = new Set(
+    input.transactions
+      .filter((tx) => confirmedTxIds.has(tx.id) && tx.counterparty)
+      .map((tx) => tx.counterparty!.toLowerCase()),
+  );
+
+  const candidates: PayCandidate[] = [];
+  for (const tx of input.transactions) {
+    if (tx.amountCents <= 0 || tx.date > today) continue;
+    if (tx.source !== 'bank' && tx.source !== 'import_file') continue;
+    if (config.accountId && tx.accountId !== config.accountId) continue;
+    if (tx.payConfirmed || confirmedTxIds.has(tx.id)) continue;
+    if (salaryForecast && tx.forecastOccurrenceId?.startsWith(`${salaryForecast.id}@`)) continue;
+    const fundsMonth = inferFundsMonth(tx.date, config);
+    if (confirmedMonths.has(fundsMonth)) continue;
+
+    let score = 0;
+    const reasons: string[] = [];
+    if (SALARY_LABEL.test(`${tx.label} ${tx.rawLabel ?? ''}`)) {
+      score += 3;
+      reasons.push('libellé de salaire');
+    }
+    if (tx.counterparty && previousCounterparties.has(tx.counterparty.toLowerCase())) {
+      score += 3;
+      reasons.push('même émetteur que les paies précédentes');
+    }
+    const closeAmount = referenceAmounts.some(
+      (ref) => Math.abs(tx.amountCents - ref) <= ref * 0.15,
+    );
+    if (closeAmount) {
+      score += 2;
+      reasons.push('montant proche du salaire habituel');
+    }
+    const day = Number(tx.date.slice(8, 10));
+    if ((day >= config.windowStartDay && day <= config.windowEndDay) || day <= 10) {
+      score += 1;
+      reasons.push('arrivée dans la fenêtre de paie habituelle');
+    }
+    // Même contrepartie créditée un mois précédent : récurrence mensuelle.
+    if (tx.counterparty) {
+      const recurring = input.transactions.some((other) =>
+        other.id !== tx.id && other.amountCents > 0
+        && other.counterparty?.toLowerCase() === tx.counterparty!.toLowerCase()
+        && other.date < tx.date
+        && Math.abs(other.amountCents - tx.amountCents) <= tx.amountCents * 0.15);
+      if (recurring) {
+        score += 2;
+        reasons.push('crédit mensuel récurrent du même émetteur');
+      }
+    }
+    if (score < 3) continue;
+    candidates.push({
+      transactionId: tx.id,
+      date: tx.date,
+      amountCents: tx.amountCents,
+      fundsMonth,
+      confidence: score >= 5 ? 'high' : 'medium',
+      score,
+      reasons,
+    });
+  }
+  // Une candidate par mois financé : le meilleur score gagne.
+  const byMonth = new Map<MonthKey, PayCandidate>();
+  for (const candidate of candidates.sort((a, b) => b.score - a.score)) {
+    if (!byMonth.has(candidate.fundsMonth)) byMonth.set(candidate.fundsMonth, candidate);
+  }
+  return [...byMonth.values()].sort((a, b) => (a.date < b.date ? -1 : 1));
 }

@@ -1,20 +1,21 @@
-# Alfred Mobile — jalon 3
+# Alfred Mobile — jalon 4
 
 Application Android + iOS d'Alfred, **dans le même dépôt** que l'Apps Script
 mais **strictement séparée** : rien ici n'importe `gas/`, et `gas/` n'est pas
 touché. On transpose l'apparence et les idées, pas les fichiers.
 
-Statut au 2026-12-12 : **jalon 3** (jalons 1 et 2 fusionnés dans `main`,
-PR #3 et #4). Expo SDK 54 installé, typecheck complet vert, bundle
-Android exporté, repositories SQLite (expo-sqlite, schéma v1) +
+Statut au 2026-12-12 : **jalon 4** (jalons 1 à 3 fusionnés dans `main`,
+PR #3, #4 et #5). Expo SDK 54 installé, typecheck complet vert, bundle
+Android exporté, repositories SQLite (expo-sqlite, schéma v2) +
 adaptateur mémoire pour les tests, seed de démonstration fictif.
-Nouveautés du jalon 3 : **période budgétaire paie-à-paie affichée au
-mois** (voir section dédiée) et **CRUD complet raisonnable** via le
-menu ☰ → Gérer : transaction (ajout/édition/suppression), charges
-récurrentes (créer, lister avec prochaine occurrence, supprimer),
-transferts typés entre comptes, allocations de pochettes, compte
-depuis un modèle, pochette. Le rendu sur téléphone réel reste à
-valider par Manu via Expo Go (voir « Lancer »).
+Nouveautés du jalon 4, sur décisions de Manu : **pochettes-sous-comptes
+façon pockets Revolut, tenues par Alfred pour n'importe quelle banque**
+(alimentation automatique à la paie, prélèvements rattachés par
+organisme, reste à vivre = libre sur le compte principal) et **paie
+sans jour par défaut** : déclarée par l'utilisateur ou détectée sur le
+compte puis confirmée, bascule discrète sans écran bilan, annulation
+possible. Le rendu sur téléphone réel reste à valider par Manu via
+Expo Go (voir « Lancer »).
 
 ## Décisions
 
@@ -43,7 +44,7 @@ valider par Manu via Expo Go (voir « Lancer »).
 | Intérêts approximés au mois, capitalisés en janvier | Intérêts **par quinzaine**, capitalisation au 31/12, jamais négatifs |
 | Plafond : alerte partielle | Versement plafonné, **débordement** redirigé et événement visible |
 | Charge prévue + transaction réelle = double comptage | **Rapprochement** : une occurrence réalisée ne compte qu'une fois |
-| Pockets Revolut via Google Tasks | **Pochettes** internes, distinctes des comptes |
+| Pockets Revolut via Google Tasks | **Pochettes-sous-comptes** tenues par Alfred pour toute banque, alimentées à la paie |
 | Clôture destructive qui déplace les données | Transactions permanentes, période budgétaire = paramètre d'agrégation |
 | Montants en flottants | **Centimes entiers** partout, formatage à l'affichage |
 | Déduplication par date\|montant\|libellé | `external_id` bancaire d'abord, heuristique en secours |
@@ -76,12 +77,12 @@ mobile/
       forecast.ts            Occurrences, rapprochement, prévisionnel cumulatif
       budget.ts              Reste à vivre, marge, météo, estimer
       period.ts              Période paie-à-paie affichée au mois (jalon 3)
-      pockets.ts             Soldes de pochettes, donut
+      pockets.ts             Pochettes-sous-comptes, alimentation à la paie, donut
     design/
       tokens.ts              Palette/rayons extraits de l'Apps Script
       components.tsx         GlassCard, HeroAmount, WeatherBadge, Donut, FloatingNav
     data/
-      schema.ts              DDL SQLite v1 (local-first)
+      schema.ts              DDL SQLite v1+v2 (local-first)
       repositories.ts        Abstraction + adaptateur mémoire (tests)
       sqliteRepository.ts    Adaptateur expo-sqlite (migrations, mapping)
       seed.ts                Seed FICTIF de démonstration, mois courant
@@ -90,6 +91,7 @@ mobile/
     domain.test.ts           15 tests métier (node:test)
     repositories.test.ts     tests couche données + CRUD (adaptateur mémoire)
     period.test.ts           tests période paie-à-paie (jalon 3)
+    pockets-pay.test.ts      tests pochettes + détection de paie (jalon 4)
 ```
 
 ## Définitions financières (à valider)
@@ -141,9 +143,16 @@ dans `tests/period.test.ts` :
 4. **Paie en retard** : avant le 1er, la période courante s'étend jour
    après jour jusqu'à l'arrivée de la paie ; la marge journalière se
    recalcule sur les jours restants (jamais de division par zéro).
-5. **Février** : fenêtre 25–30 et jour attendu (28 par défaut) bornés
-   au dernier jour du mois — paie attendue le 28 février pour le budget
-   de mars, fenêtre jusqu'au 29 les années bissextiles.
+5. **Février** : fenêtre 25–30 bornée au dernier jour du mois
+   (jusqu'au 29 les années bissextiles).
+6. **Aucun jour de paie par défaut** (décision Manu, jalon 4) : pas de
+   « 28 » inventé. Bascule quand l'utilisateur déclare sa paie reçue
+   (☰ → Gérer → Paie), ou quand Alfred détecte le salaire dans les
+   transactions du compte connecté (libellé, émetteur récurrent,
+   montant proche, fenêtre habituelle) et que l'utilisateur confirme —
+   bascule discrète, pas d'écran bilan « Passer en paie », annulation
+   possible. Une date attendue n'existe que si une prévision salaire
+   datée ou un jour attendu explicite est configuré.
 6. **Marge journalière** : reste à vivre ÷ jours restants. Le reste à
    vivre a déjà réservé les charges prévues restantes, on ne les
    soustrait pas deux fois ; le matelas du compte ne gonfle pas la
@@ -163,10 +172,34 @@ Exemples datés (salaire fictif 2 000 €, loyer 800 € le 5, épargne
 | 01/01, toujours rien | **janvier** (supposée) | 28/12 → 27/01 | salaire prévu compté une fois |
 | 02/01, paie reçue en retard | janvier | 02/01 → 27/01 | salaire réel, pas de double |
 
-Hypothèses restantes : jour attendu par défaut le 28 (configurable
-dans `PayConfig`), une seule paie principale par mois financé, et la
-paie est repérée par rattachement à la prévision « Salaire » ou au
-libellé salaire/paie sur le compte principal.
+Hypothèses restantes : une seule paie principale par mois financé ;
+la détection bancaire complète attendra la connexion multi-banques
+(phase 2), la logique de détection/confirmation est déjà testée sur
+transactions importées.
+
+## Pochettes-sous-comptes (jalon 4)
+
+Modèle confirmé par Manu, généralisé des pockets Revolut à **toute
+banque**, y compris un compte lambda sans pockets : c'est Alfred qui
+tient les pochettes, Revolut n'est plus un cas spécial et il n'y a pas
+de double suivi.
+
+- Autant de pochettes que voulu, chacune rattachée à un compte
+  principal (ou globale), créées/configurées dans ☰ → Gérer.
+- **À la paie**, chaque pochette est alimentée automatiquement du
+  montant configuré (« dès que la paie arrive, mettre X € ici ») ; sans
+  montant fixe, Alfred réserve la somme des prélèvements récurrents
+  rattachés connus pour la période. Si les débits connus dépassent le
+  montant configuré, ce sont eux qui sont réservés : pas de découvert
+  surprise. Alimentation idempotente par mois financé.
+- **Prélèvements rattachés** : abonnements et organismes (motifs
+  marchands, ex. EDF, Netflix) puident dans leur pochette ; un débit
+  qui matche est affecté automatiquement.
+- **Reste à vivre** : une fois tout alloué à la paie, ce qui reste
+  libre sur le compte principal (solde − réservé en pochettes,
+  affiché sur l'écran Budget). Il diminue au fil des dépenses libres
+  vers zéro ; les débits réservés diminuent compte et pochette
+  ensemble et ne le touchent pas.
 
 
 ## Tests
@@ -190,7 +223,7 @@ même réseau Wi-Fi, application **Expo Go** installée sur le téléphone
 (Play Store / App Store).
 
 ```bash
-git checkout feat/mobile-jalon3   # ou main après fusion de la PR
+git checkout feat/mobile-jalon4   # ou main après fusion de la PR
 cd mobile
 npm install
 npx expo start
@@ -220,12 +253,13 @@ l'adaptateur SQLite partage les mêmes validations).
    parallèle 1 à 2 périodes.
 5. Phase 2 : mini-backend + connexion bancaire multi-banques.
 
-## Questions ouvertes pour Manu (non bloquantes)
+## Décisions tranchées le 2026-12-12
 
-1. **Rituel « Passer en paie »** : la période paie-à-paie est implémentée
-   (jalon 3) sans clôture destructive ; un écran bilan de période à la
-   réception de la paie te serait-il utile, ou la bascule silencieuse suffit ?
-2. **Pochettes** : les 4 anciennes règles (Besoins/Envies/Épargne/Dette)
-   sont les pochettes par défaut (modèles renommables, hypothèse jalon 3) ;
-   les pockets Revolut doivent-ils être remplacés par les pochettes
-   internes ou suivis côté banque ? Non tranché, non bloquant.
+1. **Pas d'écran bilan « Passer en paie »** : bascule discrète à la
+   déclaration ou à la détection confirmée de la paie, annulation
+   possible.
+2. **Pochettes** : Alfred fournit la couche pockets pour toute banque
+   (voir section jalon 4) ; les 4 règles Besoins/Envies/Épargne/Dette
+   restent des modèles de départ renommables, pas une structure figée.
+3. **Aucun jour de paie par défaut** : déclaration utilisateur ou
+   détection automatique du salaire sur le compte connecté.

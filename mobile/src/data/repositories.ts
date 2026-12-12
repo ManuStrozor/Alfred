@@ -2,8 +2,8 @@ import type {
   Account, Pocket, PocketAllocation, RecurringForecast, Transaction, Transfer,
 } from '../domain/types.ts';
 import {
-  validateAccount, validatePocketAllocation, validateRecurringForecast,
-  validateTransaction, validateTransfer,
+  validateAccount, validatePocket, validatePocketAllocation,
+  validateRecurringForecast, validateTransaction, validateTransfer,
 } from '../domain/types.ts';
 import type { ForecastInput } from '../domain/forecast.ts';
 
@@ -60,12 +60,7 @@ export interface AlfredRepository {
   deleteRecurring(id: string): Promise<void>;
 }
 
-export function validatePocket(pocket: Pocket): Pocket {
-  if (!pocket.id) throw new Error('Pochette sans identifiant.');
-  if (!pocket.name.trim()) throw new Error('Pochette sans nom.');
-  if (!pocket.color) throw new Error('Pochette sans couleur.');
-  return pocket;
-}
+export { validatePocket };
 
 export function validateAlfredData(data: AlfredData): AlfredData {
   const accountIds = new Set<string>();
@@ -79,6 +74,9 @@ export function validateAlfredData(data: AlfredData): AlfredData {
     validatePocket(pocket);
     if (pocketIds.has(pocket.id)) throw new Error(`Pochette en double : ${pocket.id}`);
     pocketIds.add(pocket.id);
+    if (pocket.accountId && !accountIds.has(pocket.accountId)) {
+      throw new Error(`Pochette ${pocket.id} : compte inconnu ${pocket.accountId}`);
+    }
   }
   for (const tx of data.transactions) {
     validateTransaction(tx);

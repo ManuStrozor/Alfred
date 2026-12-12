@@ -154,6 +154,23 @@ CREATE TABLE IF NOT EXISTS bank_account_links (
 );
 `;
 
+/**
+ * V2 (jalon 4) : pochettes-sous-comptes façon pockets, généralisées à
+ * toute banque (compte de rattachement, alimentation automatique à la
+ * paie, motifs de prélèvements rattachés), allocations de paie
+ * idempotentes, et paie confirmée (déclarée ou détection confirmée —
+ * jamais de bascule silencieuse ni de jour de paie par défaut).
+ */
+export const MIGRATION_V2 = `
+ALTER TABLE pockets ADD COLUMN account_id TEXT REFERENCES accounts(id);
+ALTER TABLE pockets ADD COLUMN payday_funding_cents INTEGER;
+ALTER TABLE pockets ADD COLUMN merchant_patterns TEXT;
+ALTER TABLE pocket_allocations ADD COLUMN source TEXT NOT NULL DEFAULT 'manual';
+ALTER TABLE pocket_allocations ADD COLUMN funds_month TEXT;
+ALTER TABLE transactions ADD COLUMN pay_confirmed INTEGER NOT NULL DEFAULT 0;
+`;
+
 export const MIGRATIONS: { version: number; sql: string }[] = [
   { version: 1, sql: MIGRATION_V1 },
+  { version: 2, sql: MIGRATION_V2 },
 ];
