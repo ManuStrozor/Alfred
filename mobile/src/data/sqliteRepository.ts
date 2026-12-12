@@ -304,6 +304,48 @@ export class SqliteAlfredRepository implements AlfredRepository {
     if (rows.length === 0) throw new Error(`${what} introuvable : ${id}`);
   }
 
+  async updateAccount(account: Account): Promise<void> {
+    validateAccount(account);
+    await this.mustExist('accounts', account.id, 'Compte');
+    await this.db.withTransactionAsync(async () => {
+      await this.db.runAsync(
+        `UPDATE accounts SET name=?,type=?,currency=?,institution=?,iban_masked=?,
+          opening_balance_cents=?,opening_date=?,color=?,icon=?,pinned=?,
+          archived_at=?,updated_at=?,version=version+1 WHERE id=?`,
+        [account.name, account.type, account.currency, opt(account.institution),
+          opt(account.ibanMasked), account.openingBalanceCents, account.openingDate,
+          opt(account.color), opt(account.icon), account.pinned ? 1 : 0,
+          opt(account.archivedAt), now(), account.id],
+      );
+      await this.db.runAsync('DELETE FROM savings_rules WHERE account_id=?', [account.id]);
+      for (const rule of account.savingsRules) {
+        await this.db.runAsync(
+          `INSERT INTO savings_rules (id,account_id,rate_bps,effective_from,
+            ceiling_cents,interest_mode,capitalization,overflow_account_id,
+            created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)`,
+          [rule.id, rule.accountId, rule.rateBps, rule.effectiveFrom,
+            opt(rule.ceilingCents), rule.interestMode, rule.capitalization,
+            opt(rule.overflowAccountId), now(), now()],
+        );
+      }
+    });
+  }
+
+  async getPreferencesJson(): Promise<string | null> {
+    const rows = await this.db.getAllAsync<{ value: string }>(
+      "SELECT value FROM app_preferences WHERE key = 'ui'",
+    );
+    return rows[0]?.value ?? null;
+  }
+
+  async setPreferencesJson(json: string): Promise<void> {
+    await this.db.runAsync(
+      `INSERT INTO app_preferences (key,value,updated_at) VALUES ('ui',?,?)
+       ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at`,
+      [json, now()],
+    );
+  }
+
   async updatePocket(pocket: Pocket): Promise<void> {
     validatePocket(pocket);
     await this.mustExist('pockets', pocket.id, 'Pochette');

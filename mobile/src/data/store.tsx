@@ -21,6 +21,8 @@ import type { AlfredData, AlfredRepository } from './repositories';
 import { MemoryAlfredRepository, emptyData, newId, toForecastInput } from './repositories';
 import { buildDemoSeed } from './seed';
 import { openSqliteRepository } from './sqliteRepository';
+import type { UiPreferences } from '../design/preferences';
+import { DEFAULT_PREFERENCES, normalizePreferences } from '../design/preferences';
 
 /**
  * État applicatif : une seule source (le repository), rechargée après
@@ -47,10 +49,14 @@ export interface AlfredStore {
   /** Période paie-à-paie résolue (mois affiché, statut de paie, aperçu). */
   payPeriod: PayPeriodResolution;
   mainAccount: Account | undefined;
+  /** Préférences d'interface (thème, masquage, splash…), persistées en local. */
+  preferences: UiPreferences;
+  setPreferences: (patch: Partial<UiPreferences>) => Promise<void>;
+  updateAccount: (account: Account) => Promise<void>;
   refresh: () => Promise<void>;
   addTransaction: (input: {
     label: string; amountEuros: number; kind: 'expense' | 'income';
-    accountId: string; pocketId?: string; date?: CivilDate;
+    accountId: string; pocketId?: string; date?: CivilDate; categoryId?: string;
   }) => Promise<void>;
   addAccountFromTemplate: (templateId: string, name?: string, openingEuros?: number) => Promise<Account>;
   addPocket: (name: string, color: string, options?: {
@@ -97,6 +103,7 @@ export function AlfredProvider(props: { children: React.ReactNode }) {
   const [error, setError] = useState<string | null>(null);
   const [persistent, setPersistent] = useState(false);
   const [data, setData] = useState<AlfredData>(emptyData());
+  const [preferences, setPreferencesState] = useState<UiPreferences>(DEFAULT_PREFERENCES);
   const today = useMemo(() => todayCivil(), []);
 
   const refresh = useCallback(async () => {
@@ -119,6 +126,10 @@ export function AlfredProvider(props: { children: React.ReactNode }) {
         }
       }
       repoRef.current = repo;
+      try {
+        const raw = await repo.getPreferencesJson();
+        if (!cancelled && raw) setPreferencesState(normalizePreferences(JSON.parse(raw)));
+      } catch { /* préférences illisibles : défauts, pas un blocage */ }
       await repo.seedIfEmpty(buildDemoSeed(today));
       if (!cancelled) {
         setData(await repo.loadAll());
@@ -145,6 +156,7 @@ export function AlfredProvider(props: { children: React.ReactNode }) {
       date: input.date ?? today,
       amountCents: input.kind === 'expense' ? -cents : cents,
       label: input.label.trim(),
+      categoryId: input.categoryId,
       source: 'manual',
       status: 'booked',
       pocketAssignments: input.pocketId
@@ -351,6 +363,17 @@ export function AlfredProvider(props: { children: React.ReactNode }) {
     (id) => mutate((repo) => repo.deleteAllocation(id)), [mutate],
   );
 
+  const setPreferences = useCallback<AlfredStore['setPreferences']>(async (patch) => {
+    const next = normalizePreferences({ ...preferences, ...patch });
+    setPreferencesState(next);
+    const repo = repoRef.current;
+    if (repo) await repo.setPreferencesJson(JSON.stringify(next));
+  }, [preferences]);
+
+  const updateAccount = useCallback<AlfredStore['updateAccount']>(
+    (account) => mutate((repo) => repo.updateAccount(account)), [mutate],
+  );
+
   const value = useMemo<AlfredStore>(() => {
     const mainAccount =
       data.accounts.find((a) => a.type === 'checking' && a.pinned && !a.archivedAt) ??
@@ -369,12 +392,14 @@ export function AlfredProvider(props: { children: React.ReactNode }) {
       loading, error, persistent, data, today,
       period: { start: payPeriod.current.start, end: payPeriod.current.end },
       payPeriod, payCandidates,
-      mainAccount, refresh, addTransaction, addAccountFromTemplate, addPocket,
+      mainAccount, preferences, setPreferences, updateAccount,
+      refresh, addTransaction, addAccountFromTemplate, addPocket,
       updatePocket, declarePay, confirmDetectedPay, undoPay,
       updateTransaction, deleteTransaction, addRecurring, updateRecurring,
       deleteRecurring, addTransfer, deleteTransfer, addAllocation, deleteAllocation,
     };
-  }, [loading, error, persistent, data, today, refresh, addTransaction,
+  }, [loading, error, persistent, data, today, preferences, setPreferences,
+    updateAccount, refresh, addTransaction,
     addAccountFromTemplate, addPocket, updatePocket, declarePay,
     confirmDetectedPay, undoPay, updateTransaction, deleteTransaction,
     addRecurring, updateRecurring, deleteRecurring, addTransfer, deleteTransfer,

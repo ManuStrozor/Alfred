@@ -30,8 +30,8 @@
     "android": "expo start --android",
     "ios": "expo start --ios",
     "start": "expo start",
-    "test": "node --test tests/domain.test.ts tests/repositories.test.ts tests/period.test.ts tests/pockets-pay.test.ts",
+    "test": "node --test tests/domain.test.ts tests/repositories.test.ts tests/period.test.ts tests/pockets-pay.test.ts tests/ui.test.ts",
     "typecheck": "tsc --noEmit"
   },
-  "version": "0.1.0"
+  "version": "0.2.0"
 }
