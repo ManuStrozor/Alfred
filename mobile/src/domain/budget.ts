@@ -14,12 +14,14 @@ import { inclusiveDays } from './dates.ts';
  * 2. resteAVivreCents — flux de la période : revenus (réels + prévus)
  *    − dépenses réelles − charges prévues restantes − épargne prévue.
  *    Ne dépend pas du solde d'ouverture : c'est « ce que la période laisse ».
- * 3. margeJournaliereCents — ce qu'on peut encore dépenser par jour
- *    restant sans passer sous zéro en fin de période, charges datées
- *    restantes déjà réservées.
+ * 3. margeJournaliereCents — reste à vivre réparti sur les jours
+ *    restants. Le reste à vivre a déjà réservé les charges prévues
+ *    restantes : les soustraire encore compterait double (jalon 3).
+ *    Le solde d'ouverture, lui, n'y entre pas : un matelas sur le
+ *    compte ne doit pas gonfler la marge quotidienne du mois.
  *
- * Hypothèse documentée (question ouverte n°1 pour Manu) : le héros affiche
- * le reste à vivre, le solde prévisionnel en sous-ligne.
+ * Confirmé par Manu : le héros « Budget prévisionnel » affiche le reste
+ * à vivre, le solde prévisionnel en sous-ligne.
  */
 
 export interface BudgetPeriod {
@@ -132,12 +134,16 @@ export function computeBudgetSnapshot(
   const resteAVivre = realIn + plannedIn - realOut - plannedOut;
 
   const remainingDays = Math.max(1, inclusiveDays(asOf > period.start ? asOf : period.start, period.end));
-  // Marge : ce qui restera en fin de période, réparti sur les jours restants.
-  // Les charges datées restantes sont déjà réservées via remainingOut.
-  const marge = Math.floor(soldePrevisionnel / remainingDays);
+  // Marge : le reste à vivre (déjà net des charges prévues restantes et
+  // des dépenses réelles) réparti sur les jours restants.
+  const marge = Math.floor(resteAVivre / remainingDays);
 
   const periodDays = Math.max(1, inclusiveDays(period.start, period.end));
-  const initialBudget = plannedIn - plannedOut; // rythme visé en début de période
+  // Rythme initial : reste à vivre visé en début de période (revenus
+  // réels + prévus − charges prévues), avant toute dépense réelle.
+  // Inclure realIn est essentiel quand la paie est déjà reçue : sinon
+  // le rythme initial s'effondre le jour de la paie (jalon 3).
+  const initialBudget = realIn + plannedIn - plannedOut;
   const initialPace = Math.floor(initialBudget / periodDays);
   const ratio = initialPace > 0 ? marge / initialPace : null;
 
@@ -162,8 +168,9 @@ export function estimateExpense(
   amountCents: Cents,
 ): { newMargeJournaliereCents: Cents; newResteAVivreCents: Cents; weather: WeatherLevel } {
   if (amountCents < 0) throw new Error('Le montant à estimer est positif.');
-  const newSolde = snapshot.soldePrevisionnelCents - amountCents;
-  const newMarge = Math.floor(newSolde / snapshot.remainingDays);
+  const newMarge = Math.floor(
+    (snapshot.resteAVivreCents - amountCents) / snapshot.remainingDays,
+  );
   const ratio = snapshot.initialDailyPaceCents > 0
     ? newMarge / snapshot.initialDailyPaceCents
     : null;

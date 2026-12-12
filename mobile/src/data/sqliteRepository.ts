@@ -4,7 +4,10 @@ import type {
   Account, Pocket, PocketAllocation, RecurringForecast, SavingsRule,
   Transaction, Transfer,
 } from '../domain/types';
-import { validateAccount, validateTransaction, validateTransfer } from '../domain/types';
+import {
+  validateAccount, validatePocketAllocation, validateRecurringForecast,
+  validateTransaction, validateTransfer,
+} from '../domain/types';
 import type { AlfredData, AlfredRepository } from './repositories';
 import { validateAlfredData, validatePocket } from './repositories';
 import { MIGRATIONS } from './schema';
@@ -278,7 +281,118 @@ export class SqliteAlfredRepository implements AlfredRepository {
   }
 
   async addRecurring(forecast: RecurringForecast): Promise<void> {
+    validateRecurringForecast(forecast);
     await this.insertRecurring(forecast);
+  }
+
+  private async mustExist(table: string, id: string, what: string): Promise<void> {
+    const rows = await this.db.getAllAsync<{ id: string }>(
+      `SELECT id FROM ${table} WHERE id = ?`, [id],
+    );
+    if (rows.length === 0) throw new Error(`${what} introuvable : ${id}`);
+  }
+
+  async updatePocket(pocket: Pocket): Promise<void> {
+    validatePocket(pocket);
+    await this.mustExist('pockets', pocket.id, 'Pochette');
+    await this.db.runAsync(
+      `UPDATE pockets SET name=?,color=?,icon=?,parent_id=?,target_cents=?,
+        archived_at=?,updated_at=?,version=version+1 WHERE id=?`,
+      [pocket.name, pocket.color, opt(pocket.icon), opt(pocket.parentId),
+        opt(pocket.targetCents), opt(pocket.archivedAt), now(), pocket.id],
+    );
+  }
+
+  async updateAllocation(allocation: PocketAllocation): Promise<void> {
+    validatePocketAllocation(allocation);
+    await this.mustExist('pocket_allocations', allocation.id, 'Allocation');
+    await this.db.runAsync(
+      `UPDATE pocket_allocations SET pocket_id=?,date=?,amount_cents=?,note=?,
+        updated_at=?,version=version+1 WHERE id=?`,
+      [allocation.pocketId, allocation.date, allocation.amountCents,
+        opt(allocation.note), now(), allocation.id],
+    );
+  }
+
+  async deleteAllocation(id: string): Promise<void> {
+    await this.mustExist('pocket_allocations', id, 'Allocation');
+    await this.db.runAsync('DELETE FROM pocket_allocations WHERE id=?', [id]);
+  }
+
+  async updateTransaction(tx: Transaction): Promise<void> {
+    validateTransaction(tx);
+    await this.mustExist('transactions', tx.id, 'Transaction');
+    await this.db.withTransactionAsync(async () => {
+      await this.db.runAsync(
+        `UPDATE transactions SET account_id=?,date=?,value_date=?,amount_cents=?,
+          label=?,raw_label=?,counterparty=?,category_id=?,note=?,source=?,
+          external_id=?,status=?,forecast_occurrence_id=?,updated_at=?,
+          version=version+1 WHERE id=?`,
+        [tx.accountId, tx.date, opt(tx.valueDate), tx.amountCents, tx.label,
+          opt(tx.rawLabel), opt(tx.counterparty), opt(tx.categoryId), opt(tx.note),
+          tx.source, opt(tx.externalId), tx.status, opt(tx.forecastOccurrenceId),
+          now(), tx.id],
+      );
+      await this.db.runAsync(
+        'DELETE FROM pocket_assignments WHERE transaction_id=?', [tx.id],
+      );
+      for (const a of tx.pocketAssignments) {
+        await this.db.runAsync(
+          'INSERT INTO pocket_assignments (transaction_id,pocket_id,amount_cents) VALUES (?,?,?)',
+          [tx.id, a.pocketId, a.amountCents],
+        );
+      }
+    });
+  }
+
+  async deleteTransaction(id: string): Promise<void> {
+    await this.mustExist('transactions', id, 'Transaction');
+    await this.db.withTransactionAsync(async () => {
+      await this.db.runAsync(
+        'DELETE FROM pocket_assignments WHERE transaction_id=?', [id],
+      );
+      await this.db.runAsync('DELETE FROM transactions WHERE id=?', [id]);
+    });
+  }
+
+  async updateTransfer(transfer: Transfer): Promise<void> {
+    validateTransfer(transfer);
+    await this.mustExist('transfers', transfer.id, 'Transfert');
+    await this.db.runAsync(
+      `UPDATE transfers SET from_account_id=?,to_account_id=?,date=?,
+        amount_cents=?,label=?,forecast_occurrence_id=?,updated_at=?,
+        version=version+1 WHERE id=?`,
+      [transfer.fromAccountId, transfer.toAccountId, transfer.date,
+        transfer.amountCents, transfer.label, opt(transfer.forecastOccurrenceId),
+        now(), transfer.id],
+    );
+  }
+
+  async deleteTransfer(id: string): Promise<void> {
+    await this.mustExist('transfers', id, 'Transfert');
+    await this.db.runAsync('DELETE FROM transfers WHERE id=?', [id]);
+  }
+
+  async updateRecurring(forecast: RecurringForecast): Promise<void> {
+    validateRecurringForecast(forecast);
+    await this.mustExist('recurring_forecasts', forecast.id, 'Prévision');
+    await this.db.runAsync(
+      `UPDATE recurring_forecasts SET label=?,kind=?,amount_cents=?,account_id=?,
+        from_account_id=?,to_account_id=?,category_id=?,pocket_id=?,
+        interval_months=?,day_of_month=?,start_date=?,end_date=?,active_months=?,
+        annual_indexation_bps=?,updated_at=?,version=version+1 WHERE id=?`,
+      [forecast.label, forecast.kind, forecast.amountCents, opt(forecast.accountId),
+        opt(forecast.fromAccountId), opt(forecast.toAccountId),
+        opt(forecast.categoryId), opt(forecast.pocketId), forecast.intervalMonths,
+        opt(forecast.dayOfMonth), forecast.startDate, opt(forecast.endDate),
+        forecast.activeMonths ? JSON.stringify(forecast.activeMonths) : null,
+        opt(forecast.annualIndexationBps), now(), forecast.id],
+    );
+  }
+
+  async deleteRecurring(id: string): Promise<void> {
+    await this.mustExist('recurring_forecasts', id, 'Prévision');
+    await this.db.runAsync('DELETE FROM recurring_forecasts WHERE id=?', [id]);
   }
 }
 

@@ -212,3 +212,43 @@ export function validateTransaction(tx: Transaction): Transaction {
   }
   return tx;
 }
+
+export function validatePocketAllocation(a: PocketAllocation): PocketAllocation {
+  assertCivilDate(a.date, "date d'allocation");
+  assertCents(a.amountCents, "montant d'allocation");
+  if (a.amountCents === 0) throw new Error('Allocation à 0 centime : probablement une erreur de saisie.');
+  if (!a.pocketId) throw new Error('Allocation sans pochette.');
+  return a;
+}
+
+export function validateRecurringForecast(f: RecurringForecast): RecurringForecast {
+  assertCivilDate(f.startDate, 'date de début de la prévision');
+  if (f.endDate) {
+    assertCivilDate(f.endDate, 'date de fin de la prévision');
+    if (f.endDate < f.startDate) throw new Error('Prévision : fin avant le début.');
+  }
+  assertCents(f.amountCents, 'montant de la prévision');
+  if (!f.label.trim()) throw new Error('Prévision sans libellé.');
+  if (!Number.isInteger(f.intervalMonths) || f.intervalMonths < 1 || f.intervalMonths > 24) {
+    throw new Error(`Fréquence invalide (mois) : ${f.intervalMonths}`);
+  }
+  if (f.dayOfMonth !== undefined
+    && (!Number.isInteger(f.dayOfMonth) || f.dayOfMonth < 1 || f.dayOfMonth > 31)) {
+    throw new Error(`Jour du mois invalide : ${f.dayOfMonth}`);
+  }
+  if (f.activeMonths) {
+    for (const m of f.activeMonths) {
+      if (!Number.isInteger(m) || m < 1 || m > 12) throw new Error(`Mois actif invalide : ${m}`);
+    }
+  }
+  if (f.kind === 'transfer') {
+    if (f.amountCents <= 0) throw new Error('Un transfert prévu a toujours un montant positif.');
+    if (!f.fromAccountId || !f.toAccountId) throw new Error('Transfert prévu : source et destination requises.');
+    if (f.fromAccountId === f.toAccountId) throw new Error('Transfert prévu : source et destination identiques.');
+  } else {
+    if (!f.accountId) throw new Error('Prévision : compte requis.');
+    if (f.kind === 'income' && f.amountCents <= 0) throw new Error('Un revenu prévu est positif.');
+    if (f.kind === 'expense' && f.amountCents >= 0) throw new Error('Une dépense prévue est négative (signe explicite).');
+  }
+  return f;
+}

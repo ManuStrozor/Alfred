@@ -64,3 +64,9 @@ export function inclusiveDays(from: CivilDate, to: CivilDate): number {
 export function compareDates(a: CivilDate, b: CivilDate): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
+
+/** Ajoute n jours à une date civile (n peut être négatif). */
+export function addDays(date: CivilDate, n: number): CivilDate {
+  const t = Date.parse(`${date}T00:00:00Z`) + n * 86_400_000;
+  return new Date(t).toISOString().slice(0, 10);
+}

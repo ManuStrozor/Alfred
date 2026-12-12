@@ -3,13 +3,14 @@ import { ScrollView, StyleSheet, Text, TextInput } from 'react-native';
 
 import { GlassCard, WeatherBadge, theme } from '../../src/design/components';
 import { toForecastInput, useAlfred } from '../../src/data/store';
-import { computeBudgetSnapshot, estimateExpense } from '../../src/domain/budget';
+import { estimateExpense } from '../../src/domain/budget';
+import { computePayPeriodSnapshot } from '../../src/domain/period';
 import { eurosToCents, formatEUR } from '../../src/domain/money';
 
 /** Écran Estimer : « puis-je dépenser X ? », verdict immédiat, rien n'est enregistré. */
 export default function EstimerScreen() {
   const [text, setText] = useState('');
-  const { loading, data, today, period, mainAccount } = useAlfred();
+  const { loading, data, today, mainAccount } = useAlfred();
 
   if (loading || !mainAccount) {
     return (
@@ -23,7 +24,7 @@ export default function EstimerScreen() {
     );
   }
 
-  const snapshot = computeBudgetSnapshot(toForecastInput(data), mainAccount.id, period, today);
+  const snapshot = computePayPeriodSnapshot(toForecastInput(data), mainAccount.id, today).current;
   const parsed = Number(text.replace(',', '.'));
   const estimate = Number.isFinite(parsed) && parsed > 0
     ? estimateExpense(snapshot, eurosToCents(parsed))

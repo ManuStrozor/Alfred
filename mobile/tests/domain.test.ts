@@ -162,7 +162,8 @@ test('budget : reste à vivre, solde prévisionnel et marge sont distincts', () 
   // Stock fin de mois : 1 000 d'ouverture + 1 000 de flux = 2 000 €.
   assert.equal(snapshot.soldePrevisionnelCents, 200_000);
   assert.equal(snapshot.remainingDays, 31);
-  assert.equal(snapshot.margeJournaliereCents, Math.floor(200_000 / 31));
+  // Marge = reste à vivre / jours restants (le matelas d'ouverture ne gonfle pas).
+  assert.equal(snapshot.margeJournaliereCents, Math.floor(100_000 / 31));
 });
 
 test('météo : seuils repris de l’Apps Script, cas limites sans ratio fabriqué', () => {

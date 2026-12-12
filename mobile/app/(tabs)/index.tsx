@@ -4,7 +4,7 @@ import { useRouter } from 'expo-router';
 
 import { Donut, GlassCard, HeroAmount, WeatherBadge, theme } from '../../src/design/components';
 import { toForecastInput, useAlfred } from '../../src/data/store';
-import { computeBudgetSnapshot } from '../../src/domain/budget';
+import { computePayPeriodSnapshot } from '../../src/domain/period';
 import { donutByPocket } from '../../src/domain/pockets';
 import { balanceAt } from '../../src/domain/forecast';
 import { formatEUR } from '../../src/domain/money';
@@ -20,7 +20,7 @@ const MONTHS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet'
  */
 export default function BudgetScreen() {
   const router = useRouter();
-  const { loading, error, persistent, data, today, period, mainAccount } = useAlfred();
+  const { loading, error, persistent, data, today, period, payPeriod, mainAccount } = useAlfred();
 
   if (loading) {
     return (
@@ -46,13 +46,15 @@ export default function BudgetScreen() {
   }
 
   const input = toForecastInput(data);
-  const snapshot = computeBudgetSnapshot(input, mainAccount.id, period, today);
+  const paySnapshot = computePayPeriodSnapshot(input, mainAccount.id, today);
+  const snapshot = paySnapshot.current;
   const donut = donutByPocket(data.pockets, data.transactions, period.start, period.end);
   const pinned = data.accounts.filter((a) => a.pinned && !a.archivedAt);
   const recent = [...data.transactions]
     .sort((a, b) => (a.date < b.date ? 1 : -1))
     .slice(0, 5);
-  const monthLabel = MONTHS[Number(period.start.slice(5, 7)) - 1] ?? '';
+  const monthLabel = MONTHS[Number(payPeriod.current.displayMonth.slice(5, 7)) - 1] ?? '';
+  const nextLabel = MONTHS[Number((payPeriod.next?.displayMonth ?? '').slice(5, 7)) - 1] ?? '';
 
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
@@ -64,8 +66,24 @@ export default function BudgetScreen() {
           remainingDays={snapshot.remainingDays}
         />
         <Text style={styles.muted}>
-          Solde prévisionnel fin de mois : {formatEUR(snapshot.soldePrevisionnelCents)}
+          Solde prévisionnel fin de période : {formatEUR(snapshot.soldePrevisionnelCents)}
         </Text>
+        {payPeriod.current.status === 'awaiting_pay' && paySnapshot.nextPreview ? (
+          <Text style={styles.muted}>
+            Paie attendue entre le 25 et le 30 · budget de {nextLabel} en
+            préparation : {formatEUR(paySnapshot.nextPreview.resteAVivreCents)}
+          </Text>
+        ) : null}
+        {payPeriod.current.status === 'pay_late' ? (
+          <Text style={styles.warning}>
+            Paie pas encore reçue : la période se prolonge jusqu’à son arrivée.
+          </Text>
+        ) : null}
+        {payPeriod.current.status === 'assumed' ? (
+          <Text style={styles.muted}>
+            Paie supposée reçue (non enregistrée) : enregistre-la pour ancrer la période.
+          </Text>
+        ) : null}
         {!persistent && error ? <Text style={styles.warning}>{error}</Text> : null}
       </GlassCard>
 
