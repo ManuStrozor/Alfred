@@ -1,7 +1,10 @@
 import type {
   Account, Pocket, PocketAllocation, RecurringForecast, Transaction, Transfer,
 } from '../domain/types.ts';
-import { validateAccount, validateTransaction, validateTransfer } from '../domain/types.ts';
+import {
+  validateAccount, validatePocketAllocation, validateRecurringForecast,
+  validateTransaction, validateTransfer,
+} from '../domain/types.ts';
 import type { ForecastInput } from '../domain/forecast.ts';
 
 /**
@@ -42,10 +45,19 @@ export interface AlfredRepository {
   seedIfEmpty(seed: AlfredData): Promise<boolean>;
   addAccount(account: Account): Promise<void>;
   addPocket(pocket: Pocket): Promise<void>;
+  updatePocket(pocket: Pocket): Promise<void>;
   addAllocation(allocation: PocketAllocation): Promise<void>;
+  updateAllocation(allocation: PocketAllocation): Promise<void>;
+  deleteAllocation(id: string): Promise<void>;
   addTransaction(tx: Transaction): Promise<void>;
+  updateTransaction(tx: Transaction): Promise<void>;
+  deleteTransaction(id: string): Promise<void>;
   addTransfer(transfer: Transfer): Promise<void>;
+  updateTransfer(transfer: Transfer): Promise<void>;
+  deleteTransfer(id: string): Promise<void>;
   addRecurring(forecast: RecurringForecast): Promise<void>;
+  updateRecurring(forecast: RecurringForecast): Promise<void>;
+  deleteRecurring(id: string): Promise<void>;
 }
 
 export function validatePocket(pocket: Pocket): Pocket {
@@ -85,6 +97,26 @@ export function validateAlfredData(data: AlfredData): AlfredData {
       throw new Error(`Transfert ${tr.id} : compte inconnu.`);
     }
   }
+  for (const al of data.allocations) {
+    validatePocketAllocation(al);
+    if (!pocketIds.has(al.pocketId)) {
+      throw new Error(`Allocation ${al.id} : pochette inconnue ${al.pocketId}`);
+    }
+  }
+  for (const f of data.recurring) {
+    validateRecurringForecast(f);
+    const ids = f.kind === 'transfer'
+      ? [f.fromAccountId, f.toAccountId]
+      : [f.accountId];
+    for (const id of ids) {
+      if (!id || !accountIds.has(id)) {
+        throw new Error(`Prévision ${f.id} : compte inconnu ${id}`);
+      }
+    }
+    if (f.pocketId && !pocketIds.has(f.pocketId)) {
+      throw new Error(`Prévision ${f.id} : pochette inconnue ${f.pocketId}`);
+    }
+  }
   // Déduplication bancaire : external_id unique par compte (audit §3.9).
   const external = new Set<string>();
   for (const tx of data.transactions) {
@@ -118,10 +150,32 @@ export class MemoryAlfredRepository implements AlfredRepository {
     return true;
   }
 
+  private mutate(fn: () => void): void {
+    const before = clone(this.data);
+    try {
+      fn();
+      validateAlfredData(this.data);
+    } catch (e) {
+      this.data = before; // jamais d'état partiel après une écriture refusée
+      throw e;
+    }
+  }
+
   private add<T extends { id: string }>(list: T[], item: T, what: string): void {
     if (list.some((x) => x.id === item.id)) throw new Error(`${what} en double : ${item.id}`);
-    list.push(clone(item));
-    validateAlfredData(this.data);
+    this.mutate(() => { list.push(clone(item)); });
+  }
+
+  private update<T extends { id: string }>(list: T[], item: T, what: string): void {
+    const index = list.findIndex((x) => x.id === item.id);
+    if (index < 0) throw new Error(`${what} introuvable : ${item.id}`);
+    this.mutate(() => { list[index] = clone(item); });
+  }
+
+  private remove<T extends { id: string }>(list: T[], id: string, what: string): void {
+    const index = list.findIndex((x) => x.id === id);
+    if (index < 0) throw new Error(`${what} introuvable : ${id}`);
+    this.mutate(() => { list.splice(index, 1); });
   }
 
   async addAccount(account: Account): Promise<void> {
@@ -155,7 +209,49 @@ export class MemoryAlfredRepository implements AlfredRepository {
   }
 
   async addRecurring(forecast: RecurringForecast): Promise<void> {
+    validateRecurringForecast(forecast);
     this.add(this.data.recurring, forecast, 'Prévision');
+  }
+
+  async updatePocket(pocket: Pocket): Promise<void> {
+    validatePocket(pocket);
+    this.update(this.data.pockets, pocket, 'Pochette');
+  }
+
+  async updateAllocation(allocation: PocketAllocation): Promise<void> {
+    validatePocketAllocation(allocation);
+    this.update(this.data.allocations, allocation, 'Allocation');
+  }
+
+  async deleteAllocation(id: string): Promise<void> {
+    this.remove(this.data.allocations, id, 'Allocation');
+  }
+
+  async updateTransaction(tx: Transaction): Promise<void> {
+    validateTransaction(tx);
+    this.update(this.data.transactions, tx, 'Transaction');
+  }
+
+  async deleteTransaction(id: string): Promise<void> {
+    this.remove(this.data.transactions, id, 'Transaction');
+  }
+
+  async updateTransfer(transfer: Transfer): Promise<void> {
+    validateTransfer(transfer);
+    this.update(this.data.transfers, transfer, 'Transfert');
+  }
+
+  async deleteTransfer(id: string): Promise<void> {
+    this.remove(this.data.transfers, id, 'Transfert');
+  }
+
+  async updateRecurring(forecast: RecurringForecast): Promise<void> {
+    validateRecurringForecast(forecast);
+    this.update(this.data.recurring, forecast, 'Prévision');
+  }
+
+  async deleteRecurring(id: string): Promise<void> {
+    this.remove(this.data.recurring, id, 'Prévision');
   }
 }
 

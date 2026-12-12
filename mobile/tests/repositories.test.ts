@@ -23,7 +23,7 @@ test('seed démo : appliqué une fois, marqué démo, mois courant', async () =>
   // Le budget prévisionnel = reste à vivre se calcule depuis la couche données.
   const snap = computeBudgetSnapshot(
     toForecastInput(data), 'demo-cc',
-    { start: '2026-12-01', end: '2026-12-31' }, '2026-12-12',
+    { start: '2026-11-28', end: '2026-12-27' }, '2026-12-12',
   );
   // Revenus prévus 2 100 − dépenses réelles 93,20 − loyer 850 − épargne 250.
   assert.equal(snap.resteAVivreCents, 210_000 - 9_320 - 85_000 - 25_000);
@@ -95,4 +95,80 @@ test('déduplication bancaire : external_id unique par compte', async () => {
   ok.transactions.push(bankTx, { ...bankTx, id: 'bank-3', accountId: 'demo-la' });
   assert.equal(validateAlfredData(ok).transactions.length, 4);
   assert.deepEqual(emptyData().accounts, []);
+});
+
+test('CRUD complet : édition/suppression transaction, charge, transfert, allocation', async () => {
+  const repo = new MemoryAlfredRepository();
+  await repo.seedIfEmpty(buildDemoSeed('2026-12-12'));
+
+  // Édition puis suppression d'une transaction du seed.
+  const before = await repo.loadAll();
+  const tx = before.transactions[0]!;
+  await repo.updateTransaction({ ...tx, label: 'Courses corrigées', amountCents: -7_000,
+    pocketAssignments: [{ pocketId: 'pocket-besoins', amountCents: 7_000 }] });
+  let data = await repo.loadAll();
+  assert.equal(data.transactions.find((t) => t.id === tx.id)?.label, 'Courses corrigées');
+  await repo.deleteTransaction(tx.id);
+  data = await repo.loadAll();
+  assert.equal(data.transactions.some((t) => t.id === tx.id), false);
+  await assert.rejects(repo.deleteTransaction(tx.id), /introuvable/);
+  await assert.rejects(
+    repo.updateTransaction({ ...tx, accountId: 'inconnu' }), /introuvable|compte inconnu/,
+  );
+
+  // Charge récurrente : créer, éditer, supprimer. Signe explicite refusé sinon.
+  await repo.addRecurring({
+    id: 'assurance', label: 'Assurance (fictif)', kind: 'expense',
+    amountCents: -4_500, accountId: 'demo-cc', pocketId: 'pocket-besoins',
+    intervalMonths: 1, dayOfMonth: 10, startDate: '2026-12-10',
+  });
+  await repo.updateRecurring({
+    id: 'assurance', label: 'Assurance habitation (fictif)', kind: 'expense',
+    amountCents: -4_800, accountId: 'demo-cc', pocketId: 'pocket-besoins',
+    intervalMonths: 1, dayOfMonth: 10, startDate: '2026-12-10',
+  });
+  await assert.rejects(repo.addRecurring({
+    id: 'bad', label: 'Bad', kind: 'expense', amountCents: 100,
+    accountId: 'demo-cc', intervalMonths: 1, startDate: '2026-12-10',
+  }), /négative/);
+  await repo.deleteRecurring('assurance');
+  assert.equal((await repo.loadAll()).recurring.some((f) => f.id === 'assurance'), false);
+
+  // Transfert typé positif : créer, éditer, supprimer.
+  await repo.addTransfer({
+    id: 'tr-1', fromAccountId: 'demo-cc', toAccountId: 'demo-la',
+    date: '2026-12-12', amountCents: 10_000, label: 'Épargne (fictif)',
+  });
+  await repo.updateTransfer({
+    id: 'tr-1', fromAccountId: 'demo-cc', toAccountId: 'demo-lep',
+    date: '2026-12-12', amountCents: 12_000, label: 'Épargne LEP (fictif)',
+  });
+  data = await repo.loadAll();
+  assert.equal(data.transfers[0]?.toAccountId, 'demo-lep');
+  await repo.deleteTransfer('tr-1');
+  assert.equal((await repo.loadAll()).transfers.length, 0);
+
+  // Allocation pochette : créer, éditer, supprimer, pochette inconnue refusée.
+  await repo.addAllocation({
+    id: 'alloc-x', pocketId: 'pocket-envies', date: '2026-12-12', amountCents: 5_000,
+  });
+  await repo.updateAllocation({
+    id: 'alloc-x', pocketId: 'pocket-envies', date: '2026-12-12', amountCents: -2_000,
+  });
+  await assert.rejects(repo.addAllocation({
+    id: 'alloc-bad', pocketId: 'inconnue', date: '2026-12-12', amountCents: 100,
+  }), /pochette inconnue/);
+  await repo.deleteAllocation('alloc-x');
+  assert.equal(
+    (await repo.loadAll()).allocations.some((a) => a.id === 'alloc-x'), false,
+  );
+
+  // Une écriture refusée ne laisse pas d'état partiel.
+  const countBefore = (await repo.loadAll()).transactions.length;
+  await assert.rejects(repo.addTransaction({
+    id: 'tx-bad', accountId: 'demo-cc', date: '2026-12-12', amountCents: -100,
+    label: 'Bad', source: 'manual', status: 'booked',
+    pocketAssignments: [{ pocketId: 'inconnue', amountCents: 100 }],
+  }), /pochette inconnue/);
+  assert.equal((await repo.loadAll()).transactions.length, countBefore);
 });

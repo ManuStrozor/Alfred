@@ -1,5 +1,5 @@
 import type { CivilDate } from '../domain/dates.ts';
-import { dateInMonth, monthKeyOf } from '../domain/dates.ts';
+import { addMonths, dateInMonth, monthKeyOf } from '../domain/dates.ts';
 import { ACCOUNT_TEMPLATES, defaultPockets } from '../domain/templates.ts';
 import type { AlfredData } from './repositories.ts';
 
@@ -44,8 +44,11 @@ export function buildDemoSeed(today: CivilDate): AlfredData {
     transfers: [],
     recurring: [
       {
+        // Paie attendue le 28 du mois précédent : elle finance le mois
+        // affiché (modèle paie-à-paie, jalon 3).
         id: 'demo-salaire', label: 'Salaire (démo)', kind: 'income', amountCents: 210_000,
-        accountId: 'demo-cc', intervalMonths: 1, dayOfMonth: 1, startDate: d(1),
+        accountId: 'demo-cc', intervalMonths: 1, dayOfMonth: 28,
+        startDate: dateInMonth(addMonths(month, -1), 28),
       },
       {
         id: 'demo-loyer', label: 'Loyer (démo)', kind: 'expense', amountCents: -85_000,
