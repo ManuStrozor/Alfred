@@ -1,0 +1,1 @@
+{"expo":{"android":{"adaptiveIcon":{"backgroundColor":"#0d0d1a"},"package":"fr.manu.alfred"},"backgroundColor":"#0d0d1a","ios":{"bundleIdentifier":"fr.manu.alfred","supportsTablet":false},"name":"Alfred","orientation":"portrait","plugins":["expo-router","expo-sqlite"],"scheme":"alfred","slug":"alfred-mobile","userInterfaceStyle":"dark","version":"0.1.0"}}
