@@ -789,7 +789,7 @@
   function _connCheckCredentials() {
     const apply = props => {
       const hasAll = ['EB_APP_ID', 'EB_PRIVATE_KEY']
-        .every(k => props.some(p => p.key === k && p.value));
+        .every(k => props.some(p => p.key === k && (p.configured ?? !!p.value)));
       $('conn-skel').classList.add('is-hidden');
       $('conn-already-set').classList.toggle('is-hidden', !hasAll);
       $('conn-form').classList.toggle('is-hidden', hasAll);
@@ -1256,9 +1256,13 @@
     const makeItem = p => {
       const li = document.createElement('li');
       li.className = 'props-item';
+      const placeholder = p.secret
+        ? (p.configured ? '•••••• configuré — saisir pour remplacer' : 'Non configuré — saisir la valeur')
+        : '';
       li.innerHTML = `
         <span class="props-key">${escHtml(p.key)}</span>
-        <input class="props-value" data-source="${p.source}" value="${escHtml(p.value)}" autocomplete="off">
+        <input class="props-value" data-source="${p.source}" value="${p.secret ? '' : escHtml(p.value)}"
+          ${p.secret ? 'type="password"' : ''} placeholder="${escHtml(placeholder)}" autocomplete="off">
         <button class="props-delete" type="button" title="Supprimer">✕</button>
       `;
 
@@ -1269,12 +1273,17 @@
       valInput.dataset.last = valInput.value;
       valInput.addEventListener('blur', _ => {
         if (valInput.dataset.last === valInput.value) return;
-        valInput.dataset.last = valInput.value;
+        const newValue = valInput.value;
+        valInput.dataset.last = p.secret ? '' : newValue;
         valInput.classList.add('is-saving');
         runner(`Set ${p.key}`,
-          _ => { valInput.classList.remove('is-saving'); valInput.classList.add('is-saved'); setTimeout(_ => valInput.classList.remove('is-saved'), 1200); },
-          _ => valInput.classList.remove('is-saving')
-        ).setAnyProp(p.source, p.key, valInput.value);
+          _ => {
+            valInput.classList.remove('is-saving'); valInput.classList.add('is-saved');
+            setTimeout(_ => valInput.classList.remove('is-saved'), 1200);
+            if (p.secret) { valInput.value = ''; valInput.placeholder = '•••••• configuré — saisir pour remplacer'; _cache.props = null; }
+          },
+          _ => { valInput.classList.remove('is-saving'); if (p.secret) valInput.value = ''; }
+        ).setAnyProp(p.source, p.key, newValue);
       });
       valInput.addEventListener('keydown', e => { if (e.key === 'Enter') valInput.blur(); });
 

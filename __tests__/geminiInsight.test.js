@@ -35,10 +35,10 @@ function geminiOkResponse(text) {
 // ── Setup commun ──────────────────────────────────────────────────────────
 function setup({ apiKey = 'valid-api-key', cachePreset = {}, fetchResponse = null } = {}) {
   const g = loadAlfred();
-  // Pré-charger le forecast en cache pour que getCached() retourne FAKE_FORECAST
-  g._cacheStore.set('forecast', FAKE_FORECAST);
-  // Configurer les autres entrées de cache
-  Object.entries(cachePreset).forEach(([k, v]) => g._cacheStore.set(k, v));
+  // Pré-charger le forecast en cache (clé préfixée par utilisateur)
+  g.getCached('forecast', () => JSON.parse(FAKE_FORECAST));
+  // Configurer les autres entrées de cache (clés logiques → préfixées)
+  Object.entries(cachePreset).forEach(([k, v]) => g._cacheStore.set(g.userCacheKey_(k), v));
   // Clé API
   if (apiKey) g._propStore.set('GEMINI_API_KEY', apiKey);
   // Mock UrlFetchApp.fetch
