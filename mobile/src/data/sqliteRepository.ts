@@ -1,0 +1,291 @@
+import * as SQLite from 'expo-sqlite';
+
+import type {
+  Account, Pocket, PocketAllocation, RecurringForecast, SavingsRule,
+  Transaction, Transfer,
+} from '../domain/types';
+import { validateAccount, validateTransaction, validateTransfer } from '../domain/types';
+import type { AlfredData, AlfredRepository } from './repositories';
+import { validateAlfredData, validatePocket } from './repositories';
+import { MIGRATIONS } from './schema';
+
+/**
+ * Adaptateur SQLite (expo-sqlite) sur le schéma v1 : la base sur
+ * l'appareil est la source de vérité, tout fonctionne hors ligne.
+ * L'interface SqliteDb ci-dessous est le sous-ensemble d'expo-sqlite
+ * utilisé, ce qui rend l'adaptateur testable avec un faux en Node
+ * (voir tests/repositories.test.ts pour la logique partagée via
+ * l'adaptateur mémoire ; le SQL lui-même se vérifie sur appareil).
+ */
+
+export interface SqliteDb {
+  execAsync(sql: string): Promise<void>;
+  runAsync(sql: string, params?: (string | number | null)[]): Promise<unknown>;
+  getAllAsync<T>(sql: string, params?: (string | number | null)[]): Promise<T[]>;
+  withTransactionAsync(task: () => Promise<void>): Promise<void>;
+}
+
+const now = () => new Date().toISOString();
+const opt = (v: string | number | undefined | null) => v ?? null;
+
+type Row = Record<string, string | number | null>;
+
+export class SqliteAlfredRepository implements AlfredRepository {
+  constructor(private db: SqliteDb) {}
+
+  async migrate(): Promise<void> {
+    await this.db.execAsync('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
+    const rows = await this.db.getAllAsync<{ user_version: number }>('PRAGMA user_version;');
+    let version = rows[0]?.user_version ?? 0;
+    for (const migration of MIGRATIONS) {
+      if (migration.version > version) {
+        await this.db.withTransactionAsync(async () => {
+          await this.db.execAsync(migration.sql);
+          await this.db.execAsync(`PRAGMA user_version = ${migration.version};`);
+        });
+        version = migration.version;
+      }
+    }
+  }
+
+  async loadAll(): Promise<AlfredData> {
+    const [accounts, rules, pockets, allocations, transactions, assignments, transfers, recurring] =
+      await Promise.all([
+        this.db.getAllAsync<Row>('SELECT * FROM accounts ORDER BY name'),
+        this.db.getAllAsync<Row>('SELECT * FROM savings_rules ORDER BY effective_from'),
+        this.db.getAllAsync<Row>('SELECT * FROM pockets ORDER BY name'),
+        this.db.getAllAsync<Row>('SELECT * FROM pocket_allocations ORDER BY date'),
+        this.db.getAllAsync<Row>('SELECT * FROM transactions ORDER BY date, id'),
+        this.db.getAllAsync<Row>('SELECT * FROM pocket_assignments'),
+        this.db.getAllAsync<Row>('SELECT * FROM transfers ORDER BY date, id'),
+        this.db.getAllAsync<Row>('SELECT * FROM recurring_forecasts ORDER BY label'),
+      ]);
+
+    const rulesByAccount = new Map<string, SavingsRule[]>();
+    for (const r of rules) {
+      const rule: SavingsRule = {
+        id: String(r.id), accountId: String(r.account_id),
+        rateBps: Number(r.rate_bps), effectiveFrom: String(r.effective_from),
+        ceilingCents: r.ceiling_cents === null ? undefined : Number(r.ceiling_cents),
+        interestMode: r.interest_mode as SavingsRule['interestMode'],
+        capitalization: r.capitalization as SavingsRule['capitalization'],
+        overflowAccountId: r.overflow_account_id === null ? undefined : String(r.overflow_account_id),
+      };
+      const list = rulesByAccount.get(rule.accountId) ?? [];
+      list.push(rule);
+      rulesByAccount.set(rule.accountId, list);
+    }
+
+    const assignmentsByTx = new Map<string, { pocketId: string; amountCents: number }[]>();
+    for (const a of assignments) {
+      const list = assignmentsByTx.get(String(a.transaction_id)) ?? [];
+      list.push({ pocketId: String(a.pocket_id), amountCents: Number(a.amount_cents) });
+      assignmentsByTx.set(String(a.transaction_id), list);
+    }
+
+    const data: AlfredData = {
+      accounts: accounts.map((r): Account => ({
+        id: String(r.id), name: String(r.name),
+        type: r.type as Account['type'], currency: String(r.currency),
+        institution: r.institution === null ? undefined : String(r.institution),
+        ibanMasked: r.iban_masked === null ? undefined : String(r.iban_masked),
+        openingBalanceCents: Number(r.opening_balance_cents),
+        openingDate: String(r.opening_date),
+        color: r.color === null ? undefined : String(r.color),
+        icon: r.icon === null ? undefined : String(r.icon),
+        pinned: Number(r.pinned) === 1,
+        archivedAt: r.archived_at === null ? undefined : String(r.archived_at),
+        savingsRules: rulesByAccount.get(String(r.id)) ?? [],
+      })),
+      pockets: pockets.map((r): Pocket => ({
+        id: String(r.id), name: String(r.name), color: String(r.color),
+        icon: r.icon === null ? undefined : String(r.icon),
+        parentId: r.parent_id === null ? undefined : String(r.parent_id),
+        targetCents: r.target_cents === null ? undefined : Number(r.target_cents),
+        archivedAt: r.archived_at === null ? undefined : String(r.archived_at),
+      })),
+      allocations: allocations.map((r): PocketAllocation => ({
+        id: String(r.id), pocketId: String(r.pocket_id), date: String(r.date),
+        amountCents: Number(r.amount_cents),
+        note: r.note === null ? undefined : String(r.note),
+      })),
+      transactions: transactions.map((r): Transaction => ({
+        id: String(r.id), accountId: String(r.account_id), date: String(r.date),
+        valueDate: r.value_date === null ? undefined : String(r.value_date),
+        amountCents: Number(r.amount_cents), label: String(r.label),
+        rawLabel: r.raw_label === null ? undefined : String(r.raw_label),
+        counterparty: r.counterparty === null ? undefined : String(r.counterparty),
+        categoryId: r.category_id === null ? undefined : String(r.category_id),
+        pocketAssignments: assignmentsByTx.get(String(r.id)) ?? [],
+        note: r.note === null ? undefined : String(r.note),
+        source: r.source as Transaction['source'],
+        externalId: r.external_id === null ? undefined : String(r.external_id),
+        status: r.status as Transaction['status'],
+        forecastOccurrenceId:
+          r.forecast_occurrence_id === null ? undefined : String(r.forecast_occurrence_id),
+      })),
+      transfers: transfers.map((r): Transfer => ({
+        id: String(r.id), fromAccountId: String(r.from_account_id),
+        toAccountId: String(r.to_account_id), date: String(r.date),
+        amountCents: Number(r.amount_cents), label: String(r.label),
+        forecastOccurrenceId:
+          r.forecast_occurrence_id === null ? undefined : String(r.forecast_occurrence_id),
+      })),
+      recurring: recurring.map((r): RecurringForecast => ({
+        id: String(r.id), label: String(r.label),
+        kind: r.kind as RecurringForecast['kind'],
+        amountCents: Number(r.amount_cents),
+        accountId: r.account_id === null ? undefined : String(r.account_id),
+        fromAccountId: r.from_account_id === null ? undefined : String(r.from_account_id),
+        toAccountId: r.to_account_id === null ? undefined : String(r.to_account_id),
+        categoryId: r.category_id === null ? undefined : String(r.category_id),
+        pocketId: r.pocket_id === null ? undefined : String(r.pocket_id),
+        intervalMonths: Number(r.interval_months),
+        dayOfMonth: r.day_of_month === null ? undefined : Number(r.day_of_month),
+        startDate: String(r.start_date),
+        endDate: r.end_date === null ? undefined : String(r.end_date),
+        activeMonths: r.active_months === null ? undefined : JSON.parse(String(r.active_months)),
+        annualIndexationBps:
+          r.annual_indexation_bps === null ? undefined : Number(r.annual_indexation_bps),
+      })),
+    };
+    return validateAlfredData(data);
+  }
+
+  async seedIfEmpty(seed: AlfredData): Promise<boolean> {
+    const rows = await this.db.getAllAsync<{ n: number }>('SELECT COUNT(*) AS n FROM accounts');
+    if ((rows[0]?.n ?? 0) > 0) return false;
+    validateAlfredData(seed);
+    await this.db.withTransactionAsync(async () => {
+      for (const a of seed.accounts) await this.insertAccount(a);
+      for (const p of seed.pockets) await this.insertPocket(p);
+      for (const al of seed.allocations) await this.insertAllocation(al);
+      for (const tx of seed.transactions) await this.insertTransaction(tx);
+      for (const tr of seed.transfers) await this.insertTransfer(tr);
+      for (const f of seed.recurring) await this.insertRecurring(f);
+    });
+    return true;
+  }
+
+  private async insertAccount(a: Account): Promise<void> {
+    const t = now();
+    await this.db.runAsync(
+      `INSERT INTO accounts (id,name,type,currency,institution,iban_masked,
+        opening_balance_cents,opening_date,color,icon,pinned,archived_at,
+        created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      [a.id, a.name, a.type, a.currency, opt(a.institution), opt(a.ibanMasked),
+        a.openingBalanceCents, a.openingDate, opt(a.color), opt(a.icon),
+        a.pinned ? 1 : 0, opt(a.archivedAt), t, t],
+    );
+    for (const rule of a.savingsRules) {
+      await this.db.runAsync(
+        `INSERT INTO savings_rules (id,account_id,rate_bps,effective_from,
+          ceiling_cents,interest_mode,capitalization,overflow_account_id,
+          created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)`,
+        [rule.id, rule.accountId, rule.rateBps, rule.effectiveFrom,
+          opt(rule.ceilingCents), rule.interestMode, rule.capitalization,
+          opt(rule.overflowAccountId), t, t],
+      );
+    }
+  }
+
+  private async insertPocket(p: Pocket): Promise<void> {
+    const t = now();
+    await this.db.runAsync(
+      `INSERT INTO pockets (id,name,color,icon,parent_id,target_cents,
+        archived_at,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)`,
+      [p.id, p.name, p.color, opt(p.icon), opt(p.parentId), opt(p.targetCents),
+        opt(p.archivedAt), t, t],
+    );
+  }
+
+  private async insertAllocation(al: PocketAllocation): Promise<void> {
+    const t = now();
+    await this.db.runAsync(
+      `INSERT INTO pocket_allocations (id,pocket_id,date,amount_cents,note,
+        created_at,updated_at) VALUES (?,?,?,?,?,?,?)`,
+      [al.id, al.pocketId, al.date, al.amountCents, opt(al.note), t, t],
+    );
+  }
+
+  private async insertTransaction(tx: Transaction): Promise<void> {
+    const t = now();
+    await this.db.runAsync(
+      `INSERT INTO transactions (id,account_id,date,value_date,amount_cents,
+        label,raw_label,counterparty,category_id,note,source,external_id,
+        status,forecast_occurrence_id,created_at,updated_at)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      [tx.id, tx.accountId, tx.date, opt(tx.valueDate), tx.amountCents, tx.label,
+        opt(tx.rawLabel), opt(tx.counterparty), opt(tx.categoryId), opt(tx.note),
+        tx.source, opt(tx.externalId), tx.status, opt(tx.forecastOccurrenceId), t, t],
+    );
+    for (const a of tx.pocketAssignments) {
+      await this.db.runAsync(
+        'INSERT INTO pocket_assignments (transaction_id,pocket_id,amount_cents) VALUES (?,?,?)',
+        [tx.id, a.pocketId, a.amountCents],
+      );
+    }
+  }
+
+  private async insertTransfer(tr: Transfer): Promise<void> {
+    const t = now();
+    await this.db.runAsync(
+      `INSERT INTO transfers (id,from_account_id,to_account_id,date,
+        amount_cents,label,forecast_occurrence_id,created_at,updated_at)
+        VALUES (?,?,?,?,?,?,?,?,?)`,
+      [tr.id, tr.fromAccountId, tr.toAccountId, tr.date, tr.amountCents,
+        tr.label, opt(tr.forecastOccurrenceId), t, t],
+    );
+  }
+
+  private async insertRecurring(f: RecurringForecast): Promise<void> {
+    const t = now();
+    await this.db.runAsync(
+      `INSERT INTO recurring_forecasts (id,label,kind,amount_cents,account_id,
+        from_account_id,to_account_id,category_id,pocket_id,interval_months,
+        day_of_month,start_date,end_date,active_months,annual_indexation_bps,
+        created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      [f.id, f.label, f.kind, f.amountCents, opt(f.accountId), opt(f.fromAccountId),
+        opt(f.toAccountId), opt(f.categoryId), opt(f.pocketId), f.intervalMonths,
+        opt(f.dayOfMonth), f.startDate, opt(f.endDate),
+        f.activeMonths ? JSON.stringify(f.activeMonths) : null,
+        opt(f.annualIndexationBps), t, t],
+    );
+  }
+
+  async addAccount(account: Account): Promise<void> {
+    validateAccount(account);
+    await this.db.withTransactionAsync(() => this.insertAccount(account));
+  }
+
+  async addPocket(pocket: Pocket): Promise<void> {
+    validatePocket(pocket);
+    await this.insertPocket(pocket);
+  }
+
+  async addAllocation(allocation: PocketAllocation): Promise<void> {
+    await this.insertAllocation(allocation);
+  }
+
+  async addTransaction(tx: Transaction): Promise<void> {
+    validateTransaction(tx);
+    await this.db.withTransactionAsync(() => this.insertTransaction(tx));
+  }
+
+  async addTransfer(transfer: Transfer): Promise<void> {
+    validateTransfer(transfer);
+    await this.insertTransfer(transfer);
+  }
+
+  async addRecurring(forecast: RecurringForecast): Promise<void> {
+    await this.insertRecurring(forecast);
+  }
+}
+
+/** Ouvre (ou crée) la base locale et applique les migrations. */
+export async function openSqliteRepository(): Promise<SqliteAlfredRepository> {
+  const db = await SQLite.openDatabaseAsync('alfred.db');
+  const repo = new SqliteAlfredRepository(db as unknown as SqliteDb);
+  await repo.migrate();
+  return repo;
+}

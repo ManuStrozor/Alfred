@@ -2,18 +2,28 @@ import React, { useState } from 'react';
 import { ScrollView, StyleSheet, Text, TextInput } from 'react-native';
 
 import { GlassCard, WeatherBadge, theme } from '../../src/design/components';
-import { sampleInput } from '../../src/data/sampleData';
+import { toForecastInput, useAlfred } from '../../src/data/store';
 import { computeBudgetSnapshot, estimateExpense } from '../../src/domain/budget';
 import { eurosToCents, formatEUR } from '../../src/domain/money';
 
 /** Écran Estimer : « puis-je dépenser X ? », verdict immédiat, rien n'est enregistré. */
 export default function EstimerScreen() {
   const [text, setText] = useState('');
-  const snapshot = computeBudgetSnapshot(
-    sampleInput, 'cc',
-    { start: '2027-01-01', end: '2027-01-31' },
-    '2027-01-10',
-  );
+  const { loading, data, today, period, mainAccount } = useAlfred();
+
+  if (loading || !mainAccount) {
+    return (
+      <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
+        <GlassCard title="Estimer une dépense">
+          <Text style={styles.muted}>
+            {loading ? 'Ouverture de la base locale…' : 'Ajoute d’abord un compte.'}
+          </Text>
+        </GlassCard>
+      </ScrollView>
+    );
+  }
+
+  const snapshot = computeBudgetSnapshot(toForecastInput(data), mainAccount.id, period, today);
   const parsed = Number(text.replace(',', '.'));
   const estimate = Number.isFinite(parsed) && parsed > 0
     ? estimateExpense(snapshot, eurosToCents(parsed))
@@ -21,7 +31,7 @@ export default function EstimerScreen() {
 
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
-      <GlassCard title="Estimer une dépense (démo)">
+      <GlassCard title="Estimer une dépense">
         <TextInput
           value={text}
           onChangeText={setText}
@@ -44,7 +54,8 @@ export default function EstimerScreen() {
           </>
         ) : (
           <Text style={styles.muted}>
-            Marge actuelle : {formatEUR(snapshot.margeJournaliereCents)} / jour
+            Budget prévisionnel (reste à vivre) : {formatEUR(snapshot.resteAVivreCents)}
+            {'\n'}Marge actuelle : {formatEUR(snapshot.margeJournaliereCents)} / jour
           </Text>
         )}
       </GlassCard>

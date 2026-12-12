@@ -1,5 +1,5 @@
 import React from 'react';
-import { Tabs } from 'expo-router';
+import { Tabs, useRouter } from 'expo-router';
 import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 
 import { FloatingNav } from '../../src/design/components';
@@ -7,7 +7,7 @@ import { FloatingNav } from '../../src/design/components';
 /**
  * Les 3 onglets historiques — Budget / Estimer / Prévisionnel —
  * avec la navigation basse flottante de l'Apps Script.
- * Le bouton menu (☰) ouvrira la feuille Menu (jalon suivant).
+ * Le bouton menu (☰) ouvre l'écran Gérer (ajouts transaction/compte/pochette).
  */
 const TABS = [
   { key: 'index', label: 'Budget', icon: '◐' },
@@ -16,14 +16,15 @@ const TABS = [
 ];
 
 function TabBar({ state, navigation }: BottomTabBarProps) {
+  const router = useRouter();
   const activeKey = state.routes[state.index]?.name ?? 'index';
   return (
     <FloatingNav
       tabs={TABS}
       activeKey={activeKey}
       onSelect={(key) => {
-        if (key !== 'menu') navigation.navigate(key);
-        // TODO jalon 2 : ouvrir la feuille Menu (Tâches, Outils, Comptes, Paramètres).
+        if (key === 'menu') router.push('/gerer');
+        else navigation.navigate(key);
       }}
     />
   );

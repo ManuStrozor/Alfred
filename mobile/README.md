@@ -1,14 +1,19 @@
-# Alfred Mobile — premier jalon
+# Alfred Mobile — jalon 2
 
 Application Android + iOS d'Alfred, **dans le même dépôt** que l'Apps Script
 mais **strictement séparée** : rien ici n'importe `gas/`, et `gas/` n'est pas
 touché. On transpose l'apparence et les idées, pas les fichiers.
 
-Statut au 2026-12-12 : **fondations**. Le cœur financier est écrit et testé,
-les trois écrans historiques existent en squelette branché sur des données
-fictives de démonstration, la persistance SQLite est schématisée mais pas
-encore branchée, et Expo n'a pas encore été installé/lancé dans
-l'environnement de développement (voir « Lancer »).
+Statut au 2026-12-12 : **jalon 2**. Expo SDK 54 est installé, le typecheck
+complet (écrans + composants + domaine) passe, le bundle Android s'exporte
+(`npx expo export --platform android`, 1 107 modules) et `expo-doctor`
+passe 18/18. La couche données est branchée : repositories SQLite
+(expo-sqlite, schéma v1) + adaptateur mémoire pour les tests, seed de
+démonstration fictif appliqué une fois si la base est vide, écrans
+Budget/Estimer/Prévisionnel alimentés par la base (plus aucune donnée en
+dur dans les écrans), et CRUD minimal via le menu ☰ → Gérer (transaction,
+compte depuis un modèle, pochette). Le rendu sur téléphone réel reste à
+valider par Manu via Expo Go (voir « Lancer »).
 
 ## Décisions
 
@@ -62,6 +67,7 @@ mobile/
       index.tsx              Budget : héros, météo, comptes épinglés, donut
       estimer.tsx            « Puis-je dépenser X ? »
       previsionnel.tsx       Soldes cumulatifs, colonnes dynamiques, événements
+    gerer.tsx                Menu ☰ : ajouter transaction / compte / pochette
   src/
     domain/                  Moteur financier PUR, zéro dépendance UI/DB
       money.ts  dates.ts  types.ts  templates.ts
@@ -74,9 +80,13 @@ mobile/
       components.tsx         GlassCard, HeroAmount, WeatherBadge, Donut, FloatingNav
     data/
       schema.ts              DDL SQLite v1 (local-first)
-      sampleData.ts          Données FICTIVES de démonstration
+      repositories.ts        Abstraction + adaptateur mémoire (tests)
+      sqliteRepository.ts    Adaptateur expo-sqlite (migrations, mapping)
+      seed.ts                Seed FICTIF de démonstration, mois courant
+      store.tsx              Contexte React : charge, écrit, recharge
   tests/
-    domain.test.ts           15 tests métier (node:test, sans installation)
+    domain.test.ts           15 tests métier (node:test)
+    repositories.test.ts     4 tests couche données (adaptateur mémoire)
 ```
 
 ## Définitions financières (à valider)
@@ -101,36 +111,49 @@ mobile/
 
 ```bash
 cd mobile
-npm test        # node --test tests/domain.test.ts — Node ≥ 22.6, aucune install
+npm install
+npm test            # 19 tests domaine + repositories (node:test)
+npm run typecheck   # tsc strict, écrans + composants + domaine
+npx expo-doctor     # 18/18 au jalon 2
+npx expo export --platform android   # vérifie le bundle Metro
 ```
 
 Le domaine est du TypeScript « effaçable » (aucun enum/namespace) : Node le
-lit nativement, et Metro le compilera tel quel. Typecheck complet après
-installation des dépendances : `npm run typecheck`.
+lit nativement, et Metro le compile tel quel.
 
-## Lancer l'appli (reste à faire dans un environnement avec Expo)
+## Lancer l'appli sur ton téléphone (Expo Go)
+
+Prérequis : Node ≥ 22.6 sur l'ordinateur, téléphone et ordinateur sur le
+même réseau Wi-Fi, application **Expo Go** installée sur le téléphone
+(Play Store / App Store).
 
 ```bash
+git checkout feat/mobile-foundation   # ou main après fusion de la PR
 cd mobile
 npm install
-npx expo install --fix   # aligne les versions de modules sur le SDK Expo
-npx expo start           # QR code → Expo Go, ou simulateur Android/iOS
+npx expo start
 ```
 
-Ce qui n'a **pas** encore été vérifié : le rendu réel sur appareil/simulateur,
-les versions exactes des dépendances Expo du `package.json` (à aligner avec
-`npx expo install --fix`), et le typecheck des écrans/composants React Native
-(le domaine, lui, est typechecké en strict). Les écrans affichent des données
-fictives datées de janvier 2027, clairement marquées « démo ».
+Puis scanner le QR code affiché dans le terminal avec Expo Go (Android)
+ou l'appareil photo (iOS). Au premier lancement, la base SQLite locale est
+créée et remplie avec le seed de démonstration fictif (comptes « (démo) »,
+mois courant) ; les ajouts via ☰ → Gérer sont ensuite persistés sur
+l'appareil. Pour repartir de zéro : désinstaller Expo Go ou effacer ses
+données, la base repartira du seed.
+
+Ce qui n'a **pas** encore été vérifié : le rendu et les gestes sur
+téléphone réel (bundle Android et typecheck, eux, sont verts), et le SQL
+sur appareil (la logique repositories est testée via l'adaptateur mémoire ;
+l'adaptateur SQLite partage les mêmes validations).
 
 ## Prochaines étapes proposées
 
-1. Installer Expo, lancer sur téléphone (Expo Go), valider la ressemblance
-   visuelle avec l'Apps Script et ajuster les tokens.
-2. Brancher SQLite (`expo-sqlite`) : repositories sur le schéma v1, écrans
-   alimentés par la base, suppression des données de démo.
-3. CRUD comptes (depuis les modèles), transactions, charges, transferts,
-   pochettes ; menu et modales empilées comme l'actuel.
+1. Valider sur téléphone (Expo Go) la ressemblance visuelle avec
+   l'Apps Script, ajuster les tokens, vérifier la persistance SQLite
+   après fermeture/réouverture.
+2. CRUD complet : édition/suppression (swipe), charges récurrentes,
+   transferts, allocations de pochettes, menu/modales empilées.
+3. Suppression du seed démo + onboarding premier compte réel.
 4. Migration depuis Sheets avec rapport d'anomalies, fonctionnement en
    parallèle 1 à 2 périodes.
 5. Phase 2 : mini-backend + connexion bancaire multi-banques.
