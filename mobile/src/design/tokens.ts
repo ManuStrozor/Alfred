@@ -24,6 +24,19 @@ export interface Theme {
   warning: string;
   toast: string;
   shadowColor: string;
+  /** Fonds dérivés de --surface-rgb (action-item, nav, champs…). */
+  surfaceFaint: string;   // rgba(surface,0.05)
+  surfaceSoft: string;    // rgba(surface,0.07)
+  surfaceHover: string;   // rgba(surface,0.09)
+  navBackground: string;
+  yearSeparator: string;
+  successSoft: string;
+  successEdge: string;
+  dangerSoft: string;
+  dangerEdge: string;
+  warningSoft: string;
+  warningEdge: string;
+  primaryEdge: string;
 }
 
 export const darkTheme: Theme = {
@@ -44,6 +57,18 @@ export const darkTheme: Theme = {
   warning: '#ffb300',
   toast: 'rgba(20,12,42,0.96)',
   shadowColor: '#000000',
+  surfaceFaint: 'rgba(255,255,255,0.05)',
+  surfaceSoft: 'rgba(255,255,255,0.07)',
+  surfaceHover: 'rgba(255,255,255,0.09)',
+  navBackground: 'rgba(20,20,38,0.88)',
+  yearSeparator: '#252531',
+  successSoft: 'rgba(52,211,153,0.08)',
+  successEdge: 'rgba(52,211,153,0.3)',
+  dangerSoft: 'rgba(248,113,113,0.10)',
+  dangerEdge: 'rgba(248,113,113,0.35)',
+  warningSoft: 'rgba(255,176,0,0.10)',
+  warningEdge: 'rgba(255,176,0,0.35)',
+  primaryEdge: 'rgba(129,140,248,0.25)',
 };
 
 export const lightTheme: Theme = {
@@ -58,6 +83,11 @@ export const lightTheme: Theme = {
   primary: '#6366f1',
   primaryGlow: 'rgba(99,102,241,0.35)',
   shadowColor: '#0f172a',
+  surfaceFaint: 'rgba(15,23,42,0.05)',
+  surfaceSoft: 'rgba(15,23,42,0.07)',
+  surfaceHover: 'rgba(15,23,42,0.09)',
+  navBackground: 'rgba(248,250,252,0.92)',
+  yearSeparator: '#e0e2e6',
 };
 
 /** Palette néon des règles / pochettes et de la météo. */

@@ -8,7 +8,7 @@ name: Alfred Mobile APK
 
 on:
   push:
-    branches: [feat/mobile-apk, main]
+    branches: [feat/mobile-apk, feat/mobile-ui-fidele, main]
     paths:
       - "mobile/**"
       - ".github/workflows/mobile-apk.yml"
@@ -125,8 +125,9 @@ jobs:
              d'applications inconnues si Android le demande.
           3. Lance Alfred : au premier démarrage, des comptes marqués
              « démo » avec des données fictives sont créés, c'est normal.
-          4. Teste les écrans Budget, Estimer et Prévisionnel, ajoute une
-             transaction via le menu ☰, ferme complètement l'appli,
+          4. Teste les écrans Budget, Estimer et Prévisionnel, puis le
+             menu ☰ (hub Menu : Tâches, Outils, Comptes, Paramètres),
+             ajoute une transaction, ferme complètement l'appli,
              rouvre-la et vérifie que ta transaction est toujours là
              (persistance SQLite sur l'appareil).
 

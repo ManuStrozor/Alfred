@@ -44,6 +44,10 @@ export interface AlfredRepository {
   /** Insère le seed si la base est vide. Retourne true si seed appliqué. */
   seedIfEmpty(seed: AlfredData): Promise<boolean>;
   addAccount(account: Account): Promise<void>;
+  updateAccount(account: Account): Promise<void>;
+  /** Préférences d'interface locales (JSON), null si jamais réglées. */
+  getPreferencesJson(): Promise<string | null>;
+  setPreferencesJson(json: string): Promise<void>;
   addPocket(pocket: Pocket): Promise<void>;
   updatePocket(pocket: Pocket): Promise<void>;
   addAllocation(allocation: PocketAllocation): Promise<void>;
@@ -133,6 +137,7 @@ const clone = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 /** Adaptateur mémoire : tests Node, repli si SQLite indisponible. */
 export class MemoryAlfredRepository implements AlfredRepository {
   private data: AlfredData;
+  private preferencesJson: string | null = null;
 
   constructor(initial: AlfredData = emptyData()) {
     this.data = clone(validateAlfredData(initial));
@@ -209,6 +214,19 @@ export class MemoryAlfredRepository implements AlfredRepository {
   async addRecurring(forecast: RecurringForecast): Promise<void> {
     validateRecurringForecast(forecast);
     this.add(this.data.recurring, forecast, 'Prévision');
+  }
+
+  async updateAccount(account: Account): Promise<void> {
+    validateAccount(account);
+    this.update(this.data.accounts, account, 'Compte');
+  }
+
+  async getPreferencesJson(): Promise<string | null> {
+    return this.preferencesJson;
+  }
+
+  async setPreferencesJson(json: string): Promise<void> {
+    this.preferencesJson = json;
   }
 
   async updatePocket(pocket: Pocket): Promise<void> {

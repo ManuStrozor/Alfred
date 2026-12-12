@@ -1,21 +1,32 @@
-# Alfred Mobile — jalon 4
+# Alfred Mobile — refonte UI fidèle (v0.2.0)
 
 Application Android + iOS d'Alfred, **dans le même dépôt** que l'Apps Script
 mais **strictement séparée** : rien ici n'importe `gas/`, et `gas/` n'est pas
 touché. On transpose l'apparence et les idées, pas les fichiers.
 
-Statut au 2026-12-12 : **jalon 4** (jalons 1 à 3 fusionnés dans `main`,
-PR #3, #4 et #5). Expo SDK 54 installé, typecheck complet vert, bundle
-Android exporté, repositories SQLite (expo-sqlite, schéma v2) +
-adaptateur mémoire pour les tests, seed de démonstration fictif.
+Statut au 2026-12-12 : jalons 1 à 4 fusionnés dans `main`
+(PR #3 à #6), puis **refonte UI fidèle** sur branche dédiée après le
+retour de Manu sur le premier APK (thème respecté, mais écrans/cartes/
+menu trop éloignés de l'Apps Script). Expo SDK 54, repositories SQLite
+(expo-sqlite, schéma v3 : préférences UI persistées) + adaptateur
+mémoire pour les tests, seed de démonstration fictif.
 Nouveautés du jalon 4, sur décisions de Manu : **pochettes-sous-comptes
 façon pockets Revolut, tenues par Alfred pour n'importe quelle banque**
 (alimentation automatique à la paie, prélèvements rattachés par
 organisme, reste à vivre = libre sur le compte principal) et **paie
 sans jour par défaut** : déclarée par l'utilisateur ou détectée sur le
 compte puis confirmée, bascule discrète sans écran bilan, annulation
-possible. Le rendu sur téléphone réel reste à valider par Manu via
-Expo Go (voir « Lancer »).
+possible. La refonte restaure la structure d'origine : nav basse en
+pilule avec icônes SVG, hub Menu pleine page (Tâches, Outils, Comptes,
+Paramètres et sous-menus), carte héros épurée, transactions récentes
+avec date/sous-ligne/swipe/« Tout afficher », donut avec légende
+grille 2 colonnes sélectionnable et centre « Reste », modales Charges
+et Transactions, Tâches, Comptes, Paramètres (Profil/Mammouth,
+Confidentialité, Apparence/Interface, Système), splash A.L.F.R.E.D,
+masquage des montants, thème clair, toasts, pull-to-refresh. L'écran
+inventé « Gérer » a disparu : ses formulaires vivent dans les
+écrans/modales d'origine. Le rendu sur téléphone réel reste à
+valider par Manu via l'APK de test (voir « Lancer »).
 
 ## Décisions
 
@@ -63,13 +74,22 @@ connaîtra que l'abstraction `bank_connections` / `bank_account_links`
 ```
 mobile/
   app/
-    _layout.tsx              Coquille racine (sombre par défaut)
+    _layout.tsx              Coquille racine (thème, splash, toasts)
     (tabs)/
-      _layout.tsx            Nav basse flottante Budget/Estimer/Prévisionnel + menu
-      index.tsx              Budget : héros, météo, comptes épinglés, donut
-      estimer.tsx            « Puis-je dépenser X ? »
-      previsionnel.tsx       Soldes cumulatifs, colonnes dynamiques, événements
-    gerer.tsx                Menu ☰ : ajouter transaction / compte / pochette
+      _layout.tsx            Nav pilule Budget/Estimer/Prévisionnel + ☰ (badge tâches)
+      index.tsx              Budget : héros épuré, comptes, transactions récentes, donut
+      estimer.tsx            « Puis-je dépenser X ? » (Auj./Dem.)
+      previsionnel.tsx       Soldes cumulatifs, colonnes dynamiques, séparateurs d'année
+    menu.tsx                 Hub Menu : Tâches, Outils, Comptes, Paramètres
+    taches.tsx               Tâches dérivées + pochettes (configurer, créer, allouer)
+    meteo.tsx                Météo budgétaire (paliers, ratio, dépense max)
+    transactions.tsx         Transactions du mois (filtre règle, swipe)
+    transaction.tsx          Ajouter / modifier une transaction
+    charges.tsx              Charges (filtres, résumé, swipe)
+    charge.tsx               Ajouter / modifier une charge
+    outils/                  Passer en paie (déclarer / confirmer / annuler)
+    comptes/                 Connecter (phase 2), connexions affichées, transfert
+    parametres/              Profil, confidentialité, apparence, interface, système
   src/
     domain/                  Moteur financier PUR, zéro dépendance UI/DB
       money.ts  dates.ts  types.ts  templates.ts
@@ -79,10 +99,13 @@ mobile/
       period.ts              Période paie-à-paie affichée au mois (jalon 3)
       pockets.ts             Pochettes-sous-comptes, alimentation à la paie, donut
     design/
-      tokens.ts              Palette/rayons extraits de l'Apps Script
-      components.tsx         GlassCard, HeroAmount, WeatherBadge, Donut, FloatingNav
+      tokens.ts              Palette/rayons extraits de l'Apps Script (clair + sombre)
+      components.tsx         GlassCard, HeroAmount, WeatherLine, Donut, FloatingNav, toasts, splash
+      preferences.ts         Préférences UI (thème, masquage, nav, splash, objectif, Mammouth)
+      screenHelpers.ts       Parse montants FR, exécution + toast
     data/
-      schema.ts              DDL SQLite v1+v2 (local-first)
+      schema.ts              DDL SQLite v1+v2+v3 (préférences, local-first)
+      tasks.ts               Tâches dérivées (paie détectée, pochettes à configurer)
       repositories.ts        Abstraction + adaptateur mémoire (tests)
       sqliteRepository.ts    Adaptateur expo-sqlite (migrations, mapping)
       seed.ts                Seed FICTIF de démonstration, mois courant
@@ -92,6 +115,7 @@ mobile/
     repositories.test.ts     tests couche données + CRUD (adaptateur mémoire)
     period.test.ts           tests période paie-à-paie (jalon 3)
     pockets-pay.test.ts      tests pochettes + détection de paie (jalon 4)
+    ui.test.ts               préférences, updateAccount, tâches dérivées (refonte UI)
 ```
 
 ## Définitions financières (à valider)
@@ -147,7 +171,7 @@ dans `tests/period.test.ts` :
    (jusqu'au 29 les années bissextiles).
 6. **Aucun jour de paie par défaut** (décision Manu, jalon 4) : pas de
    « 28 » inventé. Bascule quand l'utilisateur déclare sa paie reçue
-   (☰ → Gérer → Paie), ou quand Alfred détecte le salaire dans les
+   (☰ → Outils → Passer en paie), ou quand Alfred détecte le salaire dans les
    transactions du compte connecté (libellé, émetteur récurrent,
    montant proche, fenêtre habituelle) et que l'utilisateur confirme —
    bascule discrète, pas d'écran bilan « Passer en paie », annulation
@@ -185,7 +209,7 @@ tient les pochettes, Revolut n'est plus un cas spécial et il n'y a pas
 de double suivi.
 
 - Autant de pochettes que voulu, chacune rattachée à un compte
-  principal (ou globale), créées/configurées dans ☰ → Gérer.
+  principal (ou globale), créées/configurées dans ☰ → Tâches.
 - **À la paie**, chaque pochette est alimentée automatiquement du
   montant configuré (« dès que la paie arrive, mettre X € ici ») ; sans
   montant fixe, Alfred réserve la somme des prélèvements récurrents
@@ -232,7 +256,7 @@ npx expo start
 Puis scanner le QR code affiché dans le terminal avec Expo Go (Android)
 ou l'appareil photo (iOS). Au premier lancement, la base SQLite locale est
 créée et remplie avec le seed de démonstration fictif (comptes « (démo) »,
-mois courant) ; les ajouts via ☰ → Gérer sont ensuite persistés sur
+mois courant) ; les ajouts via les écrans du menu ☰ sont ensuite persistés sur
 l'appareil. Pour repartir de zéro : désinstaller Expo Go ou effacer ses
 données, la base repartira du seed.
 
@@ -260,7 +284,7 @@ Android sur GitHub Actions à chaque push touchant `mobile/**` (branche
 Pour tester : ouvrir la pré-release sur le téléphone, télécharger
 l'APK, l'ouvrir et autoriser l'installation d'applications inconnues
 si Android le demande. Au premier lancement, les comptes « démo »
-fictifs sont créés ; les ajouts via ☰ → Gérer sont persistés dans la
+fictifs sont créés ; les ajouts via les écrans du menu ☰ sont persistés dans la
 base SQLite de l'appareil, à vérifier en fermant puis rouvrant l'appli.
 
 Limites assumées : l'APK est signé avec la clé **debug** du template

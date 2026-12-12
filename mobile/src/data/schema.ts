@@ -170,7 +170,18 @@ ALTER TABLE pocket_allocations ADD COLUMN funds_month TEXT;
 ALTER TABLE transactions ADD COLUMN pay_confirmed INTEGER NOT NULL DEFAULT 0;
 `;
 
+/** V3 (refonte UI fidèle) : préférences d'interface locales (thème,
+ * masquage des montants, splash, aperçu transactions, objectif/jour…). */
+export const MIGRATION_V3 = `
+CREATE TABLE IF NOT EXISTS app_preferences (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+`;
+
 export const MIGRATIONS: { version: number; sql: string }[] = [
   { version: 1, sql: MIGRATION_V1 },
   { version: 2, sql: MIGRATION_V2 },
+  { version: 3, sql: MIGRATION_V3 },
 ];
