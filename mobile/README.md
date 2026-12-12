@@ -92,8 +92,10 @@ mobile/
   repris de l'Apps Script (Tempête < 0, Orage < 0,2, Pluie < 0,5,
   Éclaircie < 0,8, Soleil < 1,1, Grand soleil au-delà). Si le rythme initial
   est ≤ 0, aucun ratio n'est fabriqué : classement sur le signe de la marge.
-- **Hypothèse affichée** : le héros de l'écran Budget montre le reste à
-  vivre, le solde prévisionnel en sous-ligne.
+- **Confirmé par Manu (2026-12-12)** : dans l'appli actuelle, le libellé est
+  « budget prévisionnel » (pas « budget disponible ») et il correspond au
+  **reste à vivre** du mois. Le héros de l'écran Budget garde donc ce
+  libellé et cette grandeur, le solde prévisionnel en sous-ligne.
 
 ## Tests
 
@@ -135,10 +137,8 @@ fictives datées de janvier 2027, clairement marquées « démo ».
 
 ## Questions ouvertes pour Manu (non bloquantes)
 
-1. **Le héros de l'écran Budget** : reste à vivre du mois (hypothèse
-   actuelle), solde du compte, ou les deux avec l'un en sous-ligne ?
-2. **Période budgétaire** : mois calendaire, ou calée sur la paie ? Et le
+1. **Période budgétaire** : mois calendaire, ou calée sur la paie ? Et le
    rituel « Passer en paie » doit-il survivre comme écran bilan, ou disparaître ?
-3. **Pochettes** : les 4 anciennes règles (Besoins/Envies/Épargne/Dette)
+2. **Pochettes** : les 4 anciennes règles (Besoins/Envies/Épargne/Dette)
    comme pochettes par défaut te conviennent-elles, et les pockets Revolut
    doivent-ils être remplacés par les pochettes internes ou suivis côté banque ?

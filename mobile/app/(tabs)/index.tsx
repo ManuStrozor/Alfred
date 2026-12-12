@@ -23,7 +23,7 @@ export default function BudgetScreen() {
 
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
-      <GlassCard title="Budget disponible · Janvier (démo)">
+      <GlassCard title="Budget prévisionnel · Janvier (démo)">
         <HeroAmount cents={snapshot.resteAVivreCents} />
         <WeatherBadge
           weather={snapshot.weather}
