@@ -1,0 +1,214 @@
+import type { Cents } from './money.ts';
+import type { CivilDate } from './dates.ts';
+import { assertCents } from './money.ts';
+import { assertCivilDate } from './dates.ts';
+
+/**
+ * Modèle cible (audit §6). Principes non négociables :
+ * - un compte est une DONNÉE configurable, pas du code (LEP/Livret A/CSL
+ *   sont des modèles pré-remplis, cf. templates.ts) ;
+ * - une pochette/enveloppe est distincte d'un compte : déplacer de l'argent
+ *   entre pochettes ne déplace rien à la banque, et inversement ;
+ * - un transfert est typé, montant TOUJOURS positif, source → destination
+ *   (correction du signe implicite d'épargne, audit §3.2) ;
+ * - montants en centimes entiers, dates civiles ;
+ * - aucune clôture destructive : les transactions sont permanentes, la
+ *   période budgétaire n'est qu'un paramètre d'agrégation (audit §3.5).
+ */
+
+export type AccountType =
+  | 'checking' // compte courant
+  | 'regulated_savings' // Livret A, LEP, LDDS…
+  | 'bank_savings' // CSL, livret bancaire, compte à terme…
+  | 'cash' // espèces
+  | 'investment'
+  | 'debt'
+  | 'other';
+
+export type InterestMode = 'quinzaine' | 'monthly' | 'annual';
+
+/** Règle de rémunération datée : changer le taux ne réécrit pas le passé. */
+export interface SavingsRule {
+  id: string;
+  accountId: string;
+  /** Taux annuel en points de base : 170 = 1,70 %. Entier, jamais de flottant. */
+  rateBps: number;
+  /** Date d'effet (incluse). */
+  effectiveFrom: CivilDate;
+  /** Plafond de VERSEMENTS en centimes ; les intérêts capitalisés peuvent le dépasser. */
+  ceilingCents?: Cents;
+  interestMode: InterestMode;
+  /** 'dec31' pour l'épargne réglementée française. */
+  capitalization: 'dec31' | 'monthly' | 'annual';
+  /** Compte de débordement quand un versement dépasse le plafond. */
+  overflowAccountId?: string;
+}
+
+export interface Account {
+  id: string;
+  name: string;
+  type: AccountType;
+  currency: string; // 'EUR' au MVP, champ présent pour ne pas le regretter
+  institution?: string;
+  ibanMasked?: string;
+  /** Solde d'ouverture daté explicite (pas déguisé en mouvement). */
+  openingBalanceCents: Cents;
+  openingDate: CivilDate;
+  color?: string;
+  icon?: string;
+  /** Épinglé sur l'écran Budget (cartes de comptes). */
+  pinned?: boolean;
+  archivedAt?: CivilDate;
+  /** Règles datées, triées ou non ; le moteur trie. Vide = non rémunéré. */
+  savingsRules: SavingsRule[];
+}
+
+/** Pochette / enveloppe budgétaire, distincte de tout compte. */
+export interface Pocket {
+  id: string;
+  name: string;
+  color: string;
+  icon?: string;
+  parentId?: string;
+  /** Objectif d'épargne de la pochette (ex. Vacances : 1 500 €). */
+  targetCents?: Cents;
+  archivedAt?: CivilDate;
+}
+
+/** « Mettre de côté » dans une pochette : intention, pas mouvement bancaire. */
+export interface PocketAllocation {
+  id: string;
+  pocketId: string;
+  date: CivilDate;
+  amountCents: Cents; // positif = on alloue, négatif = on désalloue
+  note?: string;
+}
+
+export type TransactionSource = 'manual' | 'bank' | 'import_file' | 'adjustment';
+export type TransactionStatus = 'pending' | 'booked';
+
+/** Affectation (partielle possible) d'une dépense à une pochette. */
+export interface PocketAssignment {
+  pocketId: string;
+  amountCents: Cents; // positif, part de la dépense imputée à la pochette
+}
+
+export interface Transaction {
+  id: string;
+  accountId: string;
+  date: CivilDate;
+  valueDate?: CivilDate;
+  /** Signé : positif = revenu, négatif = dépense. Jamais un transfert. */
+  amountCents: Cents;
+  label: string;
+  rawLabel?: string;
+  counterparty?: string;
+  categoryId?: string;
+  pocketAssignments: PocketAssignment[];
+  note?: string;
+  source: TransactionSource;
+  /** Identifiant fournisseur bancaire : clé de déduplication n°1 (audit §3.9). */
+  externalId?: string;
+  status: TransactionStatus;
+  /** Rapprochement : occurrence prévue que cette transaction réalise. */
+  forecastOccurrenceId?: string;
+}
+
+/**
+ * Transfert entre comptes : montant toujours positif.
+ * Le moteur en déduit les deux flux (−source, +destination).
+ */
+export interface Transfer {
+  id: string;
+  fromAccountId: string;
+  toAccountId: string;
+  date: CivilDate;
+  amountCents: Cents; // > 0, toujours
+  label: string;
+  forecastOccurrenceId?: string;
+}
+
+export type ForecastKind = 'income' | 'expense' | 'transfer';
+
+/** Prévision récurrente v2 (audit §6.5) : jour du mois, fréquence réelle. */
+export interface RecurringForecast {
+  id: string;
+  label: string;
+  kind: ForecastKind;
+  /** Positif pour un transfert ; signé pour revenu/dépense selon kind. */
+  amountCents: Cents;
+  /** Compte concerné (income/expense). */
+  accountId?: string;
+  /** Transfert uniquement. */
+  fromAccountId?: string;
+  toAccountId?: string;
+  categoryId?: string;
+  pocketId?: string;
+  /** Tous les N mois (1 = mensuel, 3 = trimestriel, 12 = annuel). */
+  intervalMonths: number;
+  /** Jour du mois visé (borné en fin de mois). Défaut : jour de startDate. */
+  dayOfMonth?: number;
+  startDate: CivilDate;
+  endDate?: CivilDate;
+  /** Mois actifs 1-12 (ex. [1, 9] pour une charge bi-annuelle). */
+  activeMonths?: number[];
+  /** Indexation annuelle en points de base (loyer +2 % = 200). */
+  annualIndexationBps?: number;
+}
+
+/** Une occurrence datée d'une prévision récurrente, rapprochable. */
+export interface ForecastOccurrence {
+  id: string; // `${forecastId}@${date}` — stable, sert au rapprochement
+  forecastId: string;
+  date: CivilDate;
+  kind: ForecastKind;
+  amountCents: Cents;
+  accountId?: string;
+  fromAccountId?: string;
+  toAccountId?: string;
+  pocketId?: string;
+  label: string;
+}
+
+// ---------------------------------------------------------------------------
+// Validation — erreurs explicites, jamais de convention silencieuse
+// ---------------------------------------------------------------------------
+
+export function validateTransfer(t: Transfer): Transfer {
+  assertCivilDate(t.date, 'date du transfert');
+  assertCents(t.amountCents, 'montant du transfert');
+  if (t.amountCents <= 0) {
+    throw new Error(
+      `Un transfert a toujours un montant positif (source → destination), reçu : ${t.amountCents}. ` +
+        'Pour retirer de l’épargne, inverse source et destination.',
+    );
+  }
+  if (t.fromAccountId === t.toAccountId) {
+    throw new Error('Transfert impossible : source et destination identiques.');
+  }
+  return t;
+}
+
+export function validateAccount(a: Account): Account {
+  assertCivilDate(a.openingDate, 'date d’ouverture');
+  assertCents(a.openingBalanceCents, 'solde d’ouverture');
+  for (const rule of a.savingsRules) {
+    assertCivilDate(rule.effectiveFrom, 'date d’effet du taux');
+    if (!Number.isSafeInteger(rule.rateBps) || rule.rateBps < 0) {
+      throw new Error(`Taux invalide en points de base : ${rule.rateBps}`);
+    }
+    if (rule.ceilingCents !== undefined) assertCents(rule.ceilingCents, 'plafond');
+  }
+  return a;
+}
+
+export function validateTransaction(tx: Transaction): Transaction {
+  assertCivilDate(tx.date, 'date de transaction');
+  assertCents(tx.amountCents, 'montant de transaction');
+  if (tx.amountCents === 0) throw new Error('Transaction à 0 centime : probablement une erreur de saisie.');
+  const assigned = tx.pocketAssignments.reduce((s, p) => s + p.amountCents, 0);
+  if (assigned < 0 || assigned > Math.abs(tx.amountCents)) {
+    throw new Error('Affectations aux pochettes supérieures au montant de la transaction.');
+  }
+  return tx;
+}

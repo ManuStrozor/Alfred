@@ -1,0 +1,1 @@
+{"compilerOptions":{"allowImportingTsExtensions":true,"moduleResolution":"bundler","noEmit":true,"noUncheckedIndexedAccess":true,"strict":true,"types":["node"]},"extends":"expo/tsconfig.base","include":["app","src","tests"]}
