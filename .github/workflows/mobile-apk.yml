@@ -1,0 +1,156 @@
+name: Alfred Mobile APK
+
+# Build de test Android sans Expo Go et sans ordinateur local :
+# GitHub Actions compile l'APK, l'attache en artifact du run et publie
+# une pré-release téléchargeable directement sur le téléphone.
+# L'APK est signé avec la clé debug du template Expo : installable en
+# direct pour tester, mais ce n'est PAS un build Play Store.
+
+on:
+  push:
+    branches: [feat/mobile-apk, main]
+    paths:
+      - "mobile/**"
+      - ".github/workflows/mobile-apk.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: mobile-apk-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-apk:
+    name: Build APK de test
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Android SDK (platform 36, build-tools, licences)
+        run: |
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" "platform-tools" "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Installer les dépendances mobile
+        working-directory: mobile
+        run: npm ci
+
+      - name: Tests du domaine
+        working-directory: mobile
+        run: npm test
+
+      - name: Typecheck
+        working-directory: mobile
+        run: npm run typecheck
+
+      - name: Générer le projet Android (expo prebuild)
+        working-directory: mobile
+        env:
+          CI: "1"
+        run: npx expo prebuild --platform android --no-install
+
+      - name: Compiler l'APK release (signé debug, arm64-v8a)
+        working-directory: mobile/android
+        run: ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a --stacktrace
+
+      - name: Renommer l'APK et calculer le sha256
+        id: apk
+        run: |
+          VERSION="$(node -p "require('./mobile/package.json').version")"
+          SRC="mobile/android/app/build/outputs/apk/release/app-release.apk"
+          test -f "$SRC"
+          NAME="Alfred-mobile-${VERSION}-${GITHUB_RUN_NUMBER}.apk"
+          cp "$SRC" "$NAME"
+          SHA256="$(sha256sum "$NAME" | cut -d' ' -f1)"
+          echo "$SHA256  $NAME" > "$NAME.sha256"
+          ls -lh "$NAME"
+          {
+            echo "name=$NAME"
+            echo "version=$VERSION"
+            echo "sha256=$SHA256"
+          } >> "$GITHUB_OUTPUT"
+          {
+            echo "## APK Alfred Mobile de test"
+            echo ""
+            echo "- Fichier : \`$NAME\`"
+            echo "- Version : $VERSION (run $GITHUB_RUN_NUMBER)"
+            echo "- SHA-256 : \`$SHA256\`"
+            echo "- Signature : clé debug (test uniquement, pas Play Store)"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Uploader l'APK en artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.apk.outputs.name }}
+          path: |
+            ${{ steps.apk.outputs.name }}
+            ${{ steps.apk.outputs.name }}.sha256
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publier la pré-release GitHub avec l'APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APK_NAME: ${{ steps.apk.outputs.name }}
+          APK_VERSION: ${{ steps.apk.outputs.version }}
+          APK_SHA256: ${{ steps.apk.outputs.sha256 }}
+        run: |
+          TAG="apk-${GITHUB_RUN_NUMBER}"
+          cat > release-notes.md <<EOF
+          ## Alfred Mobile — APK de test (run ${GITHUB_RUN_NUMBER})
+
+          Build de test Android généré automatiquement par GitHub Actions
+          depuis le commit ${GITHUB_SHA}, pour tester sur téléphone sans
+          Expo Go et sans ordinateur.
+
+          ### Installer
+          1. Télécharge **${APK_NAME}** ci-dessous depuis ton téléphone.
+          2. Ouvre le fichier téléchargé et autorise l'installation
+             d'applications inconnues si Android le demande.
+          3. Lance Alfred : au premier démarrage, des comptes marqués
+             « démo » avec des données fictives sont créés, c'est normal.
+          4. Teste les écrans Budget, Estimer et Prévisionnel, ajoute une
+             transaction via le menu ☰, ferme complètement l'appli,
+             rouvre-la et vérifie que ta transaction est toujours là
+             (persistance SQLite sur l'appareil).
+
+          ### À savoir
+          - Version ${APK_VERSION}, architecture arm64-v8a (téléphones
+            Android récents 64 bits).
+          - APK signé avec la clé **debug** du template Expo :
+            installable directement pour tester, mais ce n'est pas un
+            build Play Store et il ne doit pas être distribué comme tel.
+          - Données 100 % locales sur l'appareil, aucune connexion
+            bancaire dans ce build.
+          - SHA-256 : \`${APK_SHA256}\`
+          EOF
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" "$APK_NAME" "$APK_NAME.sha256" --clobber
+            gh release edit "$TAG" \
+              --title "Alfred Mobile APK de test ${APK_VERSION} (run ${GITHUB_RUN_NUMBER})" \
+              --notes-file release-notes.md \
+              --prerelease
+          else
+            gh release create "$TAG" "$APK_NAME" "$APK_NAME.sha256" \
+              --target "$GITHUB_SHA" \
+              --title "Alfred Mobile APK de test ${APK_VERSION} (run ${GITHUB_RUN_NUMBER})" \
+              --notes-file release-notes.md \
+              --prerelease
+          fi
+          echo "Pré-release publiée : https://github.com/${GITHUB_REPOSITORY}/releases/tag/${TAG}" >> "$GITHUB_STEP_SUMMARY"

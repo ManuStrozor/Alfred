@@ -241,9 +241,37 @@ téléphone réel (bundle Android et typecheck, eux, sont verts), et le SQL
 sur appareil (la logique repositories est testée via l'adaptateur mémoire ;
 l'adaptateur SQLite partage les mêmes validations).
 
+## Tester sans Expo Go : APK de test via GitHub Actions
+
+Décision Manu (2026-12-12) : pas d'Expo Go ni d'ordinateur allumé pour
+tester. Le workflow `.github/workflows/mobile-apk.yml` compile un APK
+Android sur GitHub Actions à chaque push touchant `mobile/**` (branche
+`feat/mobile-apk`, puis `main` après fusion), ou manuellement via
+`workflow_dispatch` :
+
+1. tests du domaine + typecheck,
+2. `expo prebuild --platform android` (le dossier `android/` généré
+   n'est pas commité, il est dans `.gitignore`),
+3. `./gradlew assembleRelease` en arm64-v8a,
+4. APK renommé `Alfred-mobile-<version>-<run>.apk` avec son sha256,
+   attaché en artifact du run **et** publié en pré-release GitHub
+   `apk-<run_number>` téléchargeable directement sur le téléphone.
+
+Pour tester : ouvrir la pré-release sur le téléphone, télécharger
+l'APK, l'ouvrir et autoriser l'installation d'applications inconnues
+si Android le demande. Au premier lancement, les comptes « démo »
+fictifs sont créés ; les ajouts via ☰ → Gérer sont persistés dans la
+base SQLite de l'appareil, à vérifier en fermant puis rouvrant l'appli.
+
+Limites assumées : l'APK est signé avec la clé **debug** du template
+Expo (installable en direct, mais pas un build Play Store), il ne
+contient que l'architecture arm64-v8a (téléphones récents 64 bits), et
+les pré-releases `apk-*` sont explicitement exclues du déploiement
+Apps Script (`deploy.yml`).
+
 ## Prochaines étapes proposées
 
-1. Valider sur téléphone (Expo Go) la ressemblance visuelle avec
+1. Valider sur téléphone (APK de test) la ressemblance visuelle avec
    l'Apps Script, ajuster les tokens, vérifier la persistance SQLite
    après fermeture/réouverture.
 2. CRUD : swipe édition/suppression dans les listes, édition des

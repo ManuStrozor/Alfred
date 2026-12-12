@@ -6,6 +6,9 @@ on:
 
 jobs:
   test:
+    # Les pré-releases APK mobile (tags apk-*) ne doivent jamais
+    # déclencher le déploiement Apps Script.
+    if: ${{ !startsWith(github.event.release.tag_name, 'apk-') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -38,6 +41,7 @@ jobs:
         run: echo "✅ Alfred.js non modifié — tests Jest ignorés."
 
   deploy:
+    if: ${{ !startsWith(github.event.release.tag_name, 'apk-') }}
     needs: test
     runs-on: ubuntu-latest
     steps:
