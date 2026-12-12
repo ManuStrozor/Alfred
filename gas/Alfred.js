@@ -44,13 +44,13 @@ const EB_API_SUB_ENDPOINT = `https://${EB_API_SUBDOMAIN}`;
 const EB_API_COM_ENDPOINT = `https://${EB_DOTCOM}/api`;
 
 /** Lit une propriété de script ; retourne `fallback` si absente ou vide. */
-function getProp(key, fallback = null) {
+function getProp_(key, fallback = null) {
   const v = PROPS.getProperty(key);
   return (v !== null && v !== '') ? v : fallback;
 }
 
 /** Persiste une propriété de script. */
-function setProp(key, value) {
+function setProp_(key, value) {
   PROPS.setProperty(key, String(value));
 }
 
@@ -59,7 +59,7 @@ function setProp(key, value) {
  * Fallback sur ScriptProperties pour migration transparente (User A conserve ses valeurs existantes).
  * Puis sur `fallback` si absent des deux.
  */
-function getUserProp(key, fallback = null) {
+function getUserProp_(key, fallback = null) {
   const uv = USER_PROPS.getProperty(key);
   if (uv !== null && uv !== '') return uv;
   const sv = PROPS.getProperty(key);
@@ -109,10 +109,41 @@ function setUserPref(key, value) {
 }
 
 /**
+ * Une propriété est considérée comme secrète si sa clé désigne un identifiant
+ * Enable Banking / Gemini ou, plus généralement, un secret, token, mot de
+ * passe, clé privée ou session. Sa valeur ne doit jamais partir vers le
+ * navigateur : le client ne reçoit que « configuré : oui/non » et peut
+ * saisir une nouvelle valeur pour la remplacer, jamais relire l'ancienne.
+ */
+function isSecretPropKey_(key) {
+  return /^(EB_|GEMINI_)/.test(key)
+    || /(PRIVATE|SECRET|TOKEN|API_KEY|PASSWORD|SESSION|STATE)/i.test(key);
+}
+
+/** Entrée sûre pour le client : valeur masquée si la clé est secrète. */
+function clientPropEntry_(key, value, source) {
+  if (!isSecretPropKey_(key)) {
+    return source ? { key, value, source } : { key, value };
+  }
+  const entry = { key, value: '', secret: true, configured: value !== null && value !== undefined && value !== '' };
+  if (source) entry.source = source;
+  return entry;
+}
+
+/** Vrai uniquement si l'utilisateur actif est le propriétaire déclaré. */
+function isAlfredOwner_() {
+  const owner = PROPS.getProperty('ALFRED_OWNER');
+  const email = userEmail();
+  return !!owner && !!email && email === owner;
+}
+
+/**
  * Web app : liste des propriétés éditables.
  * - LEP_/LA_/CSL_ : UserProperties (avec fallback ScriptProperties pour User A)
- * - GEMINI_API_KEY : ScriptProperties (partagée, gérée par le propriétaire)
+ * - GEMINI_* : ScriptProperties (partagée, gérée par le propriétaire)
  * - EB_* : UserProperties
+ * Les valeurs secrètes (GEMINI_*, EB_*) ne sont jamais renvoyées : seules
+ * leur présence (`configured`) et leur nature (`secret`) sont exposées.
  */
 function getSavingsProps(scriptProps, userProps) {
   scriptProps = scriptProps || PROPS.getProperties();
@@ -127,15 +158,16 @@ function getSavingsProps(scriptProps, userProps) {
     LEP_RATE:    '0.025',
   };
   const savingsEntries = Object.entries(SAVINGS_KEYS).map(([k, def]) => ({
-    key: k, value: userProps[k] ?? def,
+    key: k, value: userProps[k] ?? scriptProps[k] ?? def,
   }));
 
-  // GEMINI_API_KEY : ScriptProperties uniquement
-  const geminiEntries = Object.keys(scriptProps)
+  // GEMINI_* : ScriptProperties, réservées au propriétaire, valeurs jamais exposées
+  const geminiEntries = !isAlfredOwner_() ? [] : Object.keys(scriptProps)
     .filter(k => /^GEMINI_/.test(k))
-    .map(k => ({ key: k, value: scriptProps[k] }));
+    .map(k => clientPropEntry_(k, scriptProps[k]));
 
-  // Enable Banking : UserProperties (toujours afficher APP_ID et PRIVATE_KEY)
+  // Enable Banking : UserProperties (toujours afficher APP_ID et PRIVATE_KEY,
+  // mais uniquement leur état « configuré », jamais leur valeur)
   const EB_REQUIRED = ['EB_APP_ID', 'EB_PRIVATE_KEY'];
   const ebEntries = new Map(EB_REQUIRED.map(k => [k, userProps[k] || '']));
   Object.keys(userProps).filter(k => /^EB_/.test(k))
@@ -144,31 +176,44 @@ function getSavingsProps(scriptProps, userProps) {
   return [
     ...savingsEntries,
     ...geminiEntries,
-    ...[...ebEntries.entries()].map(([k, v]) => ({ key: k, value: v })),
+    ...[...ebEntries.entries()].map(([k, v]) => clientPropEntry_(k, v)),
   ].sort((a, b) => a.key.localeCompare(b.key));
 }
 
-/** Web app : toutes les propriétés Script + User, avec source. */
+/**
+ * Web app : toutes les propriétés Script + User, avec source.
+ * Les ScriptProperties ne sont listées que pour le propriétaire, et les
+ * valeurs secrètes sont masquées pour tout le monde, propriétaire inclus.
+ */
 function getAllProps() {
-  const isOwner = userEmail() === PROPS.getProperty('ALFRED_OWNER');
   const up = USER_PROPS.getProperties();
   const entries = [
-    ...(isOwner ? Object.entries(PROPS.getProperties()).map(([key, value]) => ({ key, value, source: 'script' })) : []),
-    ...Object.entries(up).map(([key, value]) => ({ key, value, source: 'user' })),
+    ...(isAlfredOwner_() ? Object.entries(PROPS.getProperties()).map(([key, value]) => clientPropEntry_(key, value, 'script')) : []),
+    ...Object.entries(up).map(([key, value]) => clientPropEntry_(key, value, 'user')),
   ];
   return entries.sort((a, b) => a.key.localeCompare(b.key));
 }
 
-/** Web app : modifie une propriété sans restriction de clé. */
+/** Résout la source d'une propriété et protège les ScriptProperties. */
+function propStoreForWrite_(source) {
+  if (source === 'user') return USER_PROPS;
+  if (source === 'script') {
+    if (!isAlfredOwner_()) throw new Error('Seul le propriétaire peut modifier les propriétés du script.');
+    return PROPS;
+  }
+  throw new Error('Source de propriété inconnue : ' + source);
+}
+
+/** Web app : modifie une propriété (ScriptProperties réservées au propriétaire). */
 function setAnyProp(source, key, value) {
-  (source === 'user' ? USER_PROPS : PROPS).setProperty(key, String(value));
+  propStoreForWrite_(source).setProperty(key, String(value));
   invalidateCache();
   return true;
 }
 
-/** Web app : supprime une propriété. */
+/** Web app : supprime une propriété (ScriptProperties réservées au propriétaire). */
 function deleteProp(source, key) {
-  (source === 'user' ? USER_PROPS : PROPS).deleteProperty(key);
+  propStoreForWrite_(source).deleteProperty(key);
   invalidateCache();
   return true;
 }
@@ -190,10 +235,10 @@ function deleteProp(source, key) {
  *   { error: string }          — erreur technique
  */
 function getGeminiInsight(clientKey, weatherLevels) {
-  const apiKey = getProp('GEMINI_API_KEY');
+  const apiKey = getProp_('GEMINI_API_KEY');
   if (!apiKey) return { noKey: true };
 
-  const GEMINI_CACHE_KEY = 'gemini_insight';
+  const GEMINI_CACHE_KEY = userCacheKey_('gemini_insight');
   const GEMINI_CACHE_TTL = 60; // secondes — tier gratuit : 15 RPM / 1 500 RPD
 
   // ── 1. Cache serveur valide ───────────────────────────────────────────────
@@ -273,8 +318,7 @@ function getGeminiInsight(clientKey, weatherLevels) {
       }
 
       if (code === 400) {
-        const detail = (() => { try { return JSON.parse(resp.getContentText())?.error?.message || ''; } catch (_) { return ''; } })();
-        return { error: 'Clé API invalide. Vérifie GEMINI_API_KEY dans les Propriétés.' + (detail ? ' (' + detail + ')' : '') };
+        return { error: 'Clé API invalide. Vérifie GEMINI_API_KEY dans les Propriétés.' };
       }
       if (code === 429) got429 = true;
       if (code === 503) got503 = true;
@@ -289,34 +333,64 @@ function getGeminiInsight(clientKey, weatherLevels) {
 }
 
 /** Propriétés utilisateur — fallback ScriptProperties pour migration, puis défauts légaux FR */
-const CSL_NAME    = getUserProp('CSL_NAME',    'CSL');
-const LA_CEILING  = getUserProp('LA_CEILING',  '22950');
-const LA_RATE     = getUserProp('LA_RATE',     '0.015');
-const LEP_CEILING = getUserProp('LEP_CEILING', '10000');
-const LEP_RATE    = getUserProp('LEP_RATE',    '0.025');
-const CACHE_TTL   = parseInt(getProp('CACHE_TTL', '60'), 10); // secondes — ScriptProperties (infrastructure)
+const CSL_NAME    = getUserProp_('CSL_NAME',    'CSL');
+const LA_CEILING  = getUserProp_('LA_CEILING',  '22950');
+const LA_RATE     = getUserProp_('LA_RATE',     '0.015');
+const LEP_CEILING = getUserProp_('LEP_CEILING', '10000');
+const LEP_RATE    = getUserProp_('LEP_RATE',    '0.025');
+const CACHE_TTL   = parseInt(getProp_('CACHE_TTL', '60'), 10); // secondes — ScriptProperties (infrastructure)
 
 // ----- Cache (CacheService) ------------------------------------------------------------------------------------------------------
 
 const CACHE = CacheService.getScriptCache();
 
 /**
+ * Préfixe de cache propre à l'utilisateur actif.
+ * Le CacheService script est partagé entre tous les utilisateurs du
+ * déploiement : sans préfixe, le forecast ou l'insight Gemini d'un
+ * utilisateur pouvait être servi à un autre. L'identité (email, sinon
+ * classeur) est hashée pour ne pas exposer de donnée personnelle dans
+ * les clés de cache.
+ */
+function userCacheKey_(key) {
+  const identity = userEmail() || USER_PROPS.getProperty('alfred_sheet_id') || 'anonymous';
+  let hash;
+  try {
+    hash = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, identity)
+      .map(b => ('0' + (b & 0xff).toString(16)).slice(-2)).join('').slice(0, 24);
+  } catch (_) {
+    // Repli hors Apps Script (tests) : hash simple, suffisant pour isoler.
+    let h = 5381;
+    for (let i = 0; i < identity.length; i++) h = ((h << 5) + h + identity.charCodeAt(i)) >>> 0;
+    hash = h.toString(16);
+  }
+  return 'u:' + hash + ':' + key;
+}
+
+/**
  * Retourne la valeur en cache pour `key` si elle existe,
  * sinon appelle `fn()`, met le résultat en cache et le retourne.
+ * La clé est toujours préfixée par utilisateur (voir userCacheKey_).
  * Le try/catch absorbe silencieusement les valeurs trop volumineuses (> 100 KB).
  */
 function getCached(key, fn, ttl = CACHE_TTL) {
-  const hit = CACHE.get(key);
+  const scopedKey = userCacheKey_(key);
+  const hit = CACHE.get(scopedKey);
   if (hit) return JSON.parse(hit);
   const result = fn();
-  try { CACHE.put(key, JSON.stringify(result), ttl); } catch (_) {}
+  try { CACHE.put(scopedKey, JSON.stringify(result), ttl); } catch (_) {}
   return result;
 }
 
 /** Supprime les entrées de cache invalidées par une modification du classeur. */
 function invalidateCache() {
-  CACHE.removeAll(['forecast', 'budget_rules']);
-  // gemini_insight expire naturellement via son TTL (60s) —
+  CACHE.removeAll([
+    userCacheKey_('forecast'),
+    userCacheKey_('budget_rules'),
+    // Anciennes clés partagées (avant isolation par utilisateur) : purge.
+    'forecast', 'budget_rules', 'gemini_insight',
+  ]);
+  // gemini_insight (préfixé) expire naturellement via son TTL (60s) —
   // la clé de données (clientKey) détecte les changements à l'expiration.
 }
 
@@ -684,7 +758,7 @@ function setSheetId(urlOrId) {
  */
 function createSheetFromTemplate() {
   try {
-    const templateId = getProp('ALFRED_TEMPLATE_ID');
+    const templateId = getProp_('ALFRED_TEMPLATE_ID');
     if (!templateId) return { error: 'Problème de configuration du modèle. Contactez le développeur.' };
 
     const copy = DriveApp.getFileById(templateId).makeCopy(APP + ' — ' + userEmail());
@@ -1419,10 +1493,10 @@ function registerEnableBankingApp(bearerToken) {
       muteHttpExceptions: true,
     });
 
-    if (code !== 200 && code !== 201) return { error: 'Enable Banking (' + code + ') : ' + raw };
+    if (code !== 200 && code !== 201) return { error: 'Enable Banking (' + code + ').' };
 
     const appId = (body && (body.id || body.application_id || body.app_id)) || '';
-    if (!appId) return { error: 'APP_ID introuvable dans la réponse : ' + raw };
+    if (!appId) return { error: 'APP_ID introuvable dans la réponse Enable Banking.' };
 
     // 4. Persistance dans UserProperties (Bearer Token stocké pour renouvellements)
     USER_PROPS.setProperty('EB_APP_ID',      appId);
@@ -1456,9 +1530,9 @@ function activateAppEB(bearerToken) {
     }),
     muteHttpExceptions: true,
   });
-  if (code !== 200 && code !== 201) return { error: 'link_accounts (' + code + ') : ' + raw };
+  if (code !== 200 && code !== 201) return { error: 'link_accounts (' + code + ').' };
   const url = (body && (body.url || body.authorization_url || body.redirect_url)) || '';
-  if (!url) return { error: 'URL d\'autorisation introuvable : ' + raw };
+  if (!url) return { error: 'URL d\'autorisation introuvable.' };
   return { url };
 }
 
@@ -1504,7 +1578,7 @@ function setupEnableBankingWeb() {
       }),
       muteHttpExceptions: true,
     });
-    if (!body || !body.url) return { error: 'Enable Banking : ' + raw };
+    if (!body || !body.url) return { error: 'Enable Banking : réponse inattendue.' };
     return { url: body.url };
   } catch(e) {
     return { error: 'Error: ' + e.message };
@@ -1528,14 +1602,14 @@ function _exchangeEnableBankingCode(code, state) {
     muteHttpExceptions: true,
   });
 
-  if (!body || !body.session_id) throw new Error('Échange de code Enable Banking échoué — ' + raw);
+  if (!body || !body.session_id) throw new Error('Échange de code Enable Banking échoué.');
 
   USER_PROPS.setProperty('EB_SESSION_ID', body.session_id);
   const sess = _ebFetchJson(EB_API_SUB_ENDPOINT + '/sessions/' + body.session_id, {
     headers: _enableBankingHeaders(), muteHttpExceptions: true,
   });
 
-  if (sess.code !== 200) throw new Error('Enable Banking : ' + sess.raw);
+  if (sess.code !== 200) throw new Error('Enable Banking (' + sess.code + ').');
   const accounts = _extractAccounts(sess.json);
 
   if (!accounts.length) throw new Error('Enable Banking — Aucun compte white-listé.');
@@ -1590,7 +1664,7 @@ function refreshLinkedAccountsWeb() {
     const { code, json, raw } = _ebFetchJson(EB_API_SUB_ENDPOINT + '/sessions/' + sessionId, {
       headers: _enableBankingHeaders(), muteHttpExceptions: true,
     });
-    if (code !== 200) return { error: 'Enable Banking : ' + raw };
+    if (code !== 200) return { error: 'Enable Banking (' + code + ').' };
     const accounts = _extractAccounts(json);
     if (!accounts.length) return { error: 'Aucun compte trouvé dans la session.' };
 
@@ -1670,7 +1744,7 @@ function _importRevolutCore() {
   );
 
   if (code === 401 || code === 403) throw new Error('Session expirée ou révoquée. Relancez l\'étape 4.');
-  if (code !== 200) throw new Error((json && json.message) || raw);
+  if (code !== 200) throw new Error('Enable Banking (' + code + ').');
 
   const transactions = (json && json.transactions) || [];
 

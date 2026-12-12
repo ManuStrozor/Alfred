@@ -16,6 +16,7 @@
  */
 
 const vm   = require('vm');
+const crypto = require('crypto');
 const fs   = require('fs');
 const path = require('path');
 
@@ -25,7 +26,7 @@ const ALFRED_CODE = fs.readFileSync(
   'utf8'
 );
 
-function loadAlfred() {
+function loadAlfred(options = {}) {
   const noop = () => {};
   const nostr = () => '';
   const mockRange = {
@@ -75,16 +76,24 @@ function loadAlfred() {
     requireCheckbox: function() { return this; },
     build:           () => ({}),
   };
-  // PropertiesService — store stateful partagé entre PROPS et USER_PROPS
-  const propStore = new Map();
-  const mockPropsObj = {
-    getProperty:    key       => propStore.get(key) ?? null,
-    setProperty:    (key, v)  => { propStore.set(key, String(v)); },
-    deleteProperty: key       => { propStore.delete(key); },
-    getProperties:  ()        => Object.fromEntries(propStore),
-  };
+  // PropertiesService — par défaut, store stateful partagé entre PROPS et
+  // USER_PROPS (compatibilité historique). Les tests sécurité peuvent fournir
+  // des stores séparés via options.scriptStore / options.userStore, ainsi
+  // qu'un email via options.email et un cache partagé via options.cacheStore.
+  const sharedStore = new Map();
+  const scriptStore = options.scriptStore || sharedStore;
+  const userStore   = options.userStore   || sharedStore;
+  const propStore   = scriptStore;
+  const makePropsObj = store => ({
+    getProperty:    key       => store.get(key) ?? null,
+    setProperty:    (key, v)  => { store.set(key, String(v)); },
+    deleteProperty: key       => { store.delete(key); },
+    getProperties:  ()        => Object.fromEntries(store),
+  });
+  const mockScriptPropsObj = makePropsObj(scriptStore);
+  const mockUserPropsObj   = makePropsObj(userStore);
   // CacheService — store stateful exposé via ctx._cacheStore pour les tests
-  const cacheStore = new Map();
+  const cacheStore = options.cacheStore || new Map();
   const mockCacheObj = {
     get:       key        => cacheStore.get(key) ?? null,
     put:       (key, val) => { cacheStore.set(key, val); },
@@ -101,8 +110,8 @@ function loadAlfred() {
       newDataValidation:     () => mockValidationBuilder,
     },
     PropertiesService: {
-      getScriptProperties: () => mockPropsObj,
-      getUserProperties:   () => mockPropsObj,
+      getScriptProperties: () => mockScriptPropsObj,
+      getUserProperties:   () => mockUserPropsObj,
     },
     ScriptApp: {
       getService: () => ({ getUrl: nostr }),
@@ -111,24 +120,39 @@ function loadAlfred() {
       deleteTrigger:     noop,
     },
     Session: {
-      getActiveUser: () => ({ getEmail: nostr }),
+      getActiveUser: () => ({ getEmail: () => options.email || '' }),
     },
     CacheService: {
       getScriptCache: () => mockCacheObj,
     },
     UrlFetchApp: { fetch: (...args) => _fetchImpl(...args) },
     Tasks: { Tasks: { insert: noop } },
+    Utilities: {
+      DigestAlgorithm: { SHA_256: 'SHA_256' },
+      computeDigest: (_algo, value) => [...crypto.createHash('sha256').update(String(value)).digest()]
+        .map(b => b > 127 ? b - 256 : b),
+      getUuid: () => crypto.randomUUID(),
+      formatDate: (date, _tz, format) => {
+        const d = new Date(date);
+        const pad = n => String(n).padStart(2, '0');
+        return format === 'dd/MM/yyyy'
+          ? `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`
+          : `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+      },
+    },
     Logger:      { log: noop },
     // Stub minimal : évite d'injecter le vrai console (handles ouverts → warning Jest)
     console: { log: noop, time: noop, timeEnd: noop, warn: noop, error: noop },
   };
 
   // Pré-remplir alfred_sheet_id pour que TABS soit initialisé dans les tests
-  propStore.set('alfred_sheet_id', 'mock-sheet-id');
+  if (!userStore.has('alfred_sheet_id')) userStore.set('alfred_sheet_id', 'mock-sheet-id');
 
   ctx._mock       = mock;
   ctx._cacheStore = cacheStore;
   ctx._propStore  = propStore;
+  ctx._scriptStore = scriptStore;
+  ctx._userStore   = userStore;
   ctx._setFetch   = fn => { _fetchImpl = fn; };
 
   vm.createContext(ctx);

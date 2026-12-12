@@ -95,15 +95,21 @@ describe('getCached / invalidateCache', () => {
     expect(calls).toBe(1);
   });
 
-  test('invalidateCache supprime forecast + budget_rules, garde le reste', () => {
-    const gg = loadAlfred();
-    gg._cacheStore.set('forecast', '1');
-    gg._cacheStore.set('budget_rules', '1');
-    gg._cacheStore.set('gemini_insight', '1');
+  test('invalidateCache supprime forecast + budget_rules préfixés et les anciennes clés partagées, garde gemini_insight préfixé', () => {
+    const gg = loadAlfred({ email: 'user@example.test' });
+    gg._cacheStore.set(gg.userCacheKey_('forecast'), '1');
+    gg._cacheStore.set(gg.userCacheKey_('budget_rules'), '1');
+    gg._cacheStore.set(gg.userCacheKey_('gemini_insight'), '1');
+    gg._cacheStore.set('forecast', 'legacy');
+    gg._cacheStore.set('budget_rules', 'legacy');
+    gg._cacheStore.set('gemini_insight', 'legacy');
     gg.invalidateCache();
+    expect(gg._cacheStore.has(gg.userCacheKey_('forecast'))).toBe(false);
+    expect(gg._cacheStore.has(gg.userCacheKey_('budget_rules'))).toBe(false);
+    expect(gg._cacheStore.has(gg.userCacheKey_('gemini_insight'))).toBe(true);
     expect(gg._cacheStore.has('forecast')).toBe(false);
     expect(gg._cacheStore.has('budget_rules')).toBe(false);
-    expect(gg._cacheStore.has('gemini_insight')).toBe(true);
+    expect(gg._cacheStore.has('gemini_insight')).toBe(false);
   });
 });
 

@@ -6,35 +6,35 @@ const { loadAlfred } = require('./helpers/gas-env');
 // On teste donc les comportements observables (valeur présente / absente / défauts),
 // pas la priorité User > Script (indistinguable avec un store unique).
 
-describe('getProp / setProp', () => {
-  test('getProp : clé absente → fallback', () => {
+describe('getProp_ / setProp_ (helpers privés GAS)', () => {
+  test('getProp_ : clé absente → fallback', () => {
     const g = loadAlfred();
-    expect(g.getProp('INCONNUE', 'def')).toBe('def');
+    expect(g.getProp_('INCONNUE', 'def')).toBe('def');
   });
 
-  test('setProp puis getProp', () => {
+  test('setProp_ puis getProp_', () => {
     const g = loadAlfred();
-    g.setProp('MA_CLE', 'valeur');
-    expect(g.getProp('MA_CLE')).toBe('valeur');
+    g.setProp_('MA_CLE', 'valeur');
+    expect(g.getProp_('MA_CLE')).toBe('valeur');
   });
 
-  test('getProp : valeur vide → fallback', () => {
+  test('getProp_ : valeur vide → fallback', () => {
     const g = loadAlfred();
-    g.setProp('VIDE', '');
-    expect(g.getProp('VIDE', 'def')).toBe('def');
+    g.setProp_('VIDE', '');
+    expect(g.getProp_('VIDE', 'def')).toBe('def');
   });
 });
 
-describe('getUserProp', () => {
+describe('getUserProp_ (helper privé GAS)', () => {
   test('clé absente → fallback', () => {
     const g = loadAlfred();
-    expect(g.getUserProp('RIEN', 'd')).toBe('d');
+    expect(g.getUserProp_('RIEN', 'd')).toBe('d');
   });
 
   test('valeur présente → renvoyée', () => {
     const g = loadAlfred();
-    g.setProp('PRESENTE', 'x');
-    expect(g.getUserProp('PRESENTE', 'd')).toBe('x');
+    g.setProp_('PRESENTE', 'x');
+    expect(g.getUserProp_('PRESENTE', 'd')).toBe('x');
   });
 });
 
