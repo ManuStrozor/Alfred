@@ -5,11 +5,11 @@ import type {
   Transaction, Transfer,
 } from '../domain/types';
 import {
-  validateAccount, validatePocketAllocation, validateRecurringForecast,
-  validateTransaction, validateTransfer,
+  validateAccount, validatePocket, validatePocketAllocation,
+  validateRecurringForecast, validateTransaction, validateTransfer,
 } from '../domain/types';
 import type { AlfredData, AlfredRepository } from './repositories';
-import { validateAlfredData, validatePocket } from './repositories';
+import { validateAlfredData } from './repositories';
 import { MIGRATIONS } from './schema';
 
 /**
@@ -106,11 +106,18 @@ export class SqliteAlfredRepository implements AlfredRepository {
         parentId: r.parent_id === null ? undefined : String(r.parent_id),
         targetCents: r.target_cents === null ? undefined : Number(r.target_cents),
         archivedAt: r.archived_at === null ? undefined : String(r.archived_at),
+        accountId: r.account_id == null ? undefined : String(r.account_id),
+        paydayFundingCents:
+          r.payday_funding_cents == null ? undefined : Number(r.payday_funding_cents),
+        merchantPatterns:
+          r.merchant_patterns == null ? undefined : JSON.parse(String(r.merchant_patterns)),
       })),
       allocations: allocations.map((r): PocketAllocation => ({
         id: String(r.id), pocketId: String(r.pocket_id), date: String(r.date),
         amountCents: Number(r.amount_cents),
         note: r.note === null ? undefined : String(r.note),
+        source: (r.source == null ? 'manual' : String(r.source)) as PocketAllocation['source'],
+        fundsMonth: r.funds_month == null ? undefined : String(r.funds_month),
       })),
       transactions: transactions.map((r): Transaction => ({
         id: String(r.id), accountId: String(r.account_id), date: String(r.date),
@@ -126,6 +133,7 @@ export class SqliteAlfredRepository implements AlfredRepository {
         status: r.status as Transaction['status'],
         forecastOccurrenceId:
           r.forecast_occurrence_id === null ? undefined : String(r.forecast_occurrence_id),
+        payConfirmed: Number(r.pay_confirmed ?? 0) === 1,
       })),
       transfers: transfers.map((r): Transfer => ({
         id: String(r.id), fromAccountId: String(r.from_account_id),
@@ -196,9 +204,11 @@ export class SqliteAlfredRepository implements AlfredRepository {
     const t = now();
     await this.db.runAsync(
       `INSERT INTO pockets (id,name,color,icon,parent_id,target_cents,
-        archived_at,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)`,
+        archived_at,account_id,payday_funding_cents,merchant_patterns,
+        created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
       [p.id, p.name, p.color, opt(p.icon), opt(p.parentId), opt(p.targetCents),
-        opt(p.archivedAt), t, t],
+        opt(p.archivedAt), opt(p.accountId), opt(p.paydayFundingCents),
+        p.merchantPatterns ? JSON.stringify(p.merchantPatterns) : null, t, t],
     );
   }
 
@@ -206,8 +216,9 @@ export class SqliteAlfredRepository implements AlfredRepository {
     const t = now();
     await this.db.runAsync(
       `INSERT INTO pocket_allocations (id,pocket_id,date,amount_cents,note,
-        created_at,updated_at) VALUES (?,?,?,?,?,?,?)`,
-      [al.id, al.pocketId, al.date, al.amountCents, opt(al.note), t, t],
+        source,funds_month,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)`,
+      [al.id, al.pocketId, al.date, al.amountCents, opt(al.note),
+        al.source ?? 'manual', opt(al.fundsMonth), t, t],
     );
   }
 
@@ -216,11 +227,12 @@ export class SqliteAlfredRepository implements AlfredRepository {
     await this.db.runAsync(
       `INSERT INTO transactions (id,account_id,date,value_date,amount_cents,
         label,raw_label,counterparty,category_id,note,source,external_id,
-        status,forecast_occurrence_id,created_at,updated_at)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        status,forecast_occurrence_id,pay_confirmed,created_at,updated_at)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       [tx.id, tx.accountId, tx.date, opt(tx.valueDate), tx.amountCents, tx.label,
         opt(tx.rawLabel), opt(tx.counterparty), opt(tx.categoryId), opt(tx.note),
-        tx.source, opt(tx.externalId), tx.status, opt(tx.forecastOccurrenceId), t, t],
+        tx.source, opt(tx.externalId), tx.status, opt(tx.forecastOccurrenceId),
+        tx.payConfirmed ? 1 : 0, t, t],
     );
     for (const a of tx.pocketAssignments) {
       await this.db.runAsync(
@@ -297,9 +309,13 @@ export class SqliteAlfredRepository implements AlfredRepository {
     await this.mustExist('pockets', pocket.id, 'Pochette');
     await this.db.runAsync(
       `UPDATE pockets SET name=?,color=?,icon=?,parent_id=?,target_cents=?,
-        archived_at=?,updated_at=?,version=version+1 WHERE id=?`,
+        archived_at=?,account_id=?,payday_funding_cents=?,merchant_patterns=?,
+        updated_at=?,version=version+1 WHERE id=?`,
       [pocket.name, pocket.color, opt(pocket.icon), opt(pocket.parentId),
-        opt(pocket.targetCents), opt(pocket.archivedAt), now(), pocket.id],
+        opt(pocket.targetCents), opt(pocket.archivedAt), opt(pocket.accountId),
+        opt(pocket.paydayFundingCents),
+        pocket.merchantPatterns ? JSON.stringify(pocket.merchantPatterns) : null,
+        now(), pocket.id],
     );
   }
 
@@ -308,9 +324,10 @@ export class SqliteAlfredRepository implements AlfredRepository {
     await this.mustExist('pocket_allocations', allocation.id, 'Allocation');
     await this.db.runAsync(
       `UPDATE pocket_allocations SET pocket_id=?,date=?,amount_cents=?,note=?,
-        updated_at=?,version=version+1 WHERE id=?`,
+        source=?,funds_month=?,updated_at=?,version=version+1 WHERE id=?`,
       [allocation.pocketId, allocation.date, allocation.amountCents,
-        opt(allocation.note), now(), allocation.id],
+        opt(allocation.note), allocation.source ?? 'manual',
+        opt(allocation.fundsMonth), now(), allocation.id],
     );
   }
 
@@ -326,12 +343,12 @@ export class SqliteAlfredRepository implements AlfredRepository {
       await this.db.runAsync(
         `UPDATE transactions SET account_id=?,date=?,value_date=?,amount_cents=?,
           label=?,raw_label=?,counterparty=?,category_id=?,note=?,source=?,
-          external_id=?,status=?,forecast_occurrence_id=?,updated_at=?,
-          version=version+1 WHERE id=?`,
+          external_id=?,status=?,forecast_occurrence_id=?,pay_confirmed=?,
+          updated_at=?,version=version+1 WHERE id=?`,
         [tx.accountId, tx.date, opt(tx.valueDate), tx.amountCents, tx.label,
           opt(tx.rawLabel), opt(tx.counterparty), opt(tx.categoryId), opt(tx.note),
           tx.source, opt(tx.externalId), tx.status, opt(tx.forecastOccurrenceId),
-          now(), tx.id],
+          tx.payConfirmed ? 1 : 0, now(), tx.id],
       );
       await this.db.runAsync(
         'DELETE FROM pocket_assignments WHERE transaction_id=?', [tx.id],

@@ -3,8 +3,14 @@ import React, {
 } from 'react';
 
 import type { CivilDate } from '../domain/dates';
-import type { PayPeriodResolution } from '../domain/period';
-import { resolvePayPeriod, derivePayEvents, expectedPayEvent, DEFAULT_PAY_CONFIG } from '../domain/period';
+import type { PayCandidate, PayPeriodResolution } from '../domain/period';
+import {
+  resolvePayPeriod, derivePayEvents, detectPayCandidates, expectedPayEvent,
+  inferFundsMonth, payWindow, DEFAULT_PAY_CONFIG,
+} from '../domain/period';
+import { assignTransactionToPocket, planPaydayAllocations } from '../domain/pockets';
+import { generateOccurrences } from '../domain/forecast';
+import { addDays, addMonths, dateInMonth } from '../domain/dates';
 import type { BudgetPeriod } from '../domain/budget';
 import { ACCOUNT_TEMPLATES } from '../domain/templates';
 import type {
@@ -47,7 +53,22 @@ export interface AlfredStore {
     accountId: string; pocketId?: string; date?: CivilDate;
   }) => Promise<void>;
   addAccountFromTemplate: (templateId: string, name?: string, openingEuros?: number) => Promise<Account>;
-  addPocket: (name: string, color: string) => Promise<Pocket>;
+  addPocket: (name: string, color: string, options?: {
+    accountId?: string; paydayFundingEuros?: number; merchantPatterns?: string[];
+  }) => Promise<Pocket>;
+  updatePocket: (pocket: Pocket) => Promise<void>;
+  /** Paies candidates détectées sur le compte, à confirmer (jamais silencieuses). */
+  payCandidates: PayCandidate[];
+  /** Déclare la paie reçue : bascule discrète + alimentation des pochettes. */
+  declarePay: (input: {
+    amountEuros: number; accountId: string; date?: CivilDate;
+  }) => Promise<{ fundsMonth: string; reservedEuros: number; resteAVivreEuros: number }>;
+  /** Confirme une paie détectée : même bascule + alimentation. */
+  confirmDetectedPay: (transactionId: string) => Promise<{
+    fundsMonth: string; reservedEuros: number; resteAVivreEuros: number;
+  }>;
+  /** Annule une paie confirmée/déclarée et retire ses allocations de paie. */
+  undoPay: (transactionId: string) => Promise<void>;
   updateTransaction: (tx: Transaction) => Promise<void>;
   deleteTransaction: (id: string) => Promise<void>;
   addRecurring: (forecast: Omit<RecurringForecast, 'id'>) => Promise<RecurringForecast>;
@@ -130,7 +151,9 @@ export function AlfredProvider(props: { children: React.ReactNode }) {
         ? [{ pocketId: input.pocketId, amountCents: cents }]
         : [],
     };
-    await repo.addTransaction(tx);
+    // Débit rattaché à une pochette (abonnement/organisme) : il y puise.
+    const current = await repo.loadAll();
+    await repo.addTransaction(assignTransactionToPocket(tx, current.pockets));
     await refresh();
   }, [refresh, today]);
 
@@ -148,13 +171,130 @@ export function AlfredProvider(props: { children: React.ReactNode }) {
     }, [refresh, today],
   );
 
-  const addPocket = useCallback<AlfredStore['addPocket']>(async (name, color) => {
+  const addPocket = useCallback<AlfredStore['addPocket']>(async (name, color, options) => {
     const repo = repoRef.current;
     if (!repo) throw new Error('Base pas encore prête.');
-    const pocket: Pocket = { id: newId('pocket'), name: name.trim(), color };
+    const pocket: Pocket = {
+      id: newId('pocket'), name: name.trim(), color,
+      accountId: options?.accountId,
+      paydayFundingCents: options?.paydayFundingEuros !== undefined
+        ? eurosToCents(Math.abs(options.paydayFundingEuros)) : undefined,
+      merchantPatterns: options?.merchantPatterns?.filter((m) => m.trim()),
+    };
     await repo.addPocket(pocket);
     await refresh();
     return pocket;
+  }, [refresh]);
+
+  const salaryOccurrenceId = useCallback((current: AlfredData, accountId: string, date: CivilDate) => {
+    const salary = current.recurring.find(
+      (f) => f.kind === 'income' && /salaire|paie/i.test(f.label) && f.accountId === accountId,
+    );
+    if (!salary) return undefined;
+    const month = date.slice(0, 7);
+    const occurrences = [
+      ...generateOccurrences(salary, `${addMonths(month, -1)}-01`, dateInMonth(addMonths(month, 1), 31)),
+    ];
+    occurrences.sort((a, b) => Math.abs(Date.parse(a.date) - Date.parse(date))
+      - Math.abs(Date.parse(b.date) - Date.parse(date)));
+    return occurrences[0]?.id;
+  }, []);
+
+  const fundPocketsAtPayday = useCallback(async (
+    repo: AlfredRepository, accountId: string, payAmountCents: number,
+    payDate: CivilDate, fundsMonth: string,
+  ) => {
+    const current = await repo.loadAll();
+    const plan = planPaydayAllocations({
+      pockets: current.pockets,
+      recurring: current.recurring,
+      existingAllocations: current.allocations,
+      accountId,
+      payAmountCents,
+      payDate,
+      fundsMonth,
+      periodStart: payDate,
+      periodEnd: addDays(payWindow(addMonths(fundsMonth, 1), DEFAULT_PAY_CONFIG).start, -1),
+    });
+    for (const allocation of plan.allocations) await repo.addAllocation(allocation);
+    return plan;
+  }, []);
+
+  const declarePay = useCallback<AlfredStore['declarePay']>(async (input) => {
+    const repo = repoRef.current;
+    if (!repo) throw new Error('Base pas encore prête.');
+    const cents = eurosToCents(Math.abs(input.amountEuros));
+    if (cents === 0) throw new Error('Montant de paie nul.');
+    const date = input.date ?? today;
+    const current = await repo.loadAll();
+    const occurrenceId = salaryOccurrenceId(current, input.accountId, date);
+    const fundsMonth = occurrenceId
+      ? inferFundsMonth(occurrenceId.slice(occurrenceId.indexOf('@') + 1), DEFAULT_PAY_CONFIG)
+      : inferFundsMonth(date, DEFAULT_PAY_CONFIG);
+    await repo.addTransaction({
+      id: newId('pay'), accountId: input.accountId, date, amountCents: cents,
+      label: 'Salaire', source: 'manual', status: 'booked',
+      pocketAssignments: [], forecastOccurrenceId: occurrenceId, payConfirmed: true,
+    });
+    const plan = await fundPocketsAtPayday(repo, input.accountId, cents, date, fundsMonth);
+    await refresh();
+    return {
+      fundsMonth,
+      reservedEuros: plan.totalReservedCents / 100,
+      resteAVivreEuros: plan.resteAVivreCents / 100,
+    };
+  }, [fundPocketsAtPayday, refresh, salaryOccurrenceId, today]);
+
+  const confirmDetectedPay = useCallback<AlfredStore['confirmDetectedPay']>(async (transactionId) => {
+    const repo = repoRef.current;
+    if (!repo) throw new Error('Base pas encore prête.');
+    const current = await repo.loadAll();
+    const tx = current.transactions.find((t) => t.id === transactionId);
+    if (!tx) throw new Error('Transaction introuvable.');
+    const occurrenceId = tx.forecastOccurrenceId
+      ?? salaryOccurrenceId(current, tx.accountId, tx.date);
+    const fundsMonth = occurrenceId
+      ? inferFundsMonth(occurrenceId.slice(occurrenceId.indexOf('@') + 1), DEFAULT_PAY_CONFIG)
+      : inferFundsMonth(tx.date, DEFAULT_PAY_CONFIG);
+    await repo.updateTransaction({
+      ...tx, payConfirmed: true, forecastOccurrenceId: occurrenceId,
+    });
+    const plan = await fundPocketsAtPayday(
+      repo, tx.accountId, tx.amountCents, tx.date, fundsMonth,
+    );
+    await refresh();
+    return {
+      fundsMonth,
+      reservedEuros: plan.totalReservedCents / 100,
+      resteAVivreEuros: plan.resteAVivreCents / 100,
+    };
+  }, [fundPocketsAtPayday, refresh, salaryOccurrenceId]);
+
+  const undoPay = useCallback<AlfredStore['undoPay']>(async (transactionId) => {
+    const repo = repoRef.current;
+    if (!repo) throw new Error('Base pas encore prête.');
+    const current = await repo.loadAll();
+    const tx = current.transactions.find((t) => t.id === transactionId);
+    if (!tx) throw new Error('Transaction introuvable.');
+    const fundsMonth = tx.forecastOccurrenceId
+      ? inferFundsMonth(
+          tx.forecastOccurrenceId.slice(tx.forecastOccurrenceId.indexOf('@') + 1),
+          DEFAULT_PAY_CONFIG,
+        )
+      : inferFundsMonth(tx.date, DEFAULT_PAY_CONFIG);
+    for (const allocation of current.allocations) {
+      if (allocation.source === 'payday' && allocation.fundsMonth === fundsMonth) {
+        await repo.deleteAllocation(allocation.id);
+      }
+    }
+    if (tx.source === 'manual' && tx.payConfirmed) {
+      await repo.deleteTransaction(tx.id);
+    } else {
+      await repo.updateTransaction({
+        ...tx, payConfirmed: false, forecastOccurrenceId: undefined,
+      });
+    }
+    await refresh();
   }, [refresh]);
 
   const mutate = useCallback(async (fn: (repo: AlfredRepository) => Promise<void>) => {
@@ -164,6 +304,9 @@ export function AlfredProvider(props: { children: React.ReactNode }) {
     await refresh();
   }, [refresh]);
 
+  const updatePocket = useCallback<AlfredStore['updatePocket']>(
+    (pocket) => mutate((repo) => repo.updatePocket(pocket)), [mutate],
+  );
   const updateTransaction = useCallback<AlfredStore['updateTransaction']>(
     (tx) => mutate((repo) => repo.updateTransaction(tx)), [mutate],
   );
@@ -219,16 +362,21 @@ export function AlfredProvider(props: { children: React.ReactNode }) {
       ? resolvePayPeriod(today, derivePayEvents(input, cfg), cfg,
           (m) => expectedPayEvent(input, m, cfg))
       : resolvePayPeriod(today, []);
+    const payCandidates = mainAccount
+      ? detectPayCandidates(input, today, cfg)
+      : [];
     return {
       loading, error, persistent, data, today,
       period: { start: payPeriod.current.start, end: payPeriod.current.end },
-      payPeriod,
+      payPeriod, payCandidates,
       mainAccount, refresh, addTransaction, addAccountFromTemplate, addPocket,
+      updatePocket, declarePay, confirmDetectedPay, undoPay,
       updateTransaction, deleteTransaction, addRecurring, updateRecurring,
       deleteRecurring, addTransfer, deleteTransfer, addAllocation, deleteAllocation,
     };
   }, [loading, error, persistent, data, today, refresh, addTransaction,
-    addAccountFromTemplate, addPocket, updateTransaction, deleteTransaction,
+    addAccountFromTemplate, addPocket, updatePocket, declarePay,
+    confirmDetectedPay, undoPay, updateTransaction, deleteTransaction,
     addRecurring, updateRecurring, deleteRecurring, addTransfer, deleteTransfer,
     addAllocation, deleteAllocation]);
 

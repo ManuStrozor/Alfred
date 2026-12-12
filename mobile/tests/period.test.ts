@@ -48,19 +48,20 @@ const input = (transactions: Transaction[]) => ({
   recurring: [salaryForecast, rent, savings],
 });
 
-test('paie : mois financé inféré, fenêtre bornée en février', () => {
+test('paie : mois financé inféré, fenêtre bornée, aucun jour par défaut', () => {
   assert.equal(inferFundsMonth('2026-12-28'), '2027-01');
   assert.equal(inferFundsMonth('2026-12-25'), '2027-01');
   assert.equal(inferFundsMonth('2027-01-02'), '2027-01'); // retard
-  assert.equal(expectedPayDate('2027-01'), '2026-12-28');
-  // Budget de mars 2027 : paie attendue en février, bornée au 28.
-  assert.equal(expectedPayDate('2027-03'), '2027-02-28');
+  // Décision Manu : pas de 28 par défaut, aucune date inventée.
+  assert.equal(expectedPayDate('2027-01'), undefined);
   assert.deepEqual(payWindow('2027-03'), {
-    start: '2027-02-25', end: '2027-02-28', expected: '2027-02-28',
+    start: '2027-02-25', end: '2027-02-28', expected: undefined,
   });
-  // Année bissextile : la fenêtre peut aller au 29, l'attendu reste le 28.
-  assert.equal(payWindow('2028-03').end, '2028-02-29');
-  assert.equal(expectedPayDate('2028-03'), '2028-02-28');
+  assert.equal(payWindow('2028-03').end, '2028-02-29'); // bissextile
+  // Un jour attendu n'existe que configuré explicitement (borné en février).
+  const configured = { windowStartDay: 25, windowEndDay: 30, expectedDay: 28 };
+  assert.equal(expectedPayDate('2027-01', configured), '2026-12-28');
+  assert.equal(expectedPayDate('2027-03', configured), '2027-02-28');
 });
 
 test('avant la paie : affichage décembre, aperçu janvier, pas de bascule', () => {
@@ -198,9 +199,11 @@ test('février : période du budget de février ancrée fin janvier', () => {
   const resolution = resolvePayPeriod('2027-02-10', pays);
   assert.equal(resolution.current.displayMonth, '2027-02');
   assert.equal(resolution.current.start, '2027-01-28');
-  assert.equal(resolution.current.end, '2027-02-27');
-  assert.equal(resolution.next?.start, '2027-02-28');
-  assert.equal(resolution.next?.end, '2027-03-27');
+  // Sans jour attendu configuré ni prévision, aucune borne inventée :
+  // la période court jusqu'à fin février, l'aperçu est le mois calendaire.
+  assert.equal(resolution.current.end, '2027-02-28');
+  assert.equal(resolution.next?.start, '2027-03-01');
+  assert.equal(resolution.next?.end, '2027-03-31');
 });
 
 test('sans aucune info de paie : repli mois calendaire, rien d’inventé', () => {
