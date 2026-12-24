@@ -1,0 +1,117 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { StatusBar } from 'expo-status-bar';
+import { openSqliteRepository } from './src/data/sqliteRepository';
+import type { AlfredRepository, AlfredData } from './src/data/repositories';
+import { euroPortfolio, setReservation, createTestAccount, createTestPocket, readCents } from './src/data/reservation';
+import { formatEUR } from './src/domain/money';
+
+function today() {
+  const d = new Date();
+  return [String(d.getFullYear()), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-');
+}
+function Field({ label, value, set, numeric }: { label: string; value: string; set: (s: string) => void; numeric?: boolean }) {
+  return <View style={s.field}><Text style={s.label}>{label}</Text><TextInput style={s.input} accessibilityLabel={label}
+    keyboardType={numeric ? 'decimal-pad' : 'default'} value={value} onChangeText={set} /></View>;
+}
+function Button({ label, onPress, disabled }: { label: string; onPress: () => void; disabled: boolean }) {
+  return <Pressable accessibilityRole="button" disabled={disabled} onPress={onPress} style={[s.button, disabled && { opacity: 0.45 }]}>
+    <Text style={{ color: 'white', fontWeight: '700' }}>{label}</Text></Pressable>;
+}
+type Row = ReturnType<typeof euroPortfolio>['rows'][number];
+type Save = (fn: (r: AlfredRepository) => Promise<void>, message: string) => Promise<boolean>;
+function Figures({ real, reserved, available }: { real: number; reserved: number; available: number }) {
+  return <>{([['Solde réel', real], ['Réservé', reserved], ['Disponible', available]] as const).map(([label, amount]) =>
+    <View key={label} style={s.row}><Text>{label}</Text><Text style={s.amount}>{formatEUR(amount)}</Text></View>)}</>;
+}
+function PocketEditor({ accountId, pocketId, name, balance, available, day, save, saving }: {
+  accountId: string; pocketId: string; name: string; balance: number; available: number;
+  day: string; save: Save; saving: boolean;
+}) {
+  const [draft,setDraft] = useState('');
+  const target = readCents(draft);
+  const projected = target === null ? null : available - (target - balance);
+  return <View style={s.card}><Text style={s.heading}>{name}</Text><Text>Réservé : {formatEUR(balance)}</Text>
+    <Field label="Nouveau montant réservé (€)" numeric value={draft} set={setDraft}/>
+    <Text style={s.note}>Saisis le montant final à réserver, pas la différence.</Text>
+    {projected !== null && Number.isSafeInteger(projected) && <Text>Disponible sur ce compte après modification : {formatEUR(projected)}</Text>}
+    {projected !== null && projected < 0 && <Text accessibilityRole="alert" style={s.warn}>Attention : le disponible de ce compte sera négatif. Tu peux quand même enregistrer.</Text>}
+    <Button label="Enregistrer la réserve" disabled={saving || target === null} onPress={async () => {
+      if (target !== null && await save(r => setReservation(r, accountId, pocketId, target, day), 'Réserve enregistrée. Aucun mouvement bancaire.')) setDraft('');
+    }}/></View>;
+}
+function AccountDetails({ row, day, save, saving }: { row: Row; day: string; save: Save; saving: boolean }) {
+  const [name,setName] = useState('');
+  const {account, view} = row;
+  return <><View style={s.card}><Text style={s.heading}>{account.name}</Text>
+    <Figures real={view.real} reserved={view.totalReservedCents} available={view.unallocatedCents}/>
+    {view.unallocatedCents < 0 && <Text accessibilityRole="alert" style={s.warn}>Attention : le disponible de ce compte est négatif.</Text>}</View>
+    {view.pockets.map(p => <PocketEditor key={p.id} accountId={account.id} pocketId={p.id} name={p.name}
+      balance={view.balances.find(b => b.pocketId === p.id)!.balanceCents} available={view.unallocatedCents} day={day} save={save} saving={saving}/>)}
+    <View style={s.card}><Field label={'Nom de la nouvelle pochette sur ' + account.name} value={name} set={setName}/>
+      <Button label="Ajouter la pochette" disabled={saving || !name.trim()} onPress={async () => {
+        if (await save(r => createTestPocket(r, account.id, name), 'Pochette créée sur ' + account.name + '.')) setName('');
+      }}/></View></>;
+}
+function Screen() {
+  const repo = useRef<AlfredRepository | null>(null), busy = useRef(false);
+  const [data,setData] = useState<AlfredData | null>(null), [saving,setSaving] = useState(false);
+  const [selected,setSelected] = useState(''), [adding,setAdding] = useState(false);
+  const [name,setName] = useState(''), [opening,setOpening] = useState('');
+  const [error,setError] = useState(''), [notice,setNotice] = useState('');
+  useEffect(() => {
+    let mounted = true;
+    (async () => { const instance = await openSqliteRepository('alfred-jalon1.db'); const saved = await instance.loadAll();
+      if (mounted) { repo.current = instance; setData(saved); }
+    })().catch(() => { if (mounted) setError('Impossible d’ouvrir le stockage local. Ferme et rouvre Alfred.'); });
+    return () => { mounted = false; };
+  }, []);
+  const day = today(), portfolio = data ? euroPortfolio(data, day) : null, rows = portfolio?.rows ?? [];
+  const active = rows.find(row => row.account.id === selected) ?? rows[0], initial = readCents(opening,true);
+  const save: Save = async (fn, message) => {
+    if (!repo.current || busy.current) return false;
+    busy.current = true; setSaving(true); setError(''); setNotice('');
+    try { await fn(repo.current); setData(await repo.current.loadAll()); setNotice(message); return true; }
+    catch (e) { setError(e instanceof Error ? e.message : 'Échec de l’enregistrement.'); return false; }
+    finally { busy.current = false; setSaving(false); }
+  };
+  return <SafeAreaView style={{flex:1,backgroundColor:'#f6f7fa'}}><StatusBar style="dark"/>
+    <ScrollView contentContainerStyle={s.page} keyboardShouldPersistTaps="handled">
+      <Text style={s.kicker}>ALFRED  ·  JALON 2</Text><Text accessibilityRole="header" style={s.title}>Mes comptes</Text>
+      <Text style={s.note}>Les pochettes restent sur leur compte. Aucun argent ne change de compte.</Text>
+      {!data && !error && <Text>Ouverture…</Text>}
+      {!!rows.length && portfolio && <><View style={s.card}><Text style={s.heading}>Total des comptes en euros</Text>
+        <Figures real={portfolio.real} reserved={portfolio.reserved} available={portfolio.available}/></View>
+        <View style={s.card}><Text style={s.heading}>Choisir un compte</Text>
+          {rows.map(({account}) => <Pressable key={account.id} accessibilityRole="button"
+            accessibilityState={{selected:active?.account.id===account.id,disabled:saving}} disabled={saving}
+            onPress={() => {setSelected(account.id);setAdding(false);setError('');setNotice('');}} style={[s.choice, active?.account.id===account.id && s.active]}>
+            <Text style={s.label}>{account.name}{active?.account.id===account.id ? '  ✓' : ''}</Text></Pressable>)}
+          <Button label={adding ? 'Fermer le formulaire' : 'Ajouter un compte'} disabled={saving} onPress={()=>setAdding(!adding)}/></View></>}
+      {data && (!rows.length || adding) && <View style={s.card}><Text style={s.heading}>Nouveau compte en euros</Text>
+        <Field label="Nom du compte" value={name} set={setName}/>
+        <Field label="Solde réel de départ (€)" numeric value={opening} set={setOpening}/>
+        <Button label="Créer le compte" disabled={saving || !name.trim() || initial===null} onPress={async () => {
+          if (initial===null) return;
+          let id='';
+          if (await save(async r=>{ id=await createTestAccount(r,name,initial,day); }, 'Compte créé.')) {
+            setSelected(id);setAdding(false);setName('');setOpening('');
+          }
+        }}/></View>}
+      {active && !adding && <AccountDetails key={active.account.id} row={active} day={day} save={save} saving={saving}/>}
+      {!!notice && <Text accessibilityLiveRegion="polite" style={s.note}>{notice}</Text>}
+      {!!error && <Text accessibilityRole="alert" style={s.warn}>{error}</Text>}
+    </ScrollView></SafeAreaView>;
+}
+export default function App() { return <SafeAreaProvider><Screen /></SafeAreaProvider>; }
+const s = StyleSheet.create({
+  choice:{borderWidth:1,borderColor:'#9aa9a2',padding:12,borderRadius:6}, active:{backgroundColor:'#d9eee4'},
+  page: { padding: 22, gap: 16 }, kicker: { color: '#426157', fontWeight: '700', letterSpacing: 1.1 },
+  title: { color: '#153c32', fontSize: 33, fontWeight: '700' }, note: { color: '#495852', lineHeight: 21 },
+  heading: { fontSize: 21, fontWeight: '700', color: '#173c32' }, card: { backgroundColor: '#fff', borderRadius: 14, padding: 16, gap: 13 },
+  field: { gap: 6 }, label: { fontWeight: '600' }, input: { borderWidth: 1, borderColor: '#899891', color: '#182b24', padding: 12, borderRadius: 7 },
+  row: { flexDirection: 'row', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }, amount: { fontWeight: '700' },
+  button: { backgroundColor: '#146047', alignItems: 'center', padding: 13, borderRadius: 8 },
+  warn: { color: '#784000', backgroundColor: '#fff1cf', padding: 10, borderRadius: 6 },
+});

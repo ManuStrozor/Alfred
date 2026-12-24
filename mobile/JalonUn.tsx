@@ -38,7 +38,7 @@ function Screen() {
   const view = account && data ? reservationView(data, account.id, day) : null, pocket = view?.balances[0];
   const target = readCents(draft), initial = readCents(opening, true);
   const projected = view && pocket && target !== null ? view.unallocatedCents - (target - pocket.balanceCents) : null;
-  async function save(fn: (r: AlfredRepository) => Promise<void>, message: string) {
+  async function save(fn: (r: AlfredRepository) => Promise<unknown>, message: string) {
     if (!repo.current || busy.current) return;
     busy.current = true; setSaving(true); setError(''); setNotice('');
     try {

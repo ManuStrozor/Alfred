@@ -24,10 +24,12 @@ test('J1 : 1000/250/750, 1000/200/800, dépassement et réouverture SQLite', asy
     let r = await open();
     assert.equal((await r.loadAll()).accounts.length, 0);
     await createTestAccount(r, 'A', 100000, day);
-    await createTestPocket(r, 'j1-account', 'Réserve');
-    const edit = n => setReservation(r, 'j1-account', 'j1-pocket', n, day);
+    const accountId = (await r.loadAll()).accounts[0].id;
+    await createTestPocket(r, accountId, 'Réserve');
+    const pocketId = (await r.loadAll()).pockets[0].id;
+    const edit = n => setReservation(r, accountId, pocketId, n, day);
     async function check(reserved, available, count) {
-      const d = await r.loadAll(), v = reservationView(d, 'j1-account', day);
+      const d = await r.loadAll(), v = reservationView(d, accountId, day);
       assert.deepEqual([v.real,v.totalReservedCents,v.unallocatedCents],[100000,reserved,available]);
       assert.equal(d.transactions.length,0); assert.equal(d.transfers.length,0); assert.equal(d.allocations.length,count);
     }

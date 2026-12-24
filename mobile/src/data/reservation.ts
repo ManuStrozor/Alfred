@@ -24,10 +24,14 @@ export async function setReservation(repo: AlfredRepository, accountId: string, 
   cents: number, today: CivilDate) {
   assertCents(cents);
   if (cents < 0) throw new Error('Le montant à réserver doit être positif ou nul.');
-  const state = reservationView(await repo.loadAll(), accountId, today);
+  const data = await repo.loadAll();
+  const state = reservationView(data, accountId, today);
   const pocket = state.balances.find(p => p.pocketId === pocketId);
   if (!pocket) throw new Error('Pochette introuvable sur ce compte.');
   const delta = assertCents(cents - pocket.balanceCents);
+  const total = euroPortfolio(data, today);
+  assertCents(total.reserved + delta); assertCents(total.available - delta);
+  assertCents(state.totalReservedCents + delta); assertCents(state.unallocatedCents - delta);
   if (delta) await repo.addAllocation({ id: newId('alloc'), pocketId, amountCents: delta,
     date: today, source: 'manual', note: 'Ajustement de la réserve virtuelle' });
 }
@@ -40,15 +44,28 @@ export function readCents(input: string, signed = false): number | null {
   return Number.isSafeInteger(cents) ? cents : null;
 }
 
+/** Ce jalon est en EUR : pas de conversion ni cumul entre devises. */
+export function euroPortfolio(data: AlfredData, day: CivilDate) {
+  const accounts = data.accounts.filter(a => !a.archivedAt && a.currency === 'EUR');
+  const rows = accounts.map(account => ({ account, view: reservationView(data, account.id, day) }));
+  const real = rows.reduce((sum, row) => assertCents(sum + row.view.real), 0);
+  const reserved = rows.reduce((sum, row) => assertCents(sum + row.view.totalReservedCents), 0);
+  return { rows, real, reserved, available: assertCents(real - reserved) };
+}
+
 export async function createTestAccount(repo: AlfredRepository, name: string, cents: number, day: CivilDate) {
-  if ((await repo.loadAll()).accounts.length) throw new Error('Un compte existe déjà.');
+  const data = await repo.loadAll();
   if (!name.trim()) throw new Error('Nom du compte manquant.');
-  await repo.addAccount({ id: 'j1-account', name: name.trim(), type: 'checking', currency: 'EUR',
-    openingBalanceCents: assertCents(cents), openingDate: day, pinned: true, savingsRules: [] });
+  const portfolio = euroPortfolio(data, day);
+  assertCents(portfolio.real + assertCents(cents)); assertCents(portfolio.available + cents);
+  const id = newId('acct');
+  await repo.addAccount({ id, name: name.trim(), type: 'checking', currency: 'EUR',
+    openingBalanceCents: cents, openingDate: day, pinned: portfolio.rows.length === 0, savingsRules: [] });
+  return id;
 }
 export async function createTestPocket(repo: AlfredRepository, accountId: string, name: string) {
   const data = await repo.loadAll();
-  if (data.pockets.length || !data.accounts.some(a => a.id === accountId)) throw new Error('Compte ou pochette indisponible.');
+  if (!data.accounts.some(a => a.id === accountId && !a.archivedAt && a.currency === 'EUR')) throw new Error('Compte indisponible.');
   if (!name.trim()) throw new Error('Nom de pochette manquant.');
-  await repo.addPocket({ id: 'j1-pocket', accountId, name: name.trim(), color: '#146047' });
+  await repo.addPocket({ id: newId('pocket'), accountId, name: name.trim(), color: '#146047' });
 }

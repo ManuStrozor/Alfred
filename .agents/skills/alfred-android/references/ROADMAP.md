@@ -26,3 +26,6 @@ Le retour de Manu sur l’APK est un écart d’usage réel : des fonctions lui 
 
 ## Fiche de sortie pour chaque jalon
 Indiquer action unique, entrée, résultat attendu et réel, persistance, erreur simulée, référence et version de l’APK. Dans mobile/ : npm test et npm run typecheck ; viser ensuite les tests réellement pertinents de GAS si le périmètre l’exige, sans modifier ce dernier. Tous les tests de jalon sont effectués en ligne, y compris les manipulations sur APK ; aucun mode avion ni essai de fonctionnement hors ligne à ce stade. Un test SQLite réel et une manipulation sur APK complètent l’adaptateur mémoire. La persistance locale et le redémarrage normal restent vérifiés. Distinguer « décrit », « observé dans le code », « testé automatiquement », « reproduit sur APK » et « accepté par Manu ». Si une preuve manque, la nommer au lieu de cocher la case. Aucune banque réelle, aucun changement de production ni envoi de données financières.
+
+## Avancement du 24 décembre 2026
+Jalon 1 accepté par Manu sur son téléphone. Jalon 2 : [scénario multi-comptes](../../../../mobile/JALON-2.md), en attente de son retour. Le jalon 3 reste fermé.
