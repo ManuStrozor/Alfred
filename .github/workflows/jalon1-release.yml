@@ -1,0 +1,24 @@
+name: APK J1 — publication de test
+on:
+  push:
+    branches: [android/jalon-1]
+    paths: [".github/workflows/jalon1-release.yml"]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Alfred-mobile-0.2.1-4.apk
+          run-id: 51575198969
+          github-token: ${{ github.token }}
+      - name: Vérifier et publier l'APK exact sans le reconstruire
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          APK="Alfred-mobile-0.2.1-4.apk"
+          echo "25bf1bfa9277aac6a55099f1c824f98ca4d569516b0acc3150df1c9f01534450  $APK" | sha256sum -c -
+          gh release create apk-jalon1-0.2.1-4 "$APK" "$APK.sha256" --repo "$GITHUB_REPOSITORY" --target 1ed11ae61f46d39d1673edb0c916c55af8676f8c --prerelease --latest=false --title "Alfred J1 — APK de test 0.2.1 (run 4)" --notes "Test Android du jalon 1 uniquement. APK de la compilation 51575198969, SHA-256 vérifié. Package séparé fr.manu.alfred.jalon1, sans données personnelles ; signature de test, pas une version de production."
