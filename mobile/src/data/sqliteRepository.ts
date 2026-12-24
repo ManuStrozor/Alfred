@@ -1,16 +1,15 @@
-import * as SQLite from 'expo-sqlite';
 
 import type {
   Account, Pocket, PocketAllocation, RecurringForecast, SavingsRule,
   Transaction, Transfer,
-} from '../domain/types';
+} from '../domain/types.ts';
 import {
   validateAccount, validatePocket, validatePocketAllocation,
   validateRecurringForecast, validateTransaction, validateTransfer,
-} from '../domain/types';
-import type { AlfredData, AlfredRepository } from './repositories';
-import { validateAlfredData } from './repositories';
-import { MIGRATIONS } from './schema';
+} from '../domain/types.ts';
+import type { AlfredData, AlfredRepository } from './repositories.ts';
+import { validateAlfredData } from './repositories.ts';
+import { MIGRATIONS } from './schema.ts';
 
 /**
  * Adaptateur SQLite (expo-sqlite) sur le schéma v1 : la base sur
@@ -34,7 +33,8 @@ const opt = (v: string | number | undefined | null) => v ?? null;
 type Row = Record<string, string | number | null>;
 
 export class SqliteAlfredRepository implements AlfredRepository {
-  constructor(private db: SqliteDb) {}
+  private db: SqliteDb;
+  constructor(db: SqliteDb) { this.db = db; }
 
   async migrate(): Promise<void> {
     await this.db.execAsync('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
@@ -456,8 +456,9 @@ export class SqliteAlfredRepository implements AlfredRepository {
 }
 
 /** Ouvre (ou crée) la base locale et applique les migrations. */
-export async function openSqliteRepository(): Promise<SqliteAlfredRepository> {
-  const db = await SQLite.openDatabaseAsync('alfred.db');
+export async function openSqliteRepository(name = 'alfred.db'): Promise<SqliteAlfredRepository> {
+  const SQLite = await import('expo-sqlite');
+  const db = await SQLite.openDatabaseAsync(name);
   const repo = new SqliteAlfredRepository(db as unknown as SqliteDb);
   await repo.migrate();
   return repo;

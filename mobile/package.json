@@ -23,15 +23,15 @@
   "engines": {
     "node": ">=22.6"
   },
-  "main": "expo-router/entry",
+  "main": "./jalon1.js",
   "name": "alfred-mobile",
   "private": true,
   "scripts": {
     "android": "expo start --android",
     "ios": "expo start --ios",
     "start": "expo start",
-    "test": "node --test tests/domain.test.ts tests/repositories.test.ts tests/period.test.ts tests/pockets-pay.test.ts tests/ui.test.ts",
+    "test": "node --test tests/domain.test.ts tests/repositories.test.ts tests/period.test.ts tests/pockets-pay.test.ts tests/ui.test.ts tests/reservation.test.mjs",
     "typecheck": "tsc --noEmit"
   },
-  "version": "0.2.0"
+  "version": "0.2.1"
 }

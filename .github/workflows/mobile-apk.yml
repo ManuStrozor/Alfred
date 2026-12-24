@@ -8,7 +8,7 @@ name: Alfred Mobile APK
 
 on:
   push:
-    branches: [feat/mobile-apk, feat/mobile-ui-fidele, main]
+    branches: [feat/mobile-apk, feat/mobile-ui-fidele, android/jalon-1, main]
     paths:
       - "mobile/**"
       - ".github/workflows/mobile-apk.yml"
@@ -105,6 +105,7 @@ jobs:
           retention-days: 30
 
       - name: Publier la pré-release GitHub avec l'APK
+        if: github.ref != 'refs/heads/android/jalon-1'
         env:
           GH_TOKEN: ${{ github.token }}
           APK_NAME: ${{ steps.apk.outputs.name }}
