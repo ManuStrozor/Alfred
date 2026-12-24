@@ -1,0 +1,28 @@
+# Alfred Android | Plan à valider
+**Décision demandée maintenant :** lancer l’inventaire et retenir comme premier parcours « réserver 250 € sans déplacer d’argent ». L’objectif n’est pas de refaire une maquette, ni de réécrire les modules existants. Un seul parcours démontré puis accepté avant d’en ouvrir un autre.
+
+## Point de départ
+Référence documentaire : [dépôt à la révision f6e3204](https://github.com/ManuStrozor/Alfred/tree/f6e320471d9f60a32129acac29557dd1f5abbd73). Sources : README.md, mobile/README.md, mobile/package.json et mobile/tests/pockets-pay.test.ts. La version Android 0.2.0 déclare Expo/React Native et SQLite v3. Les commandes et exemples ci-dessous sont un protocole, pas un compte rendu de tests exécutés aujourd’hui.
+
+| Parcours | Situation connue | Preuve à obtenir |
+|---|---|---|
+| Comptes et pochettes | Le mobile documente comptes dynamiques et réservations ; des scénarios de test existent pour l’alimentation à la paie. | Sur APK : compte vierge, réserve manuelle, relance hors ligne ; confirmer les chiffres et les manipulations. |
+| Charges, transactions, paie | GAS gère prévisions et clôture ; Android décrit rapprochement et périodes de paie non destructives. | Rejouer échéance réalisée, changement de période et annulation ; vérifier l’historique. |
+| Épargne et prévisions | GAS documente livrets et intérêts ; le mobile annonce taux datés, calcul par quinzaine et transferts typés. | Comparer un petit exercice chiffré aux résultats attendus, documenter toute divergence voulue. |
+| Données et autonomie | SQLite et un adaptateur mémoire sont documentés. Les tests mémoire seuls ne prouvent pas la migration des données sur téléphone. | Réinstallation distincte de mise à jour ; ancienne base synthétique → nouvelle version, conservation et restauration contrôlées. |
+| Banque | GAS documente Enable Banking/Revolut ; le backend mobile multi-banques est présenté comme une phase ultérieure. | Contrat d’adaptateur puis test sandbox de doublons et de révocation. Aucune couverture universelle garantie. |
+| Autres outils GAS | Simulateur, tâches, assistance et parcours secondaires à inventorier ; la présence d’un écran ne vaut pas parité. | Pour chacun choisir explicitement : reproduire, améliorer, reporter ou exclure. |
+
+Le retour de Manu sur l’APK est un écart d’usage réel : des fonctions lui manquent malgré l’effort visuel. Les anciens résultats de tests ne démontrent ni la parité ni une acceptation de cet APK.
+
+## Ordre proposé, une validation à chaque étape
+0. **Inventaire et base de comparaison.** Avec des données fictives, reproduire chaque parcours GAS retenu et noter son équivalent Android (fichier, scénario, écart, priorité). Manu choisit les parcours indispensables ; tout écart non reproduit reste ouvert.
+1. **Pochette sur un seul compte, hors ligne.** Compte A = 1 000 €, réserver 250 € → solde 1 000 €, réservé 250 €, disponible 750 €. Relâcher 50 € → 1 000 / 200 / 800 €. Même résultat après arrêt complet ; aucune transaction bancaire créée. Isoler une vue minimale, garder les écrans existants. Décider ensemble si une réserve supérieure au disponible doit être refusée ou simplement signalée.
+2. **Plusieurs comptes.** Ajouter B = 400 €, y réserver 100 €. A reste inchangé ; total même devise : 1 400 € réels, 300 € réservés, 1 100 € disponibles. Une pochette n’est pas un actif supplémentaire. Tester deux pochettes homonymes rattachées à deux comptes distincts.
+3. **Transactions, échéances puis paie.** Découper en sous-jalons : saisie réelle, rapprochement, renouvellement de période. Exemple proposé à valider : dépense de 80 € payée sur les 200 € réservés en A → solde 920 €, réserve 120 €, disponible toujours 800 €. Rejouer l’import ne doit rien débiter de plus. Tester paie sans jour imposé, confirmation et annulation sans perte d’historique.
+4. **Prévisions et épargne.** Ajouter séparément simulateur, échéanciers, transferts et intérêts selon l’inventaire. Comparer sur trois périodes synthétiques ; un transfert interne ne crée pas de richesse. Valider chaque différence intentionnelle par rapport à GAS.
+5. **Connexion bancaire en lecture seule.** Définir comptes/transactions/solde et provenance, identifiants stables, consentement, fraîcheur et erreurs. Adaptateur fictif → bac à sable → première banque prise en charge après accord séparé. Rejouer deux imports identiques, simuler révocation et panne réseau : pas de doublon, ancien solde daté visible et réserves locales préservées. Ajouter d’autres établissements selon couverture vérifiée ; garder le mode manuel.
+6. **Parité validée puis améliorations.** Revoir toute la matrice avec Manu. Planifier ensuite finitions visuelles, accessibilité approfondie et extensions utiles. Maintenir une interface lisible et utilisable dès la première tranche. Une expérimentation ne vaut jamais autorisation de publier.
+
+## Fiche de sortie pour chaque jalon
+Indiquer action unique, entrée, résultat attendu et réel, persistance, erreur simulée, référence et version de l’APK. Dans mobile/ : npm test et npm run typecheck ; viser ensuite les tests réellement pertinents de GAS si le périmètre l’exige, sans modifier ce dernier. Un test SQLite réel et une manipulation sur APK complètent l’adaptateur mémoire. Distinguer « décrit », « observé dans le code », « testé automatiquement », « reproduit sur APK » et « accepté par Manu ». Si une preuve manque, la nommer au lieu de cocher la case. Aucune banque réelle, aucun changement de production ni envoi de données financières.
