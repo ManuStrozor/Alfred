@@ -12,6 +12,7 @@ import { charges, matchCharge } from './src/data/reconciliation';
 import type { BudgetFrequency, Pocket, Transaction } from './src/domain/types';
 import { rhythm, suggestions, envelopeFigures, saveEnvelope, resolveEnvelope, recordMatched, reassign } from './src/data/envelopes';
 import type { Choice } from './src/data/envelopes';
+import { goalProgress,saveGoal } from './src/data/goals';
 import { forecastMonths } from './src/data/budgetTools';
 import { inferFundsMonth } from './src/domain/period';
 import { monthKeyOf, addMonths } from './src/domain/dates';
@@ -77,7 +78,7 @@ function PocketForm({row,data,day,save,saving,pocket,close}:{pocket?:Pocket;clos
   return <View style={s.card}><Text style={s.heading}>{pocket?'Modifier la pochette':'Nouvelle pochette'}</Text>
     <Field label="Nom de la pochette" value={name} set={setName}/>
     <Field label="Budget de la pochette (€)" numeric value={budget} set={setBudget}/>
-    <Text style={s.label}>Fréquence du budget</Text><View style={s.chips}>{(Object.keys(rhythm) as BudgetFrequency[]).map(k=>
+    <Text style={s.label}>Fréquence du budget</Text><View style={s.chips}>{(Object.keys(rhythm) as BudgetFrequency[]).filter(k=>k!=='goal').map(k=>
       <Radio key={k} label={rhythm[k]} selected={frequency===k} disabled={saving} run={()=>setFrequency(k)}/>)}</View>
     {frequency==='monthly'&&<Text style={s.note}>Renouvellement à la paie confirmée sur le compte de paie.</Text>}
     {frequency==='weekly'&&<><Text style={s.label}>Quel jour renouveler cette pochette ?</Text><View style={s.chips}>{[1,2,3,4,5,6,0].map(n=><Radio key={n} label={weekNames[n]!} selected={weekly==='W'+n} disabled={saving} run={()=>setWeekly('W'+n)}/>)}</View></>}
@@ -94,12 +95,44 @@ function PocketForm({row,data,day,save,saving,pocket,close}:{pocket?:Pocket;clos
       if(amount!==null&&await save(r=>saveEnvelope(r,row.account.id,{id:key.current,name,budget:amount,frequency,calendarRule:dated?rule:undefined,words:rules.split(',')},day,!pocket),'Pochette enregistrée. Aucun débit.'))close();
     }}/><Link label="Annuler" disabled={saving} run={close}/></View>;
 }
+function GoalForm({row,data,day,save,saving,pocket,close}:{pocket?:Pocket;close:()=>void}&Shared){
+  const key=useRef(pocket?.id??newId('goal')),prev=pocket?goalProgress(data,pocket,day).saved:0;
+  const auto=row.account.id===data.salary?.accountId;
+  const [name,setName]=useState(pocket?.name??''),[target,setTarget]=useState(pocket?euroInput(pocket.targetCents!):'');
+  const [saved,setSaved]=useState(euroInput(prev)),[step,setStep]=useState(euroInput(auto?pocket?.paydayFundingCents??0:0));
+  const [words,setWords]=useState((pocket?.merchantPatterns??[]).join(', '));
+  const t=readCents(target),v=readCents(saved),m=auto?readCents(step):0;
+  const free=v===null?null:row.view.unallocatedCents+prev-v;
+  return <View style={s.card}><Text style={s.heading}>{pocket?'Ajuster l’objectif':'Nouvel objectif d’épargne'}</Text>
+    <Field label="Nom de l’objectif" value={name} set={setName}/>
+    <Field label="Somme à atteindre (€)" numeric value={target} set={setTarget}/>
+    <Field label="Total à garder de côté aujourd’hui (€)" numeric value={saved} set={setSaved}/>
+    <Text style={s.note}>Indique le total, pas le montant à ajouter. Le diminuer libère la différence, sans virement.</Text>
+    {auto?<><Field label="À ajouter par paie confirmée (€)" numeric value={step} set={setStep}/>
+      <Text style={s.note}>0 pour alimenter à la main. Les réservations s’accumulent jusqu’à la cible.</Text></>:<Text style={s.note}>Alimentation manuelle : ce compte ne reçoit pas la paie configurée.</Text>}
+    <Field label="Mots à reconnaître (facultatif)" value={words} set={setWords}/>
+    {free!==null&&free<0&&<Text accessibilityRole="alert" style={s.warn}>Le disponible hors pochettes passera à {formatEUR(free)}. Tu peux enregistrer quand même.</Text>}
+    {t!==null&&v!==null&&v>t&&v!==prev&&<Text style={s.warn}>Le total réservé dépasse la cible.</Text>}
+    <Button label="Enregistrer l’objectif" disabled={saving||!name.trim()||!t||v===null||m===null||(v>t&&v!==prev)} onPress={async()=>{
+      if(t&&v!==null&&m!==null&&await save(r=>saveGoal(r,row.account.id,{id:key.current,name,target:t,saved:v,step:m,words:words.split(',')},day,!pocket),'Objectif enregistré. Aucun mouvement bancaire.'))close();
+    }}/><Link label="Annuler" disabled={saving} run={close}/></View>;
+}
 function PocketList(props:Shared){
   const {row,data,day,saving}=props, [editor,setEditor]=useState<string|null>(null),[preview,setPreview]=useState<string|null>(null);
   return <View style={s.card}><Text style={s.heading}>Mes pochettes</Text>
     <Text style={s.note}>Une pochette = un budget. Chaque dépense qui y est classée réduit ce qu’il reste à dépenser.</Text>
     {!row.view.pockets.length&&!editor&&<Text>Exemples : Courses pour l’alimentation, Internet pour la box.</Text>}
     {row.view.pockets.map(p=>{const f=envelopeFigures(data,p,day),future=protectedFuture(data,p,day),annual=p.budgetFrequency==='yearly'?annualOutlook(data,p,day,legacyAvailable(data,p,day)):null;
+      if(p.budgetFrequency==='goal'){
+        if(editor===p.id)return <GoalForm key={p.id} pocket={p} {...props} close={()=>setEditor(null)}/>;
+        const g=goalProgress(data,p,day);
+        return <View key={p.id} style={s.entry}><Text style={s.heading}>{p.name}</Text><Text>Objectif d’épargne · {formatEUR(g.target)}</Text>
+          <Text style={s.label}>Déjà de côté : {formatEUR(g.saved)} · Reste à constituer : {formatEUR(g.remaining)}</Text>
+          <Text>{g.step?formatEUR(g.step)+' par paie confirmée.':'Alimentation manuelle.'} {g.periods===0?'Objectif atteint.':g.periods!==null?g.periods+' paie(s) restante(s).':'Pas de date estimée.'}</Text>
+          {g.estimate&&<Text style={s.note}>Atteinte estimée le {frenchDate(g.estimate)}, si les prochaines paies suivent le calendrier prévu.</Text>}
+          <Link label={'Ajuster '+p.name} disabled={saving} run={()=>setEditor(p.id)}/>
+          <Remove label={'Supprimer la pochette '+p.name} detail="Le montant réservé sera libéré. Les paiements resteront sur le compte." disabled={saving} remove={()=>props.save(r=>r.removeCreated('pocket',row.account.id,p.id),'Objectif supprimé, paiements conservés.')}/></View>;
+      }
       return editor===p.id?<PocketForm key={p.id} pocket={p} {...props} close={()=>setEditor(null)}/>:
         <View key={p.id} style={s.entry}><Text style={s.heading}>{p.name}</Text>
           <Text>{p.budgetFrequency?rhythm[p.budgetFrequency]+' · ':''}Budget : {formatEUR(f.funded)}</Text>
@@ -114,6 +147,8 @@ function PocketList(props:Shared){
           <Link label={'Modifier '+p.name} disabled={saving} run={()=>setEditor(p.id)}/>
           <Remove label={'Supprimer la pochette '+p.name} detail="Le budget sera libéré. Les dépenses resteront sur le compte, sans cette pochette." disabled={saving}
             remove={()=>props.save(r=>r.removeCreated('pocket',row.account.id,p.id),'Pochette supprimée, dépenses conservées.')}/></View>})}
+    {editor==='goal'?<GoalForm {...props} close={()=>setEditor(null)}/>:null}
+    {!editor&&<Button label="Ajouter un objectif d’épargne" disabled={saving} onPress={()=>setEditor('goal')}/>}
     {editor==='new'?<PocketForm {...props} close={()=>setEditor(null)}/>:!editor&&<Button label="Ajouter une pochette" disabled={saving} onPress={()=>setEditor('new')}/>}
   </View>;
 }
@@ -172,7 +207,8 @@ function PayPeriod({row,data,day,save,saving}:Shared) {
   const monthLabel=(m:string)=>['janvier','février','mars','avril','mai','juin','juillet','août','septembre','octobre','novembre','décembre'][Number(m.slice(5))-1]+' '+m.slice(0,4);
   const [until,changeUntil]=useState(()=>nextPay(day));
   const dated=row.view.pockets.filter(p=>p.schedule&&(p.budgetFrequency==='weekly'||p.budgetFrequency==='yearly'));
-  if(!monthly.length&&!dated.length&&!latest)return null;
+  const goals=row.view.pockets.filter(p=>p.budgetFrequency==='goal'&&(p.paydayFundingCents??0)>0);
+  if(!monthly.length&&!dated.length&&!goals.length&&!latest)return null;
   const lines=monthly.map(p=>({p,...envelopeFigures(data,p,day)}));
   const upgrade=latest&&!latest.until&&latest.month===month;
   const blocked=!upgrade&&!!latest&&(latest.month>=month||latest.day>=day);
@@ -182,7 +218,7 @@ function PayPeriod({row,data,day,save,saving}:Shared) {
   return <View style={s.card}><Text style={s.heading}>De paie à paie · {row.account.name}</Text>
     {latest&&<Text>Période confirmée : {monthLabel(latest.month)}.</Text>}
     {mode==='closed'?<>
-      {!!(monthly.length+dated.length)&&<Button label="Ma paie est arrivée" disabled={saving||(!!latest?.until&&latest.day===day)} onPress={()=>{choose(inferFundsMonth(day));changeUntil(nextPay(day));setMode('preview')}}/>}
+      {!!(monthly.length+dated.length+goals.length)&&<Button label="Ma paie est arrivée" disabled={saving||(!!latest?.until&&latest.day===day)} onPress={()=>{choose(inferFundsMonth(day));changeUntil(nextPay(day));setMode('preview')}}/>}
       {latest&&!latest.until&&!!dated.length&&<Link label="Provisionner la paie déjà confirmée" run={()=>{choose(latest.month);changeUntil(nextPay(day));setMode('preview')}}/>}
       {latest&&<Link label="Annuler la dernière confirmation" run={()=>setMode('undo')} disabled={saving}/>}
     </>:mode==='preview'?<>
@@ -193,12 +229,13 @@ function PayPeriod({row,data,day,save,saving}:Shared) {
       {!!err&&<Text style={s.warn}>{err}</Text>}
       {!err&&!blocked&&dated.map(p=>{const dates=weeklyDates(after,p,day),f=envelopeFigures(after,p,day),n=protectedFuture(after,p,day);
         return <Text key={p.id}>{p.name} : {p.budgetFrequency==='weekly'?formatEUR(Math.max(0,f.left))+' utilisables cette semaine + '+dates.length+' semaines à venir ('+formatEUR(n)+') = '+formatEUR(Math.max(0,f.left)+n)+' réservés. '+dates.map(frenchDate).join(', '):formatEUR(n-protectedFuture(data,p,day))+' mis de côté à cette paie ; '+formatEUR(n)+' prévus pour le '+frenchDate(nextBoundary(p.schedule!,day))+'.'}</Text>})}
+      {!upgrade&&!err&&!blocked&&goals.map(p=>{const before=goalProgress(data,p,day),end=goalProgress(after,p,day);return <Text key={p.id}>{p.name} : {formatEUR(end.saved-before.saved)} ajoutés, total {formatEUR(end.saved)} / {formatEUR(end.target)}.</Text>})}
       {upgrade&&<Text>La paie est déjà confirmée : tes pochettes mensuelles restent intactes.</Text>}
       {!upgrade&&lines.map(x=><Text key={x.p.id}>{x.p.name} : {formatEUR(x.left)} → {formatEUR(x.funded)}</Text>)}
       <Text style={s.label}>Disponible hors pochettes après confirmation : {formatEUR(newAvailable)}</Text>
       {newAvailable<0&&<Text accessibilityRole="alert" style={s.warn}>Le disponible sera négatif. Tu peux confirmer quand même.</Text>}
       {blocked&&<Text>Cette période ou une plus récente a déjà été confirmée.</Text>}
-      <Button label="Confirmer le renouvellement" disabled={saving||blocked||!!err||!(lines.length+dated.length)} onPress={async()=>{
+      <Button label="Confirmer le renouvellement" disabled={saving||blocked||!!err||!(lines.length+dated.length+goals.length)} onPress={async()=>{
         if(await save(r=>r.confirmSalaryPeriod(accountId,day,month,until),'Paie confirmée, provisions mises à jour. Solde bancaire inchangé.'))setMode('closed');
       }}/><Link label="Annuler" disabled={saving} run={()=>setMode('closed')}/>
     </>:latest?<>
@@ -230,7 +267,8 @@ function SalaryPanel({data,rows,day,save,saving}:{data:AlfredData;rows:Row[];day
         <View style={s.chips}>{([3,6] as const).map(n=><Radio key={n} label={n+' mois'} selected={n===count} disabled={saving} run={()=>setCount(n)}/>)}</View>
         {f&&<><Text>Point de départ : {formatEUR(f.real)} sur le compte − {formatEUR(f.reserved)} en pochettes = {formatEUR(f.start)} disponibles.</Text>
           <Text>Chaque mois : + {formatEUR(f.monthlyCents)} de paie estimée − {formatEUR(f.budget)} de budgets mensuels.</Text>
-          {f.months.map(m=><View key={m.month} style={s.row}><Text>{m.month.slice(5)+'/'+m.month.slice(0,4)} · budgets datés : {formatEUR(m.recurring)}{m.bridge>0?' (dont '+formatEUR(m.bridge)+' avant ce mois)':''}</Text><Text style={s.amount}>{formatEUR(m.available)}</Text></View>)}
+          {f.months.some(m=>m.savings>0)&&<Text style={s.note}>Épargne : seulement les nouvelles sommes mises de côté à chaque paie estimée, dans la limite de la cible.</Text>}
+          {f.months.map(m=><View key={m.month} style={s.row}><Text>{m.month.slice(5)+'/'+m.month.slice(0,4)} · budgets datés : {formatEUR(m.recurring)}{m.savings>0?' · épargne : '+formatEUR(m.savings):''}{m.bridge>0?' (dont '+formatEUR(m.bridge)+' avant ce mois)':''}</Text><Text style={s.amount}>{formatEUR(m.available)}</Text></View>)}
           {!!f.pending.length&&<Text style={s.warn}>Sans date, non projetées : {f.pending.join(', ')}.</Text>}
           <Text style={s.note}>À partir du prochain mois non financé. Le disponible actuel exclut déjà les sommes en pochettes. Hypothèse : salaire stable et budgets entièrement utilisés. Les semaines déjà provisionnées ne sont pas soustraites de nouveau. Pour l’annuel, on prévoit les mensualités puis seulement le manque éventuel à l’échéance. Les futures paies sont supposées mensuelles à la date prévue. Les dépenses libres et autres mouvements ne sont pas projetés. Aucun montant ne sera inscrit au compte.</Text></>}
         {!!err&&<Text style={s.warn}>{err}</Text>}</>}
@@ -272,7 +310,7 @@ function Screen() {
   };
   return <SafeAreaView style={{flex:1,backgroundColor:'#f6f7fa'}}><StatusBar style="dark"/>
     <ScrollView contentContainerStyle={s.page} keyboardShouldPersistTaps="handled">
-      <Text style={s.kicker}>ALFRED  ·  JALON 4b</Text><Text accessibilityRole="header" style={s.title}>Mes comptes</Text>
+      <Text style={s.kicker}>ALFRED  ·  JALON 4c</Text><Text accessibilityRole="header" style={s.title}>Mes comptes</Text>
       <Text style={s.note}>Tes pochettes répartissent ton budget. Elles ne déplacent pas ton argent.</Text>
       {data&&<Link label="Actualiser les échéances" disabled={saving} run={()=>{void refresh()}}/>}
       {!data && !error && <Text>Ouverture…</Text>}

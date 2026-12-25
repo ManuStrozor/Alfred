@@ -6,7 +6,7 @@ import { newId } from './repositories.ts';
 import type { AlfredData, AlfredRepository } from './repositories.ts';
 import { reservationView, euroPortfolio, recordExpense } from './reservation.ts';
 
-export const rhythm:Record<BudgetFrequency,string>={once:'Ponctuel',weekly:'Hebdomadaire',monthly:'Mensuel',yearly:'Annuel'};
+export const rhythm:Record<BudgetFrequency,string>={once:'Ponctuel',weekly:'Hebdomadaire',monthly:'Mensuel',yearly:'Annuel',goal:'Objectif d’épargne'};
 export function suggestions(name:string):string[] {
   switch(normalizeMerchant(name)){
     case 'courses':case 'alimentation':case 'alimentaire':return ['alimentaire','alimentation','supermarché','Carrefour','Leclerc','Lidl','Intermarché','Auchan'];
@@ -23,6 +23,7 @@ export async function saveEnvelope(r:AlfredRepository,accountId:string,form:Enve
   await r.refreshCalendar(day);
   const d=await r.loadAll(), view=reservationView(d,accountId,day), old=view.pockets.find(p=>p.id===form.id);
   if(!isNew&&!old)throw Error('Pochette introuvable sur ce compte.');
+  if(form.frequency==='goal'||old?.budgetFrequency==='goal')throw Error('Utilise le formulaire objectif.');
   const p:Pocket={...(old??{id:form.id,color:'#146047'}),accountId,name:form.name.trim(),budgetFrequency:form.frequency,budgetCents:form.budget,
     merchantPatterns:[...new Map(form.words.map(w=>[normalizeMerchant(w),w.trim()])).entries()].filter(([key])=>key).map(([,value])=>value)};
   const rule=form.calendarRule??(old?.budgetFrequency===form.frequency?old?.schedule?.rule:undefined);
@@ -54,7 +55,10 @@ export async function reassign(r:AlfredRepository,accountId:string,txId:string,p
   const d=await r.loadAll(), view=reservationView(d,accountId,day);
   const tx=d.transactions.find(t=>t.id===txId&&t.accountId===accountId&&t.amountCents<0&&t.status==='booked');
   if(!tx||tx.pocketAssignments.length>1|| (pocketId!==null&&!view.pockets.some(p=>p.id===pocketId)))throw Error('Ce paiement ne peut pas être reclassé ici.');
-  const next:Transaction={...tx,pocketAssignments:pocketId?[{pocketId,amountCents:-tx.amountCents}]:[]};
+  if((tx.pocketAssignments[0]?.pocketId??null)===pocketId)return;
+  const dest=view.pockets.find(p=>p.id===pocketId);
+  const part=dest?.budgetFrequency==='goal'?Math.min(-tx.amountCents,Math.max(0,envelopeFigures(d,dest,day).left)):-tx.amountCents;
+  const next:Transaction={...tx,pocketAssignments:pocketId&&part>0?[{pocketId,amountCents:part}]:[]};
   if(JSON.stringify(tx.pocketAssignments)===JSON.stringify(next.pocketAssignments))return;
   euroPortfolio({...d,transactions:d.transactions.map(t=>t.id===txId?next:t)},day);
   await r.updateTransaction(next);

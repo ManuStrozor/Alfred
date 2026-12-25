@@ -8,6 +8,7 @@ import { assertCivilDate, addMonths, monthKeyOf, monthEnd } from '../domain/date
 export interface MonthlyRenewal {
   until?: string;
   provisionedOn?:string;
+  goals?: {id:string; amount:number}[];
   annual?: {id:string; due:string; amount:number}[];
   accountId: string;
   month: string;
@@ -22,6 +23,13 @@ export function rawFunding(d: AlfredData, pocketId: string, day: string) {
 }
 export function envelopeFigures(d: AlfredData, p: Pocket, day: string) {
   const funded = rawFunding(d,p.id,day);
+  if(p.budgetFrequency==='goal'){
+    const credits=(d.renewals??[]).filter(e=>e.accountId===p.accountId&&e.day<=day)
+      .reduce((n,e)=>assertCents(n+(e.goals??[]).reduce((s,c)=>c.id===p.id?assertCents(s+c.amount):s,0)),0);
+    const spent=d.transactions.filter(t=>t.amountCents<0&&t.accountId===p.accountId&&t.date<=day)
+      .reduce((n,t)=>t.pocketAssignments.reduce((s,a)=>a.pocketId===p.id?assertCents(s+a.amountCents):s,n),0);
+    return {funded:p.targetCents!,spent,left:assertCents(assertCents(funded+credits)-spent)};
+  }
   const event = (d.renewals ?? []).filter(e => e.day <= day && e.pockets.some(x => x.id === p.id))
     .sort((a,b) => b.month.localeCompare(a.month))[0];
   const calendar=(d.calendarOpenings??[]).filter(e=>e.pocketId===p.id&&e.day<=day).sort((a,b)=>b.day.localeCompare(a.day))[0];
@@ -60,12 +68,15 @@ export function planMonthly(d: AlfredData, accountId: string, day: string, month
   const pockets=d.pockets.filter(p=>p.accountId===accountId && !p.archivedAt && p.budgetFrequency==='monthly')
     .map(p=>({id:p.id,target:p.budgetCents??rawFunding(d,p.id,day),rawFunding:rawFunding(d,p.id,day)}));
   const dated=d.pockets.filter(p=>p.accountId===accountId&&!p.archivedAt&&p.schedule&&(p.budgetFrequency==='weekly'||p.budgetFrequency==='yearly'));
-  if(!pockets.length&&!dated.length)throw Error('Aucune pochette à provisionner sur ce compte.');
+  const eligible=d.salary?.accountId===accountId?d.pockets.filter(p=>p.budgetFrequency==='goal'&&p.accountId===accountId&&!p.archivedAt&&(p.paydayFundingCents??0)>0):[];
+  // A legacy confirmation being upgraded cannot retrospectively fund a goal created later.
+  const goals=existing?[]:eligible.map(p=>({id:p.id,amount:Math.min(p.paydayFundingCents!,Math.max(0,p.targetCents!-Math.max(0,envelopeFigures(d,p,day).left)))})).filter(c=>c.amount>0);
+  if(!pockets.length&&!dated.length&&!eligible.length)throw Error('Aucune pochette à provisionner sur ce compte.');
   const annual=dated.filter(p=>p.budgetFrequency==='yearly').map(p=>{
     const target=p.budgetCents??0,due=nextBoundary(p.schedule!,day);
     const room=Math.max(0,target-annualCredits(d,p,day,due)-legacyAvailable(d,p,day));
     return {id:p.id,due,amount:Math.min(room,annualInstalment(target,month))};
   });
   if(existing)return {...existing,until,annual,provisionedOn:day};
-  return {accountId,month,day,until,annual,pockets,previousToday:d.transactions.filter(t=>t.accountId===accountId && t.date===day && t.amountCents<0).map(t=>t.id)};
+  return {accountId,month,day,until,annual,goals,pockets,previousToday:d.transactions.filter(t=>t.accountId===accountId && t.date===day && t.amountCents<0).map(t=>t.id)};
 }

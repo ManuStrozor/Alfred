@@ -56,12 +56,14 @@ export function forecastMonths(d:AlfredData,day:string, count:3|6) {
     }
   }
   const dated=(after:string,end:string)=>projected.filter(t=>t.day>after&&t.day<=end).reduce((n,t)=>assertCents(n+t.cost),0);
+  const goals=v.pockets.filter(p=>p.budgetFrequency==='goal').map(p=>({remaining:Math.max(0,p.targetCents!-Math.max(0,envelopeFigures(d,p,day).left)),step:p.paydayFundingCents??0}));
   const months=Array.from({length:count},(_,i)=>{
     const month=addMonths(start,i+1), end=monthEnd(month);
     const bridge=i===0?dated(previous,monthEnd(addMonths(month,-1))):0;
     const recurring=dated(previous,end);previous=end;
-    available=assertCents(available+assertCents(monthlyCents-budget-recurring));
-    return {month,available,recurring,bridge};
+    const savings=goals.reduce((n,g)=>{const amount=Math.min(g.remaining,g.step);g.remaining-=amount;return assertCents(n+amount);},0);
+    available=assertCents(available+assertCents(monthlyCents-budget-recurring-savings));
+    return {month,available,recurring,bridge,savings};
   });
   return {pending,start:v.unallocatedCents,real:v.real,reserved:v.totalReservedCents,monthlyCents,budget,months};
 }

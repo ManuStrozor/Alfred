@@ -78,14 +78,19 @@ export async function recordExpense(repo: AlfredRepository, accountId: string, p
   const data = await repo.loadAll(), view = reservationView(data, accountId, day);
   if (pocketId !== null && !view.pockets.some(p => p.id === pocketId))
     throw new Error('Pochette indisponible sur ce compte.');
-  const tx = { id, accountId, label: label.trim(), date: day, amountCents: -amount, source: 'manual' as const,
-    status: 'booked' as const, categoryId:category?.trim()||undefined, pocketAssignments: pocketId === null ? [] : [{pocketId, amountCents: amount}] };
+  // Only money actually saved is taken from a goal; any excess is a free expense.
   const existing = data.transactions.find(t => t.id === id);
+  const chosen=view.pockets.find(p=>p.id===pocketId);
+  const portion=chosen?.budgetFrequency==='goal'
+    ? Math.min(amount,Math.max(0,envelopeFigures(data,chosen,day).left)+(existing?.pocketAssignments.find(a=>a.pocketId===pocketId)?.amountCents??0))
+    : amount;
+  const tx = { id, accountId, label: label.trim(), date: day, amountCents: -amount, source: 'manual' as const,
+    status: 'booked' as const, categoryId:category?.trim()||undefined, pocketAssignments: pocketId === null || portion===0 ? [] : [{pocketId, amountCents: portion}] };
   if (existing) {
     if (existing.accountId === accountId && existing.date === day && existing.label === tx.label &&
       existing.amountCents === -amount && existing.source === 'manual' && existing.categoryId===tx.categoryId &&
       existing.pocketAssignments.length === tx.pocketAssignments.length &&
-      (!pocketId || (existing.pocketAssignments[0]?.pocketId === pocketId && existing.pocketAssignments[0]?.amountCents === amount))) return;
+      (!pocketId || !portion || (existing.pocketAssignments[0]?.pocketId === pocketId))) return;
     throw new Error('Cette saisie a déjà été enregistrée. Rouvre le formulaire.');
   }
   const next = euroPortfolio({...data, transactions:[...data.transactions, tx]}, day);

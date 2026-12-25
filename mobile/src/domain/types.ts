@@ -68,7 +68,7 @@ export interface Account {
 }
 
 /** Pochette / enveloppe budgétaire, distincte de tout compte. */
-export const BUDGET_FREQUENCIES = ['once','weekly','monthly','yearly'] as const;
+export const BUDGET_FREQUENCIES = ['once','weekly','monthly','yearly','goal'] as const;
 export type BudgetFrequency = typeof BUDGET_FREQUENCIES[number];
 export interface Pocket {
   /** Rythme annoncé par l'utilisateur. Aucune réalimentation implicite. */
@@ -297,6 +297,7 @@ export function validateRecurringForecast(f: RecurringForecast): RecurringForeca
 }
 
 export function validatePocket(pocket: Pocket): Pocket {
+  if(pocket.budgetFrequency==='goal' && (!pocket.accountId || assertCents(pocket.targetCents??0)<=0 || pocket.schedule))throw Error('Un objectif exige un compte et une cible positive.');
   if(pocket.schedule){assertCivilDate(pocket.schedule.since);if(!validRule(pocket.schedule.rule,pocket.budgetFrequency))throw Error("Fréquence et calendrier incompatibles.");}
   if (pocket.budgetCents !== undefined && assertCents(pocket.budgetCents) < 0) throw Error("Budget négatif.");
   if (pocket.budgetFrequency && !BUDGET_FREQUENCIES.includes(pocket.budgetFrequency))
