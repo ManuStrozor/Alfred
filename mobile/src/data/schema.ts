@@ -195,4 +195,12 @@ CREATE TABLE envelope_periods (
   snapshot TEXT NOT NULL, PRIMARY KEY(account_id,month), UNIQUE(account_id,day)
 );` },
   {version:6,sql:`CREATE TABLE salary_setup(singleton INTEGER PRIMARY KEY CHECK(singleton=1), account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE, monthly_cents INTEGER NOT NULL CHECK(monthly_cents>=0));`},
+  {version:7,sql:`
+ALTER TABLE pockets ADD COLUMN calendar_rule TEXT;
+ALTER TABLE pockets ADD COLUMN calendar_since TEXT;
+CREATE TABLE calendar_openings (
+ pocket_id TEXT NOT NULL REFERENCES pockets(id) ON DELETE CASCADE,
+ day TEXT NOT NULL, target INTEGER NOT NULL, raw_funding INTEGER NOT NULL,
+ PRIMARY KEY (pocket_id,day)
+);`},
 ];

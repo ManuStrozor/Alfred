@@ -16,11 +16,13 @@ import type { ForecastInput } from '../domain/forecast.ts';
  */
 
 import { validateSalary, checkReceiver, checkRemoval, type Salary, type Removable } from './budgetTools.ts';
+import { dueOpenings, type CalendarOpening } from './calendarPeriods.ts';
 import { planMonthly } from './monthly.ts';
 import type { MonthlyRenewal } from './monthly.ts';
 
 export interface AlfredData {
   salary?: Salary;
+  calendarOpenings?: CalendarOpening[];
   renewals?: MonthlyRenewal[];
   accounts: Account[];
   pockets: Pocket[];
@@ -45,6 +47,7 @@ export function toForecastInput(data: AlfredData): ForecastInput {
 }
 
 export interface AlfredRepository {
+  refreshCalendar(day:string):Promise<void>;
   setSalary(s:Salary):Promise<void>;
   removeCreated(kind:Removable,account:string,id:string):Promise<void>;
   confirmSalaryPeriod(account:string,day:string,month:string):Promise<void>;
@@ -168,6 +171,7 @@ export class MemoryAlfredRepository implements AlfredRepository {
     return true;
   }
 
+  async refreshCalendar(day:string){ this.mutate(()=>{const add=dueOpenings(this.data,day);if(add.length)(this.data.calendarOpenings??=[]).push(...add)}); }
   async setSalary(s:Salary){ this.mutate(()=>{validateSalary(this.data,s);this.data.salary={...s}}); }
   async confirmSalaryPeriod(account:string,day:string,month:string){checkReceiver(this.data,account);await this.confirmMonthly(account,day,month);}
   async removeCreated(kind:Removable,account:string,id:string) {
@@ -177,6 +181,7 @@ export class MemoryAlfredRepository implements AlfredRepository {
       else if(kind==='plan')d.recurring=d.recurring.filter(f=>f.id!==id);
       else if(kind==='pocket'){
         for(const t of d.transactions)t.pocketAssignments=t.pocketAssignments.filter(x=>x.pocketId!==id);
+        d.calendarOpenings=(d.calendarOpenings??[]).filter(e=>e.pocketId!==id);
         d.allocations=d.allocations.filter(x=>x.pocketId!==id);
         for(const f of d.recurring)if(f.pocketId===id)delete f.pocketId;
         d.pockets=d.pockets.filter(p=>p.id!==id);

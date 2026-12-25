@@ -31,4 +31,6 @@ Indiquer action unique, entrée, résultat attendu et réel, persistance, erreur
 Manu a validé J0, J1, J2, J3a et J3b simplifié. Une pochette est un budget : pas de deuxième fiche de charge. J3b classe une dépense sur un seul compte par libellé ou catégorie, avec choix manuel si ambigu et correction sans nouveau débit.
 J3c : à la paie confirmée, les pochettes mensuelles du compte choisi reviennent au montant configuré, sans cumul, sans mouvement bancaire et sans perte d’historique (120 € → 200 €, jamais 320 €). [Scénario téléphone](../../../../mobile/JALON-3c.md). Hebdomadaire et annuel ne sont pas activés. **J3c validé par Manu le 25/12/2026.**
 
-**J4a – en attente du test de Manu.** Suppression confirmée des éléments saisis, compte de versement et salaire moyen configurés une fois, estimation à 3/6 mois sans débit ni crédit réel. [Scénario téléphone](../../../../mobile/JALON-4a.md). Ne pas ouvrir le jalon suivant avant validation.
+**J4a validé par Manu le 25/12/2026.** Suppression confirmée des éléments saisis, compte de versement et salaire moyen configurés une fois, estimation à 3/6 mois sans débit ni crédit réel. [Scénario téléphone](../../../../mobile/JALON-4a.md). Ne pas ouvrir le jalon suivant avant validation.
+
+**J4b – en attente du test de Manu.** Renouvellement hebdomadaire/annuel aux dates choisies et prévision des échéances du compte de paie. [Scénario téléphone](../../../../mobile/JALON-4b.md). Ne pas ouvrir le jalon suivant avant validation.

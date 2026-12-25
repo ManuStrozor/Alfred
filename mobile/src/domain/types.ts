@@ -1,3 +1,4 @@
+import { validRule, type CalendarSchedule } from './calendar.ts';
 import type { Cents } from './money.ts';
 import type { CivilDate } from './dates.ts';
 import { assertCents } from './money.ts';
@@ -72,6 +73,7 @@ export type BudgetFrequency = typeof BUDGET_FREQUENCIES[number];
 export interface Pocket {
   /** Rythme annoncé par l'utilisateur. Aucune réalimentation implicite. */
   budgetFrequency?: BudgetFrequency;
+  schedule?: CalendarSchedule;
   /** Budget configuré, distinct du solde disponible et des allocations cumulées. */
   budgetCents?: Cents;
   id: string;
@@ -295,6 +297,7 @@ export function validateRecurringForecast(f: RecurringForecast): RecurringForeca
 }
 
 export function validatePocket(pocket: Pocket): Pocket {
+  if(pocket.schedule){assertCivilDate(pocket.schedule.since);if(!validRule(pocket.schedule.rule,pocket.budgetFrequency))throw Error("Fréquence et calendrier incompatibles.");}
   if (pocket.budgetCents !== undefined && assertCents(pocket.budgetCents) < 0) throw Error("Budget négatif.");
   if (pocket.budgetFrequency && !BUDGET_FREQUENCIES.includes(pocket.budgetFrequency))
     throw new Error('Fréquence de pochette inconnue.');

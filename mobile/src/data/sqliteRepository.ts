@@ -11,6 +11,7 @@ import type { AlfredData, AlfredRepository } from './repositories.ts';
 import { validateAlfredData } from './repositories.ts';
 import { planMonthly, type MonthlyRenewal } from './monthly.ts';
 import { validateSalary, checkReceiver, checkRemoval, type Salary, type Removable } from './budgetTools.ts';
+import { dueOpenings, type CalendarOpening } from './calendarPeriods.ts';
 import { MIGRATIONS } from './schema.ts';
 
 /**
@@ -54,7 +55,7 @@ export class SqliteAlfredRepository implements AlfredRepository {
   }
 
   async loadAll(): Promise<AlfredData> {
-    const [accounts, rules, pockets, allocations, transactions, assignments, transfers, recurring, periods, salary] =
+    const [accounts, rules, pockets, allocations, transactions, assignments, transfers, recurring, periods, salary, openings] =
       await Promise.all([
         this.db.getAllAsync<Row>('SELECT * FROM accounts ORDER BY name'),
         this.db.getAllAsync<Row>('SELECT * FROM savings_rules ORDER BY effective_from'),
@@ -66,6 +67,7 @@ export class SqliteAlfredRepository implements AlfredRepository {
         this.db.getAllAsync<Row>('SELECT * FROM recurring_forecasts ORDER BY label'),
         this.db.getAllAsync<Row>('SELECT snapshot FROM envelope_periods ORDER BY month'),
         this.db.getAllAsync<Row>('SELECT account_id,monthly_cents FROM salary_setup'),
+        this.db.getAllAsync<Row>('SELECT * FROM calendar_openings ORDER BY day'),
       ]);
 
     const rulesByAccount = new Map<string, SavingsRule[]>();
@@ -92,6 +94,7 @@ export class SqliteAlfredRepository implements AlfredRepository {
 
     const data: AlfredData = {
       ...(salary[0]?{salary:{accountId:String(salary[0].account_id), monthlyCents:Number(salary[0].monthly_cents)}}:{}),
+      calendarOpenings:openings.map(e=>({pocketId:String(e.pocket_id),day:String(e.day),target:Number(e.target),rawFunding:Number(e.raw_funding)})),
       renewals: periods.map(p=>JSON.parse(String(p.snapshot)) as MonthlyRenewal),
       accounts: accounts.map((r): Account => ({
         id: String(r.id), name: String(r.name),
@@ -115,6 +118,7 @@ export class SqliteAlfredRepository implements AlfredRepository {
         accountId: r.account_id == null ? undefined : String(r.account_id),
         paydayFundingCents:
           r.payday_funding_cents == null ? undefined : Number(r.payday_funding_cents),
+        schedule:r.calendar_rule==null?undefined:{rule:String(r.calendar_rule),since:String(r.calendar_since)},
         budgetCents: r.budget_cents==null?undefined:Number(r.budget_cents),
         budgetFrequency: (r.budget_frequency??undefined) as Pocket['budgetFrequency'],
         merchantPatterns:
@@ -183,6 +187,7 @@ export class SqliteAlfredRepository implements AlfredRepository {
       for (const tr of seed.transfers) await this.insertTransfer(tr);
       for (const f of seed.recurring) await this.insertRecurring(f);
       if(seed.salary)await this.writeSalary(seed.salary);
+      for (const e of seed.calendarOpenings??[]) await this.insertOpening(e);
       for (const e of seed.renewals??[]) await this.insertPeriod(e);
     });
     return true;
@@ -214,11 +219,11 @@ export class SqliteAlfredRepository implements AlfredRepository {
     const t = now();
     await this.db.runAsync(
       `INSERT INTO pockets (id,name,color,icon,parent_id,target_cents,
-        archived_at,account_id,payday_funding_cents,merchant_patterns,budget_frequency,budget_cents,
-        created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        archived_at,account_id,payday_funding_cents,merchant_patterns,budget_frequency,budget_cents,calendar_rule,calendar_since,
+        created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       [p.id, p.name, p.color, opt(p.icon), opt(p.parentId), opt(p.targetCents),
         opt(p.archivedAt), opt(p.accountId), opt(p.paydayFundingCents),
-        p.merchantPatterns ? JSON.stringify(p.merchantPatterns) : null, opt(p.budgetFrequency), opt(p.budgetCents), t, t],
+        p.merchantPatterns ? JSON.stringify(p.merchantPatterns) : null, opt(p.budgetFrequency), opt(p.budgetCents), opt(p.schedule?.rule), opt(p.schedule?.since), t, t],
     );
   }
 
@@ -361,16 +366,22 @@ export class SqliteAlfredRepository implements AlfredRepository {
     await this.mustExist('pockets', pocket.id, 'Pochette');
     await this.db.runAsync(
       `UPDATE pockets SET name=?,color=?,icon=?,parent_id=?,target_cents=?,
-        archived_at=?,account_id=?,payday_funding_cents=?,merchant_patterns=?,budget_frequency=?,budget_cents=?,
+        archived_at=?,account_id=?,payday_funding_cents=?,merchant_patterns=?,budget_frequency=?,budget_cents=?,calendar_rule=?,calendar_since=?,
         updated_at=?,version=version+1 WHERE id=?`,
       [pocket.name, pocket.color, opt(pocket.icon), opt(pocket.parentId),
         opt(pocket.targetCents), opt(pocket.archivedAt), opt(pocket.accountId),
         opt(pocket.paydayFundingCents),
-        pocket.merchantPatterns ? JSON.stringify(pocket.merchantPatterns) : null, opt(pocket.budgetFrequency), opt(pocket.budgetCents),
+        pocket.merchantPatterns ? JSON.stringify(pocket.merchantPatterns) : null, opt(pocket.budgetFrequency), opt(pocket.budgetCents), opt(pocket.schedule?.rule), opt(pocket.schedule?.since),
         now(), pocket.id],
     );
   }
 
+  private async insertOpening(e:CalendarOpening) {
+    await this.db.runAsync('INSERT INTO calendar_openings(pocket_id,day,target,raw_funding) VALUES(?,?,?,?) ON CONFLICT(pocket_id,day) DO NOTHING',[e.pocketId,e.day,e.target,e.rawFunding]);
+  }
+  async refreshCalendar(day:string) {
+    await this.db.withTransactionAsync(async()=>{for(const e of dueOpenings(await this.loadAll(),day))await this.insertOpening(e);});
+  }
   private async writeSalary(s:Salary) {
     await this.db.runAsync('INSERT INTO salary_setup(singleton,account_id,monthly_cents) VALUES(1,?,?) ON CONFLICT(singleton) DO UPDATE SET account_id=excluded.account_id,monthly_cents=excluded.monthly_cents',[s.accountId,s.monthlyCents]);
   }

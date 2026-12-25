@@ -1,0 +1,10 @@
+# J4b · choisir les dates de ses pochettes
+
+J4a validé par Manu le 25 décembre 2026. **J4b : à tester sur téléphone**, sans désinstaller J4a. Ne pas avancer avant validation. Comptes fictifs uniquement.
+
+1. Sur un compte à 1 000 €, crée **Courses**, hebdomadaire, budget 200 €, et choisis le jour de la semaine. Une ancienne pochette reste « date à configurer » jusqu’à ce que tu choisisses son jour.
+2. Enregistre une dépense de 80 € sur Courses : 920 € sur le compte, 120 € dans Courses, 800 € hors pochettes si c’est la seule. Ouvre « Aperçu du renouvellement » : **120 € → 200 €**, aucune écriture aujourd’hui. Choisir le jour de demain permet de vérifier ensuite le véritable renouvellement en rouvrant Alfred : 920 € sur le compte et 720 € hors pochettes. « Actualiser les échéances » ne double rien.
+3. Essaie une pochette annuelle au 29/02 : le prochain anniversaire est affiché (28 février les années non bissextiles). Modifier le jour sans changer le montant ne touche pas aux dépenses déjà enregistrées. Les dépenses datées du jour du renouvellement comptent dans la nouvelle période ; une correction de classement portant sur une ancienne période n’entame pas le budget de la nouvelle.
+4. Si la paie est configurée, ouvre le prévisionnel à 3 puis 6 mois. Les échéances hebdomadaires varient avec le calendrier ; le budget annuel n’apparaît que si sa date tombe dans l’intervalle. La première ligne couvre les dates après aujourd’hui jusqu’à la fin du mois affiché, même si une paie a déjà financé un mois d’avance. Hypothèse : budget entièrement utilisé à chaque période. Aucun débit ou salaire réel.
+
+Le mensuel reste lié à la confirmation de la paie sur son compte ; le ponctuel ne se renouvelle pas. Si plusieurs échéances sont passées, seule la plus récente rouvre le budget, sans cumul. Les changements de calendrier s’appliquent à l’avenir. Migration SQLite additive : pas de date imposée aux budgets existants, pas d’effacement. Pas de nouvelle connexion bancaire ou de fonction d’épargne.

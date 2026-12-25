@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { AppState, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { openSqliteRepository } from './src/data/sqliteRepository';
@@ -13,6 +13,7 @@ import type { Choice } from './src/data/envelopes';
 import { forecastMonths } from './src/data/budgetTools';
 import { inferFundsMonth } from './src/domain/period';
 import { monthKeyOf, addMonths } from './src/domain/dates';
+import { annualRule, nextBoundary, frenchDate, ruleLabel, weekNames, validRule } from './src/domain/calendar';
 import { formatEUR } from './src/domain/money';
 
 function today() {
@@ -60,6 +61,12 @@ function PocketForm({row,data,day,save,saving,pocket,close}:{pocket?:Pocket;clos
   const previous=pocket?envelopeFigures(data,pocket,day):{funded:0,spent:0,left:0};
   const [name,setName]=useState(pocket?.name??''),[budget,setBudget]=useState(pocket?euroInput(previous.funded):'');
   const [frequency,setFrequency]=useState<BudgetFrequency>(pocket?.budgetFrequency??(pocket?'once':'monthly'));
+  const [weekly,setWeekly]=useState(pocket?.schedule?.rule.startsWith('W')?pocket.schedule.rule:'');
+  const annual=pocket?.schedule?.rule.startsWith('A')?pocket.schedule.rule:'';
+  const [annDay,setAnnDay]=useState(annual.slice(4,6)),[annMonth,setAnnMonth]=useState(annual.slice(1,3));
+  const dated=frequency==='weekly'||frequency==='yearly';
+  const rule=frequency==='weekly'?weekly:annualRule(annDay,annMonth);
+  const ready=!dated||validRule(rule,frequency);
   const [words,setWords]=useState<string|null>(pocket?(pocket.merchantPatterns??[]).join(', '):null);
   const rules=words??suggestions(name).join(', '), amount=readCents(budget);
   const free=amount===null?null:row.view.unallocatedCents+Math.max(0,previous.left)-Math.max(0,amount-previous.spent);
@@ -68,16 +75,22 @@ function PocketForm({row,data,day,save,saving,pocket,close}:{pocket?:Pocket;clos
     <Field label="Budget de la pochette (€)" numeric value={budget} set={setBudget}/>
     <Text style={s.label}>Fréquence du budget</Text><View style={s.chips}>{(Object.keys(rhythm) as BudgetFrequency[]).map(k=>
       <Radio key={k} label={rhythm[k]} selected={frequency===k} disabled={saving} run={()=>setFrequency(k)}/>)}</View>
-    <Text style={s.note}>À la paie confirmée, les budgets mensuels repartent au montant prévu. Les autres fréquences ne sont pas renouvelées dans cette version.</Text>
+    {frequency==='monthly'&&<Text style={s.note}>Renouvellement à la paie confirmée sur le compte de paie.</Text>}
+    {frequency==='weekly'&&<><Text style={s.label}>Quel jour renouveler cette pochette ?</Text><View style={s.chips}>{[1,2,3,4,5,6,0].map(n=><Radio key={n} label={weekNames[n]!} selected={weekly==='W'+n} disabled={saving} run={()=>setWeekly('W'+n)}/>)}</View></>}
+    {frequency==='yearly'&&<><Text style={s.label}>Date anniversaire annuelle</Text>
+      <Field label="Jour (1 à 31)" numeric value={annDay} set={setAnnDay}/><Field label="Mois (1 à 12)" numeric value={annMonth} set={setAnnMonth}/>
+      {annDay&&annMonth&&!ready?<Text style={s.warn}>Cette date n’existe pas.</Text>:null}
+      {rule==='A02-29'&&<Text>Le 29 février devient le 28 février les années non bissextiles.</Text>}</>}
+    {dated&&<Text style={s.note}>{ready?'Prochain renouvellement : '+frenchDate(nextBoundary({rule,since:day},day))+'. Le reste ne change pas aujourd’hui si le budget est inchangé.':'Choisis la date pour activer le renouvellement.'}</Text>}
     <Field label="Mots à reconnaître (séparés par des virgules)" value={rules} set={setWords}/>
     <Text style={s.note}>Par exemple : « Free, Freebox » pour Internet. Alfred cherche ces mots dans le libellé ou la catégorie, sur ce compte seulement.</Text>
     {free!==null&&free<0&&<Text accessibilityRole="alert" style={s.warn}>Le disponible hors pochettes passera à {formatEUR(free)}. Tu peux quand même enregistrer.</Text>}
-    <Button label="Enregistrer la pochette" disabled={saving||amount===null||!name.trim()} onPress={async()=>{
-      if(amount!==null&&await save(r=>saveEnvelope(r,row.account.id,{id:key.current,name,budget:amount,frequency,words:rules.split(',')},day,!pocket),'Pochette enregistrée. Aucun débit.'))close();
+    <Button label="Enregistrer la pochette" disabled={saving||amount===null||!name.trim()||!ready} onPress={async()=>{
+      if(amount!==null&&await save(r=>saveEnvelope(r,row.account.id,{id:key.current,name,budget:amount,frequency,calendarRule:dated?rule:undefined,words:rules.split(',')},day,!pocket),'Pochette enregistrée. Aucun débit.'))close();
     }}/><Link label="Annuler" disabled={saving} run={close}/></View>;
 }
 function PocketList(props:Shared){
-  const {row,data,day,saving}=props, [editor,setEditor]=useState<string|null>(null);
+  const {row,data,day,saving}=props, [editor,setEditor]=useState<string|null>(null),[preview,setPreview]=useState<string|null>(null);
   return <View style={s.card}><Text style={s.heading}>Mes pochettes</Text>
     <Text style={s.note}>Une pochette = un budget. Chaque dépense qui y est classée réduit ce qu’il reste à dépenser.</Text>
     {!row.view.pockets.length&&!editor&&<Text>Exemples : Courses pour l’alimentation, Internet pour la box.</Text>}
@@ -86,6 +99,11 @@ function PocketList(props:Shared){
         <View key={p.id} style={s.entry}><Text style={s.heading}>{p.name}</Text>
           <Text>{p.budgetFrequency?rhythm[p.budgetFrequency]+' · ':''}Budget : {formatEUR(f.funded)}</Text>
           <Text>Dépensé sur la période : {formatEUR(f.spent)}</Text><Text style={s.label}>{f.left<0?'Budget dépassé de '+formatEUR(-f.left):'Reste dans la pochette : '+formatEUR(f.left)}</Text>
+          {(p.budgetFrequency==='weekly'||p.budgetFrequency==='yearly')&&(p.schedule?<>
+            <Text>{ruleLabel(p.schedule.rule)} · prochain : {frenchDate(nextBoundary(p.schedule,day))}</Text>
+            <Link label={preview===p.id?'Fermer l’aperçu':'Aperçu du renouvellement de '+p.name} run={()=>setPreview(preview===p.id?null:p.id)}/>
+            {preview===p.id&&<Text style={s.note}>Simulation sans écriture : à la prochaine échéance, {formatEUR(f.left)} aujourd’hui → budget de {formatEUR(f.funded)} avant les dépenses du nouveau jour. Pas de cumul ni de mouvement bancaire.</Text>}
+          </>:<Text style={s.warn}>Date à configurer : pas de renouvellement automatique.</Text>)}
           <Link label={'Modifier '+p.name} disabled={saving} run={()=>setEditor(p.id)}/>
           <Remove label={'Supprimer la pochette '+p.name} detail="Le budget sera libéré. Les dépenses resteront sur le compte, sans cette pochette." disabled={saving}
             remove={()=>props.save(r=>r.removeCreated('pocket',row.account.id,p.id),'Pochette supprimée, dépenses conservées.')}/></View>})}
@@ -193,8 +211,9 @@ function SalaryPanel({data,rows,day,save,saving}:{data:AlfredData;rows:Row[];day
         <View style={s.chips}>{([3,6] as const).map(n=><Radio key={n} label={n+' mois'} selected={n===count} disabled={saving} run={()=>setCount(n)}/>)}</View>
         {f&&<><Text>Point de départ : {formatEUR(f.real)} sur le compte − {formatEUR(f.reserved)} en pochettes = {formatEUR(f.start)} disponibles.</Text>
           <Text>Chaque mois : + {formatEUR(f.monthlyCents)} de paie estimée − {formatEUR(f.budget)} de budgets mensuels.</Text>
-          {f.months.map(m=><View key={m.month} style={s.row}><Text>{m.month.slice(5)+'/'+m.month.slice(0,4)}</Text><Text style={s.amount}>{formatEUR(m.available)}</Text></View>)}
-          <Text style={s.note}>À partir du prochain mois non financé. Le disponible actuel exclut déjà les sommes en pochettes. Hypothèse : salaire stable et budgets mensuels entièrement utilisés. Autres fréquences, dépenses libres, revenus et mouvements futurs non projetés. Aucun montant ne sera inscrit au compte.</Text></>}
+          {f.months.map(m=><View key={m.month} style={s.row}><Text>{m.month.slice(5)+'/'+m.month.slice(0,4)} · budgets datés : {formatEUR(m.recurring)}{m.bridge>0?' (dont '+formatEUR(m.bridge)+' avant ce mois)':''}</Text><Text style={s.amount}>{formatEUR(m.available)}</Text></View>)}
+          {!!f.pending.length&&<Text style={s.warn}>Sans date, non projetées : {f.pending.join(', ')}.</Text>}
+          <Text style={s.note}>À partir du prochain mois non financé. Le disponible actuel exclut déjà les sommes en pochettes. Hypothèse : salaire stable et budgets entièrement utilisés. Les budgets hebdomadaires et annuels sont comptés à chaque échéance après aujourd’hui, jusqu’à la fin du mois affiché. Les dépenses libres et autres mouvements ne sont pas projetés. Aucun montant ne sera inscrit au compte.</Text></>}
         {!!err&&<Text style={s.warn}>{err}</Text>}</>}
     </>}
   </View>;
@@ -206,26 +225,37 @@ function Screen() {
   const [selected,setSelected] = useState(''), [adding,setAdding] = useState(false);
   const [name,setName] = useState(''), [opening,setOpening] = useState('');
   const [error,setError] = useState(''), [notice,setNotice] = useState('');
-  useEffect(() => {
-    let mounted = true;
-    (async () => { const instance = await openSqliteRepository('alfred-jalon1.db'); const saved = await instance.loadAll();
-      if (mounted) { repo.current = instance; setData(saved); }
-    })().catch(() => { if (mounted) setError('Impossible d’ouvrir le stockage local. Ferme et rouvre Alfred.'); });
-    return () => { mounted = false; };
-  }, []);
-  const day = today(), portfolio = data ? euroPortfolio(data, day) : null, rows = portfolio?.rows ?? [];
+  const [day,setDay]=useState(today);
+  const refresh=async()=>{
+    if(!repo.current||busy.current)return;
+    busy.current=true;setSaving(true);
+    try{const current=today();await repo.current.refreshCalendar(current);const snapshot=await repo.current.loadAll();setData(snapshot);setDay(current);setError('');}
+    catch(e){setError(e instanceof Error?e.message:'Impossible d’actualiser les pochettes.');}
+    finally{busy.current=false;setSaving(false);}
+  };
+  useEffect(()=>{
+    let mounted=true;
+    (async()=>{const instance=await openSqliteRepository('alfred-jalon1.db');if(mounted){repo.current=instance;await refresh();}})()
+      .catch(()=>{if(mounted)setError('Impossible d’ouvrir le stockage local. Ferme et rouvre Alfred.');});
+    const sub=AppState.addEventListener('change',state=>{if(state==='active')void refresh();});
+    // A session left open across midnight is updated, even without background/foreground.
+    let last=today();const timer=setInterval(()=>{const now=today();if(last!==now&&!busy.current){last=now;void refresh();}},15000);
+    return ()=>{mounted=false;sub.remove();clearInterval(timer);repo.current=null;};
+  },[]);
+  const portfolio = data ? euroPortfolio(data, day) : null, rows = portfolio?.rows ?? [];
   const active = rows.find(row => row.account.id === selected) ?? rows[0], initial = readCents(opening,true);
   const save: Save = async (fn, message) => {
     if (!repo.current || busy.current) return false;
     busy.current = true; setSaving(true); setError(''); setNotice('');
-    try { await fn(repo.current); setData(await repo.current.loadAll()); setNotice(message); return true; }
+    try { if(today()!==day){const current=today();await repo.current.refreshCalendar(current);setData(await repo.current.loadAll());setDay(current);setNotice("Nouvelle journée : vérifie puis confirme à nouveau.");return false;} await fn(repo.current); setData(await repo.current.loadAll()); setNotice(message); return true; }
     catch (e) { setError(e instanceof Error ? e.message : 'Échec de l’enregistrement.'); return false; }
     finally { busy.current = false; setSaving(false); }
   };
   return <SafeAreaView style={{flex:1,backgroundColor:'#f6f7fa'}}><StatusBar style="dark"/>
     <ScrollView contentContainerStyle={s.page} keyboardShouldPersistTaps="handled">
-      <Text style={s.kicker}>ALFRED  ·  JALON 4a</Text><Text accessibilityRole="header" style={s.title}>Mes comptes</Text>
+      <Text style={s.kicker}>ALFRED  ·  JALON 4b</Text><Text accessibilityRole="header" style={s.title}>Mes comptes</Text>
       <Text style={s.note}>Tes pochettes répartissent ton budget. Elles ne déplacent pas ton argent.</Text>
+      {data&&<Link label="Actualiser les échéances" disabled={saving} run={()=>{void refresh()}}/>}
       {!data && !error && <Text>Ouverture…</Text>}
       {!!rows.length && portfolio && <>{rows.length>1&&<View style={s.card}><Text style={s.heading}>Total des comptes en euros</Text>
         <Figures real={portfolio.real} reserved={portfolio.reserved} available={portfolio.available}/></View>}

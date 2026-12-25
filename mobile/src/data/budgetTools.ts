@@ -2,7 +2,8 @@ import type { AlfredData } from './repositories.ts';
 import { reservationView } from './reservation.ts';
 import { envelopeFigures } from './monthly.ts';
 import { assertCents } from '../domain/money.ts';
-import { addMonths, monthKeyOf } from '../domain/dates.ts';
+import { countBoundaries } from '../domain/calendar.ts';
+import { addMonths, monthKeyOf, monthEnd } from '../domain/dates.ts';
 import { charges } from './reconciliation.ts';
 
 export type Salary = {accountId:string; monthlyCents:number};
@@ -21,8 +22,21 @@ export function forecastMonths(d:AlfredData,day:string, count:3|6) {
   const budget=v.pockets.filter(p=>p.budgetFrequency==='monthly').reduce((n,p)=>assertCents(n+envelopeFigures(d,p,day).funded),0);
   const start=(d.renewals??[]).filter(e=>e.accountId===accountId && e.day<=day).reduce((m,e)=>e.month>m?e.month:m,monthKeyOf(day));
   let available=v.unallocatedCents;
-  const months=Array.from({length:count},(_,i)=>({month:addMonths(start,i+1),available:available=assertCents(available+assertCents(monthlyCents-budget))}));
-  return {start:v.unallocatedCents,real:v.real,reserved:v.totalReservedCents,monthlyCents,budget,months};
+  const calendar=v.pockets.filter(p=>p.budgetFrequency==='weekly'||p.budgetFrequency==='yearly');
+  const pending=calendar.filter(p=>!p.schedule).map(p=>p.name);
+  let previous=day;
+  const months=Array.from({length:count},(_,i)=>{
+    const month=addMonths(start,i+1), end=monthEnd(month);
+    // Start from today, even when payday already financed the next calendar month.
+    // Bridge periods are included once, and exposed separately in the first estimate.
+    const dated=(after:string,until:string)=>calendar.filter(p=>p.schedule).reduce((n,p)=>
+      assertCents(n+assertCents(countBoundaries(p.schedule!,after,until)*envelopeFigures(d,p,day).funded)),0);
+    const bridge=i===0?dated(previous,monthEnd(addMonths(month,-1))):0;
+    const recurring=dated(previous,end);previous=end;
+    available=assertCents(available+assertCents(monthlyCents-budget-recurring));
+    return {month,available,recurring,bridge};
+  });
+  return {pending,start:v.unallocatedCents,real:v.real,reserved:v.totalReservedCents,monthlyCents,budget,months};
 }
 /** A guard is shared by the SQLite transaction and memory adapter. No cross-account cascade. */
 export function checkRemoval(d:AlfredData,kind:Removable,account:string,id:string) {

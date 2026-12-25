@@ -19,10 +19,14 @@ export function envelopeFigures(d: AlfredData, p: Pocket, day: string) {
   const funded = rawFunding(d,p.id,day);
   const event = (d.renewals ?? []).filter(e => e.day <= day && e.pockets.some(x => x.id === p.id))
     .sort((a,b) => b.month.localeCompare(a.month))[0];
-  const opening = event?.pockets.find(x => x.id === p.id);
-  const before = new Set(event?.previousToday);
+  const calendar=(d.calendarOpenings??[]).filter(e=>e.pocketId===p.id&&e.day<=day).sort((a,b)=>b.day.localeCompare(a.day))[0];
+  // A calendar boundary starts at local midnight. A confirmed payday later the same day wins.
+  const scheduled=calendar&&(!event||calendar.day>event.day)?calendar:undefined;
+  const boundaryDay=scheduled?.day??event?.day;
+  const opening=scheduled??event?.pockets.find(x=>x.id===p.id);
+  const before=new Set(scheduled?[]:event?.previousToday);
   const spent = d.transactions.filter(t => t.amountCents < 0 && t.date <= day &&
-      (!event || t.date > event.day || (t.date === event.day && !before.has(t.id))))
+      (!boundaryDay || t.date > boundaryDay || (t.date === boundaryDay && !before.has(t.id))))
     .reduce((n,t) => t.pocketAssignments.filter(a => a.pocketId === p.id)
       .reduce((sum,a) => assertCents(sum + a.amountCents), n), 0);
   const periodFunds = opening ? assertCents(opening.target + (funded-opening.rawFunding)) : funded;
