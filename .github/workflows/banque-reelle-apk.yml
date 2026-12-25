@@ -1,7 +1,7 @@
 name: Alfred Banque — build privé non signé
 on:
   push:
-    branches: [android/enable-banking-reel]
+    branches: [android/enable-banking-production]
     paths: ['mobile/**','bank-live/**','.github/workflows/banque-reelle-apk.yml']
 permissions: {contents: write}
 concurrency: {group: alfred-real-bank-build, cancel-in-progress: false}
