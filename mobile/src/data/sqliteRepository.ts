@@ -11,6 +11,7 @@ import type { AlfredData, AlfredRepository } from './repositories.ts';
 import { validateAlfredData } from './repositories.ts';
 import { planMonthly, type MonthlyRenewal } from './monthly.ts';
 import { validateSalary, checkReceiver, checkRemoval, type Salary, type Removable } from './budgetTools.ts';
+import { retimeAnnual } from './provisions.ts';
 import { dueOpenings, type CalendarOpening } from './calendarPeriods.ts';
 import { MIGRATIONS } from './schema.ts';
 
@@ -94,7 +95,7 @@ export class SqliteAlfredRepository implements AlfredRepository {
 
     const data: AlfredData = {
       ...(salary[0]?{salary:{accountId:String(salary[0].account_id), monthlyCents:Number(salary[0].monthly_cents)}}:{}),
-      calendarOpenings:openings.map(e=>({pocketId:String(e.pocket_id),day:String(e.day),target:Number(e.target),rawFunding:Number(e.raw_funding)})),
+      calendarOpenings:openings.map(e=>({pocketId:String(e.pocket_id),day:String(e.day),target:Number(e.target),rawFunding:Number(e.raw_funding),...(e.annual_legacy_cents!=null?{annualRelease:true,legacyCents:Number(e.annual_legacy_cents)}:{})})),
       renewals: periods.map(p=>JSON.parse(String(p.snapshot)) as MonthlyRenewal),
       accounts: accounts.map((r): Account => ({
         id: String(r.id), name: String(r.name),
@@ -377,7 +378,7 @@ export class SqliteAlfredRepository implements AlfredRepository {
   }
 
   private async insertOpening(e:CalendarOpening) {
-    await this.db.runAsync('INSERT INTO calendar_openings(pocket_id,day,target,raw_funding) VALUES(?,?,?,?) ON CONFLICT(pocket_id,day) DO NOTHING',[e.pocketId,e.day,e.target,e.rawFunding]);
+    await this.db.runAsync('INSERT INTO calendar_openings(pocket_id,day,target,raw_funding,annual_legacy_cents) VALUES(?,?,?,?,?) ON CONFLICT(pocket_id,day) DO NOTHING',[e.pocketId,e.day,e.target,e.rawFunding,e.annualRelease?e.legacyCents??0:null]);
   }
   async refreshCalendar(day:string) {
     await this.db.withTransactionAsync(async()=>{for(const e of dueOpenings(await this.loadAll(),day))await this.insertOpening(e);});
@@ -388,9 +389,9 @@ export class SqliteAlfredRepository implements AlfredRepository {
   async setSalary(s:Salary){
     await this.db.withTransactionAsync(async()=>{validateSalary(await this.loadAll(),s);await this.writeSalary(s)});
   }
-  async confirmSalaryPeriod(account:string,day:string,month:string){
+  async confirmSalaryPeriod(account:string,day:string,month:string,until?:string){
     await this.db.withTransactionAsync(async()=>{const d=await this.loadAll();checkReceiver(d,account);
-      const event=planMonthly(d,account,day,month);if(event)await this.insertPeriod(event);});
+      const event=planMonthly(d,account,day,month,until);if(event)await this.insertPeriod(event);});
   }
   async removeCreated(kind:Removable,account:string,id:string){
     await this.db.withTransactionAsync(async()=>{
@@ -409,7 +410,7 @@ export class SqliteAlfredRepository implements AlfredRepository {
     });
   }
   private async insertPeriod(e:MonthlyRenewal) {
-    await this.db.runAsync('INSERT INTO envelope_periods(account_id,month,day,snapshot) VALUES(?,?,?,?)',
+    await this.db.runAsync('INSERT INTO envelope_periods(account_id,month,day,snapshot) VALUES(?,?,?,?) ON CONFLICT(account_id,month) DO UPDATE SET snapshot=excluded.snapshot',
       [e.accountId,e.month,e.day,JSON.stringify(e)]);
   }
   async confirmMonthly(accountId:string,day:string,month:string) {
@@ -425,9 +426,10 @@ export class SqliteAlfredRepository implements AlfredRepository {
       await this.db.runAsync('DELETE FROM envelope_periods WHERE account_id=? AND month=?',[accountId,month]);
     });
   }
-  async saveEnvelope(p:Pocket,isNew:boolean,adjustment?:PocketAllocation) {
+  async saveEnvelope(p:Pocket,isNew:boolean,adjustment?:PocketAllocation,editDay?:string) {
     validatePocket(p); if(adjustment) validatePocketAllocation(adjustment);
     await this.db.withTransactionAsync(async()=>{
+      if(!isNew&&editDay){const d=await this.loadAll(),old=d.pockets.find(x=>x.id===p.id);if(old)for(const e of retimeAnnual(d,old,p,editDay))await this.insertPeriod(e);}
       if(isNew) await this.insertPocket(p); else await this.updatePocket(p);
       if(adjustment) await this.insertAllocation(adjustment);
     });

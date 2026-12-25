@@ -32,11 +32,11 @@ export async function saveEnvelope(r:AlfredRepository,accountId:string,form:Enve
        JSON.stringify(old.merchantPatterns??[])===JSON.stringify(p.merchantPatterns)) return;
     throw Error('Cette pochette existe déjà.');
   }
-  const {funded,spent}=old?envelopeFigures(d,old,day):{funded:0,spent:0}, delta=assertCents(form.budget-funded);
+  const {funded,spent}=old?envelopeFigures(d,old,day):{funded:0,spent:0}, delta=form.frequency==='yearly'&&p.schedule?0:assertCents(form.budget-funded);
   const adjustment=delta?{id:newId('allocation'),pocketId:p.id,amountCents:delta,date:day,source:'manual' as const,note:'Budget de la pochette'}:undefined;
   const draft={...d,pockets:[...d.pockets.filter(x=>x.id!==p.id),p],allocations:adjustment?[...d.allocations,adjustment]:d.allocations};
   assertCents(form.budget-spent);euroPortfolio(draft,day);
-  await r.saveEnvelope(p,isNew,adjustment);
+  await r.saveEnvelope(p,isNew,adjustment,day);
 }
 export type Choice=string|null|'auto';
 export function resolveEnvelope(pockets:Pocket[],accountId:string,label:string,category:string,choice:Choice){

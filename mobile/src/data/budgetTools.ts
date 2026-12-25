@@ -2,8 +2,10 @@ import type { AlfredData } from './repositories.ts';
 import { reservationView } from './reservation.ts';
 import { envelopeFigures } from './monthly.ts';
 import { assertCents } from '../domain/money.ts';
-import { countBoundaries } from '../domain/calendar.ts';
-import { addMonths, monthKeyOf, monthEnd } from '../domain/dates.ts';
+import { protectedFuture,weeklyDates,annualInstalment,lastPay,nextPay } from './provisions.ts';
+import { legacyAvailable } from './monthly.ts';
+import { nextBoundary } from '../domain/calendar.ts';
+import { addMonths, monthKeyOf, monthEnd,dateInMonth } from '../domain/dates.ts';
 import { charges } from './reconciliation.ts';
 
 export type Salary = {accountId:string; monthlyCents:number};
@@ -25,12 +27,37 @@ export function forecastMonths(d:AlfredData,day:string, count:3|6) {
   const calendar=v.pockets.filter(p=>p.budgetFrequency==='weekly'||p.budgetFrequency==='yearly');
   const pending=calendar.filter(p=>!p.schedule).map(p=>p.name);
   let previous=day;
+  const endDate=monthEnd(addMonths(start,count)), expected=lastPay(d,accountId,day)?.until;
+  const anchor=Number((expected??day).slice(8));
+  let next=expected&&expected>day?expected:nextPay(day), payMonth=addMonths(start,1);
+  const pays:{date:string;period:string}[]=[];
+  while(next<=endDate){pays.push({date:next,period:payMonth});next=dateInMonth(addMonths(monthKeyOf(next),1),anchor);payMonth=addMonths(payMonth,1);}
+  const projected:{day:string;cost:number}[]=[];
+  for(const p of calendar.filter(p=>p.schedule)){
+    const schedule=p.schedule!,target=envelopeFigures(d,p,day).funded;
+    if(p.budgetFrequency==='weekly'){
+      const already=new Set(weeklyDates(d,p,day));
+      // With a confirmed pay cycle, charge each *virtual reservation* when it will be
+      // made, including the weeks paid this month but starting in the next month.
+      // Before first confirmation use dated occurrences, not an invented pay horizon.
+      const through=expected&&pays.length?next:endDate;
+      for(let due=nextBoundary(schedule,day);due<=through;due=nextBoundary(schedule,due)){
+        if(already.has(due))continue;
+        const covering=expected&&due<next?pays.filter(x=>x.date<=due).at(-1):undefined;
+        const costDay=covering?covering.date:due;
+        if(costDay<=endDate)projected.push({day:costDay,cost:target});
+      }
+    }else{
+      const bag=new Map<string,number>(),first=nextBoundary(schedule,day);
+      bag.set(first,Math.min(target,protectedFuture(d,p,day)+legacyAvailable(d,p,day)));
+      for(const pay of pays){const due=nextBoundary(schedule,pay.date),saved=bag.get(due)??0;
+        const share=Math.min(annualInstalment(target,pay.period),Math.max(0,target-saved));bag.set(due,saved+share);projected.push({day:pay.date,cost:share});}
+      for(let due=first;due<=endDate;due=nextBoundary(schedule,due))projected.push({day:due,cost:Math.max(0,target-(bag.get(due)??0))});
+    }
+  }
+  const dated=(after:string,end:string)=>projected.filter(t=>t.day>after&&t.day<=end).reduce((n,t)=>assertCents(n+t.cost),0);
   const months=Array.from({length:count},(_,i)=>{
     const month=addMonths(start,i+1), end=monthEnd(month);
-    // Start from today, even when payday already financed the next calendar month.
-    // Bridge periods are included once, and exposed separately in the first estimate.
-    const dated=(after:string,until:string)=>calendar.filter(p=>p.schedule).reduce((n,p)=>
-      assertCents(n+assertCents(countBoundaries(p.schedule!,after,until)*envelopeFigures(d,p,day).funded)),0);
     const bridge=i===0?dated(previous,monthEnd(addMonths(month,-1))):0;
     const recurring=dated(previous,end);previous=end;
     available=assertCents(available+assertCents(monthlyCents-budget-recurring));

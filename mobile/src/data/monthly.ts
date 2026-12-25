@@ -1,9 +1,14 @@
 import type { AlfredData } from './repositories.ts';
+import { nextPay, annualInstalment, annualCredits, preceding } from './provisions.ts';
+import { nextBoundary } from '../domain/calendar.ts';
 import type { Pocket } from '../domain/types.ts';
 import { assertCents } from '../domain/money.ts';
-import { assertCivilDate, addMonths, monthKeyOf } from '../domain/dates.ts';
+import { assertCivilDate, addMonths, monthKeyOf, monthEnd } from '../domain/dates.ts';
 
 export interface MonthlyRenewal {
+  until?: string;
+  provisionedOn?:string;
+  annual?: {id:string; due:string; amount:number}[];
   accountId: string;
   month: string;
   day: string;
@@ -29,21 +34,38 @@ export function envelopeFigures(d: AlfredData, p: Pocket, day: string) {
       (!boundaryDay || t.date > boundaryDay || (t.date === boundaryDay && !before.has(t.id))))
     .reduce((n,t) => t.pocketAssignments.filter(a => a.pocketId === p.id)
       .reduce((sum,a) => assertCents(sum + a.amountCents), n), 0);
-  const periodFunds = opening ? assertCents(opening.target + (funded-opening.rawFunding)) : funded;
+  const openTarget = scheduled?.annualRelease
+    ? assertCents(scheduled.legacyCents! + annualCredits(d,p,preceding(scheduled.day),scheduled.day))
+    : opening?.target;
+  const periodFunds = opening ? assertCents(openTarget! + (funded-opening.rawFunding)) : funded;
   return { funded:p.budgetCents ?? funded, spent, left:assertCents(periodFunds-spent) };
 }
+const dateLimit=(day:string)=>monthEnd(addMonths(monthKeyOf(day),3));
+export const legacyAvailable=(d:AlfredData,p:Pocket,day:string)=> (d.calendarOpenings??[]).some(e=>e.pocketId===p.id&&e.annualRelease&&e.day<=day)?0:Math.max(0,envelopeFigures(d,p,day).left);
 /** A confirmation is a virtual period boundary, never a bank posting. */
-export function planMonthly(d: AlfredData, accountId: string, day: string, month: string):MonthlyRenewal|null {
+export function planMonthly(d: AlfredData, accountId: string, day: string, month: string, until=nextPay(day)):MonthlyRenewal|null {
   assertCivilDate(day);
+  assertCivilDate(until);
+  if(until<=day || until>dateLimit(day))throw Error('Choisis la prochaine paie dans les trois mois qui suivent.');
   const current=monthKeyOf(day);
-  if(month!==current && month!==addMonths(current,1)) throw Error('Vérifie le mois à financer.');
+
   const account=d.accounts.find(a=>a.id===accountId && !a.archivedAt && a.currency==='EUR');
   if(!account || account.openingDate>day)throw Error('Compte indisponible.');
   const events=(d.renewals??[]).filter(e=>e.accountId===accountId);
-  if(events.some(e=>e.month===month))return null;
-  if(events.some(e=>e.month>month || e.day>=day))throw Error('Une paie a déjà été confirmée à cette date ou pour une période plus récente.');
+  const existing=events.find(e=>e.month===month);
+  if(existing?.until)return null;
+  if(!existing && month!==current && month!==addMonths(current,1))throw Error('Vérifie le mois à financer.');
+  if(existing&&existing.day>day)throw Error('Paie à venir.');
+  if(events.some(e=>e.month>month || (e!==existing && e.day>=day)))throw Error('Une paie a déjà été confirmée à cette date ou pour une période plus récente.');
   const pockets=d.pockets.filter(p=>p.accountId===accountId && !p.archivedAt && p.budgetFrequency==='monthly')
     .map(p=>({id:p.id,target:p.budgetCents??rawFunding(d,p.id,day),rawFunding:rawFunding(d,p.id,day)}));
-  if(!pockets.length)throw Error('Aucune pochette mensuelle sur ce compte.');
-  return {accountId,month,day,pockets,previousToday:d.transactions.filter(t=>t.accountId===accountId && t.date===day && t.amountCents<0).map(t=>t.id)};
+  const dated=d.pockets.filter(p=>p.accountId===accountId&&!p.archivedAt&&p.schedule&&(p.budgetFrequency==='weekly'||p.budgetFrequency==='yearly'));
+  if(!pockets.length&&!dated.length)throw Error('Aucune pochette à provisionner sur ce compte.');
+  const annual=dated.filter(p=>p.budgetFrequency==='yearly').map(p=>{
+    const target=p.budgetCents??0,due=nextBoundary(p.schedule!,day);
+    const room=Math.max(0,target-annualCredits(d,p,day,due)-legacyAvailable(d,p,day));
+    return {id:p.id,due,amount:Math.min(room,annualInstalment(target,month))};
+  });
+  if(existing)return {...existing,until,annual,provisionedOn:day};
+  return {accountId,month,day,until,annual,pockets,previousToday:d.transactions.filter(t=>t.accountId===accountId && t.date===day && t.amountCents<0).map(t=>t.id)};
 }

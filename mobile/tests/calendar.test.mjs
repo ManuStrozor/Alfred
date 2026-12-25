@@ -41,10 +41,10 @@ for(const engine of ['sqlite','memoire'])test(engine+' : conservation, activatio
   await recordExpense(r,a,'w',1000,'sur échéance','2027-01-01','e2');
   await recordExpense(r,a,'w',3000,'future','2027-02-01','e3');
   await r.refreshCalendar('2027-01-01');let snap=await r.loadAll();assert.equal(left(snap,'w','2027-01-01'),19000);
-  assert.equal(left(snap,'other','2027-01-01'),3000);assert.equal(left(snap,'y','2027-01-01'),12000);
+  assert.equal(left(snap,'other','2027-01-01'),3000);assert.equal(left(snap,'y','2027-01-01'),0);
   assert.equal(reservationView(snap,a,'2027-01-01').real,91000);
   await r.refreshCalendar('2027-01-01');assert.deepEqual(await r.loadAll(),snap);
-  await reassign(r,a,'e1','y','2027-01-01');snap=await r.loadAll();assert.equal(left(snap,'y','2027-01-01'),12000);assert.equal(left(snap,'w','2027-01-01'),19000);
+  await reassign(r,a,'e1','y','2027-01-01');snap=await r.loadAll();assert.equal(left(snap,'y','2027-01-01'),0);assert.equal(left(snap,'w','2027-01-01'),19000);
   await r.removeCreated('expense',a,'e1');await r.removeCreated('expense',a,'e2');assert.equal(left(await r.loadAll(),'w','2027-01-01'),20000);
   await r.refreshCalendar('2027-01-25');snap=await r.loadAll();assert.deepEqual(snap.calendarOpenings.filter(x=>x.pocketId==='w').map(x=>x.day),['2027-01-01','2027-01-22']);
   await recordExpense(r,a,'w',2500,'payé','2027-01-25','e4');
@@ -63,9 +63,9 @@ test('projection par échéance, mois partiel, 4/5 semaines, dépense en cours, 
  for(const [id,f,rule,n,acct] of [['w','weekly','W5',1000,a],['y','yearly','A02-05',12000,a],['m','monthly',undefined,10000,a],['old','yearly',undefined,500,a],['b','weekly','W1',5000,b]])
   await saveEnvelope(r,acct,form(id,f,rule,n),day,true);
  await r.setSalary({accountId:a,monthlyCents:20000});const before=await r.loadAll(),f=forecastMonths(before,day,3);
- assert.equal(f.start,76500);assert.deepEqual(f.pending,['old']);assert.deepEqual(f.months.map(x=>[x.recurring,x.bridge,x.available]),[[6000,1000,80500],[16000,0,74500],[4000,0,80500]]);
+ assert.equal(f.start,88500);assert.deepEqual(f.pending,['old']);assert.deepEqual(f.months.map(x=>[x.recurring,x.bridge,x.available]),[[7000,1000,91500],[16000,0,85500],[5000,0,90500]]);
  assert.deepEqual(forecastMonths(before,day,6).months.slice(0,3),f.months);assert.deepEqual(await r.loadAll(),before);
- await recordExpense(r,a,'w',200,'café',day,'now');assert.equal(forecastMonths(await r.loadAll(),day,3).start,76500);
+ await recordExpense(r,a,'w',200,'café',day,'now');assert.equal(forecastMonths(await r.loadAll(),day,3).start,88500);
 });
 test('migration SQLite v6 en place puis fermeture et relance du v7 : aucun budget historique remis à zéro',async()=>{
  const dir=mkdtempSync(join(tmpdir(),'j4b-')),file=join(dir,'upgrade.db');let db=new DatabaseSync(file);

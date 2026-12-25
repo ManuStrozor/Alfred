@@ -203,4 +203,5 @@ CREATE TABLE calendar_openings (
  day TEXT NOT NULL, target INTEGER NOT NULL, raw_funding INTEGER NOT NULL,
  PRIMARY KEY (pocket_id,day)
 );`},
+  {version:8,sql:`ALTER TABLE calendar_openings ADD COLUMN annual_legacy_cents INTEGER;`},
 ];

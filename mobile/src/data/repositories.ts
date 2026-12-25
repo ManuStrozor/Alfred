@@ -16,6 +16,7 @@ import type { ForecastInput } from '../domain/forecast.ts';
  */
 
 import { validateSalary, checkReceiver, checkRemoval, type Salary, type Removable } from './budgetTools.ts';
+import { retimeAnnual } from './provisions.ts';
 import { dueOpenings, type CalendarOpening } from './calendarPeriods.ts';
 import { planMonthly } from './monthly.ts';
 import type { MonthlyRenewal } from './monthly.ts';
@@ -50,7 +51,7 @@ export interface AlfredRepository {
   refreshCalendar(day:string):Promise<void>;
   setSalary(s:Salary):Promise<void>;
   removeCreated(kind:Removable,account:string,id:string):Promise<void>;
-  confirmSalaryPeriod(account:string,day:string,month:string):Promise<void>;
+  confirmSalaryPeriod(account:string,day:string,month:string,until?:string):Promise<void>;
   /** Charge tout le jeu de données local (volume personnel : petit). */
   loadAll(): Promise<AlfredData>;
   /** Insère le seed si la base est vide. Retourne true si seed appliqué. */
@@ -65,7 +66,7 @@ export interface AlfredRepository {
   addPocket(pocket: Pocket): Promise<void>;
   updatePocket(pocket: Pocket): Promise<void>;
   /** En-tête et budget de la pochette : une seule sauvegarde. */
-  saveEnvelope(pocket:Pocket, isNew:boolean, adjustment?:PocketAllocation):Promise<void>;
+  saveEnvelope(pocket:Pocket, isNew:boolean, adjustment?:PocketAllocation, editDay?:string):Promise<void>;
   addAllocation(allocation: PocketAllocation): Promise<void>;
   updateAllocation(allocation: PocketAllocation): Promise<void>;
   deleteAllocation(id: string): Promise<void>;
@@ -173,7 +174,7 @@ export class MemoryAlfredRepository implements AlfredRepository {
 
   async refreshCalendar(day:string){ this.mutate(()=>{const add=dueOpenings(this.data,day);if(add.length)(this.data.calendarOpenings??=[]).push(...add)}); }
   async setSalary(s:Salary){ this.mutate(()=>{validateSalary(this.data,s);this.data.salary={...s}}); }
-  async confirmSalaryPeriod(account:string,day:string,month:string){checkReceiver(this.data,account);await this.confirmMonthly(account,day,month);}
+  async confirmSalaryPeriod(account:string,day:string,month:string,until?:string){checkReceiver(this.data,account);this.mutate(()=>{const e=planMonthly(this.data,account,day,month,until);if(e)this.data.renewals=[...(this.data.renewals??[]).filter(x=>x.month!==e.month||x.accountId!==e.accountId),e]});}
   async removeCreated(kind:Removable,account:string,id:string) {
     this.mutate(()=>{
       const d=this.data;checkRemoval(d,kind,account,id);
@@ -221,7 +222,7 @@ export class MemoryAlfredRepository implements AlfredRepository {
   }
 
   async confirmMonthly(accountId:string, day:string, month:string) {
-    this.mutate(()=>{const e=planMonthly(this.data,accountId,day,month); if(e)(this.data.renewals??=[]).push(e);});
+    this.mutate(()=>{const e=planMonthly(this.data,accountId,day,month); if(e)this.data.renewals=[...(this.data.renewals??[]).filter(x=>x.month!==e.month||x.accountId!==e.accountId),e];});
   }
   async cancelMonthly(accountId:string, month:string) {
     this.mutate(()=>{const rows=this.data.renewals??[];
@@ -282,11 +283,12 @@ export class MemoryAlfredRepository implements AlfredRepository {
     this.update(this.data.pockets, pocket, 'Pochette');
   }
 
-  async saveEnvelope(p:Pocket,isNew:boolean,adjustment?:PocketAllocation) {
+  async saveEnvelope(p:Pocket,isNew:boolean,adjustment?:PocketAllocation,editDay?:string) {
     this.mutate(()=>{
       validatePocket(p);
       const ix=this.data.pockets.findIndex(x=>x.id===p.id);
       if (isNew ? ix!==-1 : ix===-1) throw Error('Cette pochette a changé.');
+      if(!isNew&&editDay){for(const e of retimeAnnual(this.data,this.data.pockets[ix]!,p,editDay))this.data.renewals=this.data.renewals!.map(x=>x.accountId===e.accountId&&x.month===e.month?e:x);}
       if(isNew) this.data.pockets.push(clone(p)); else this.data.pockets[ix]=clone(p);
       if(adjustment){validatePocketAllocation(adjustment);this.data.allocations.push(clone(adjustment));}
     });

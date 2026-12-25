@@ -91,16 +91,16 @@ jobs:
           NEW: ${{ steps.apk.outputs.name }}
         run: |
           set -euo pipefail
-          curl --fail --location --retry 3 'https://github.com/ManuStrozor/Alfred/releases/download/apk-jalon4a-0.2.6-1/Alfred-J4a-0.2.6-1.apk' -o reference.apk
-          echo "76dde7d3ee42b7262ed19127d7ed8fec9399136fe7dcfcad528aba39a55adbaa  reference.apk" | sha256sum -c -
+          curl --fail --location --retry 3 'https://github.com/ManuStrozor/Alfred/releases/download/apk-jalon4b-0.2.7-1/Alfred-J4b-0.2.7-1.apk' -o reference.apk
+          echo "404c6e28350f145e745b47fe275ce266a707909e3f6b2551b27e7175b3f57a91  reference.apk" | sha256sum -c -
           TOOL="$ANDROID_HOME/build-tools/36.0.0"
           for file in reference.apk "$NEW"; do
             "$TOOL/apksigner" verify --print-certs "$file" > "$file.cert"
             "$TOOL/aapt" dump badging "$file" > "$file.info"
             grep -q "^package: name='fr.manu.alfred.jalon1'" "$file.info"
           done
-          grep -q "versionCode='8'" reference.apk.info
-          grep -q "versionCode='9' versionName='0.2.7'" "$NEW.info"
+          grep -q "versionCode='9'" reference.apk.info
+          grep -q "versionCode='10' versionName='0.2.7'" "$NEW.info"
           grep '^Signer #[0-9]* certificate SHA-256 digest:' reference.apk.cert > old-signers
           grep '^Signer #[0-9]* certificate SHA-256 digest:' "$NEW.cert" > new-signers
           diff -u old-signers new-signers

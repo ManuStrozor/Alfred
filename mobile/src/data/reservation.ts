@@ -1,4 +1,5 @@
 import { balanceAt } from '../domain/forecast.ts';
+import { protectedFuture } from './provisions.ts';
 import { envelopeFigures } from './monthly.ts';
 import { assertCents } from '../domain/money.ts';
 import type { CivilDate } from '../domain/dates.ts';
@@ -15,7 +16,7 @@ export function reservationView(data: AlfredData, accountId: string, today: Civi
   const pockets = data.pockets.filter(p => !p.archivedAt && (p.accountId ?? primary?.id) === accountId);
   const real = balanceAt(toForecastInput(data), accountId, today);
   const balances=pockets.map(p=>({pocketId:p.id,balanceCents:envelopeFigures(data,p,today).left}));
-  const totalReservedCents=balances.reduce((n,b)=>assertCents(n+Math.max(0,b.balanceCents)),0);
+  const totalReservedCents=balances.reduce((n,b,i)=>assertCents(n+Math.max(0,b.balanceCents)+protectedFuture(data,pockets[i]!,today)),0);
   return {real,pockets,balances,totalReservedCents,unallocatedCents:assertCents(real-totalReservedCents)};
 }
 
