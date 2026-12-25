@@ -1,5 +1,5 @@
 # Alfred Android | Feuille de route
-**État actuel :** J0 à J5a validés par Manu. J5b interne : expiration simulée en cours de relevé, à valider sur téléphone. J5 externe reporté. J6 non démarré.
+**État actuel :** J0 à J5a validés. J5b interne passé par Manu (pas de validation fonctionnelle prétendue). Nouvelle cible : production Enable Banking, sans Google ni Apps Script. Aucun J6 avant son essai volontaire.
 
 ## Point de départ
 Référence documentaire : [dépôt à la révision f6e3204](https://github.com/ManuStrozor/Alfred/tree/f6e320471d9f60a32129acac29557dd1f5abbd73). Sources : README.md, mobile/README.md, mobile/package.json et mobile/tests/pockets-pay.test.ts. La version Android 0.2.0 déclare Expo/React Native et SQLite v3. Les commandes et exemples ci-dessous sont un protocole, pas un compte rendu de tests exécutés aujourd’hui.
@@ -45,4 +45,6 @@ Le J4b corrigé réserve le montant de toutes les semaines jusqu’à la prochai
 
 **J4e validé par Manu. J5a :** synchronisation en lecture seule sur adaptateur totalement fictif, isolé du budget manuel. [Scénario de validation](../../../../mobile/JALON-5a.md). Aucun fournisseur réel ni identifiant. Attendre la validation de Manu avant un bac à sable.
 
-**J5b interne** : [expiration entre deux pages et reprise](../../../../mobile/JALON-5b-interne.md), dans la démo existante, sans inscription. Le connecteur serveur reste en place et partage la pagination. Les tests à réponses fictives ne valident pas Enable Banking, un consentement réel, la couverture bancaire ni la production. Le test fournisseur est reporté. Après validation séparée du scénario interne par Manu, passer à J6 (inventaire de parité).
+**J5b interne** : [expiration entre deux pages et reprise](../../../../mobile/JALON-5b-interne.md), dans la démo existante, sans inscription. Le connecteur serveur reste en place et partage la pagination. Les tests à réponses fictives ne valident pas Enable Banking, un consentement réel, la couverture bancaire ni la production. Le test fournisseur est reporté. Manu a ensuite choisi de passer cet essai sans le valider, et de privilégier une intégration réelle.
+
+**J5 production, sans Google** : [activation et scénario](../../../../bank-worker/README.md). Backend privé Cloudflare, consentement volontaire dans le navigateur, import des opérations comptabilisées en euros et rapprochement local. Tests mobiles et contrat à réponses synthétiques ; un consentement et un relevé réellement vérifiés par le propriétaire restent nécessaires. Rien n’est automatiquement déployé. L’ancienne APK de démonstration demeure indépendante.
