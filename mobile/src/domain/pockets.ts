@@ -105,21 +105,20 @@ export function normalizeMerchant(text: string): string {
     .trim();
 }
 
-/** Pochette rattachée à ce débit (motif marchand), si elle existe. */
-export function matchPocketForTransaction(
-  tx: Transaction,
-  pockets: Pocket[],
-): Pocket | undefined {
-  if (tx.amountCents >= 0) return undefined;
-  const haystack = ` ${normalizeMerchant(`${tx.label} ${tx.counterparty ?? ''} ${tx.rawLabel ?? ''}`)} `;
-  return pockets.find((pocket) => {
-    if (pocket.archivedAt) return false;
-    if (pocket.accountId && pocket.accountId !== tx.accountId) return false;
-    return (pocket.merchantPatterns ?? []).some((pattern) => {
-      const needle = normalizeMerchant(pattern);
-      return needle.length > 0 && haystack.includes(needle);
+/** Mots ou expressions entiers : « Free » ne correspond pas à « freelance ». */
+export function pocketMatches(tx: Pick<Transaction,'accountId'|'label'|'counterparty'|'rawLabel'|'categoryId'>, pockets:Pocket[]) {
+  const values = [tx.label, tx.counterparty, tx.rawLabel, tx.categoryId].map(v=>' '+normalizeMerchant(v??'')+' ');
+  return pockets.filter(p=>!p.archivedAt && (!p.accountId || p.accountId===tx.accountId)).flatMap(p=>{
+    const term = (p.merchantPatterns??[]).find(w=>{
+      const token=normalizeMerchant(w);
+      return !!token && values.some(v=>v.includes(' '+token+' '));
     });
+    return term ? [{pocket:p, term}] : [];
   });
+}
+export function matchPocketForTransaction(tx:Transaction,pockets:Pocket[]):Pocket|undefined {
+  const candidates=tx.amountCents<0?pocketMatches(tx,pockets):[];
+  return candidates.length===1 ? candidates[0]?.pocket : undefined;
 }
 
 /**
@@ -256,7 +255,7 @@ export function pocketReserveSummary(input: {
       pocketId: p.id,
       balanceCents: pocketBalance(p.id, input.allocations, input.transactions),
     }));
-  const totalReserved = balances.reduce((s, b) => s + b.balanceCents, 0);
+  const totalReserved = balances.reduce((s, b) => s + Math.max(0, b.balanceCents), 0);
   return {
     balances,
     totalReservedCents: totalReserved,

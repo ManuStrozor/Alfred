@@ -109,6 +109,7 @@ export class SqliteAlfredRepository implements AlfredRepository {
         accountId: r.account_id == null ? undefined : String(r.account_id),
         paydayFundingCents:
           r.payday_funding_cents == null ? undefined : Number(r.payday_funding_cents),
+        budgetFrequency: (r.budget_frequency??undefined) as Pocket['budgetFrequency'],
         merchantPatterns:
           r.merchant_patterns == null ? undefined : JSON.parse(String(r.merchant_patterns)),
       })),
@@ -204,11 +205,11 @@ export class SqliteAlfredRepository implements AlfredRepository {
     const t = now();
     await this.db.runAsync(
       `INSERT INTO pockets (id,name,color,icon,parent_id,target_cents,
-        archived_at,account_id,payday_funding_cents,merchant_patterns,
-        created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
+        archived_at,account_id,payday_funding_cents,merchant_patterns,budget_frequency,
+        created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       [p.id, p.name, p.color, opt(p.icon), opt(p.parentId), opt(p.targetCents),
         opt(p.archivedAt), opt(p.accountId), opt(p.paydayFundingCents),
-        p.merchantPatterns ? JSON.stringify(p.merchantPatterns) : null, t, t],
+        p.merchantPatterns ? JSON.stringify(p.merchantPatterns) : null, opt(p.budgetFrequency), t, t],
     );
   }
 
@@ -351,16 +352,23 @@ export class SqliteAlfredRepository implements AlfredRepository {
     await this.mustExist('pockets', pocket.id, 'Pochette');
     await this.db.runAsync(
       `UPDATE pockets SET name=?,color=?,icon=?,parent_id=?,target_cents=?,
-        archived_at=?,account_id=?,payday_funding_cents=?,merchant_patterns=?,
+        archived_at=?,account_id=?,payday_funding_cents=?,merchant_patterns=?,budget_frequency=?,
         updated_at=?,version=version+1 WHERE id=?`,
       [pocket.name, pocket.color, opt(pocket.icon), opt(pocket.parentId),
         opt(pocket.targetCents), opt(pocket.archivedAt), opt(pocket.accountId),
         opt(pocket.paydayFundingCents),
-        pocket.merchantPatterns ? JSON.stringify(pocket.merchantPatterns) : null,
+        pocket.merchantPatterns ? JSON.stringify(pocket.merchantPatterns) : null, opt(pocket.budgetFrequency),
         now(), pocket.id],
     );
   }
 
+  async saveEnvelope(p:Pocket,isNew:boolean,adjustment?:PocketAllocation) {
+    validatePocket(p); if(adjustment) validatePocketAllocation(adjustment);
+    await this.db.withTransactionAsync(async()=>{
+      if(isNew) await this.insertPocket(p); else await this.updatePocket(p);
+      if(adjustment) await this.insertAllocation(adjustment);
+    });
+  }
   async updateAllocation(allocation: PocketAllocation): Promise<void> {
     validatePocketAllocation(allocation);
     await this.mustExist('pocket_allocations', allocation.id, 'Allocation');

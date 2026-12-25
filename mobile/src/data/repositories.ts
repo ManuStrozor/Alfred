@@ -50,6 +50,8 @@ export interface AlfredRepository {
   setPreferencesJson(json: string): Promise<void>;
   addPocket(pocket: Pocket): Promise<void>;
   updatePocket(pocket: Pocket): Promise<void>;
+  /** En-tête et budget de la pochette : une seule sauvegarde. */
+  saveEnvelope(pocket:Pocket, isNew:boolean, adjustment?:PocketAllocation):Promise<void>;
   addAllocation(allocation: PocketAllocation): Promise<void>;
   updateAllocation(allocation: PocketAllocation): Promise<void>;
   deleteAllocation(id: string): Promise<void>;
@@ -235,6 +237,15 @@ export class MemoryAlfredRepository implements AlfredRepository {
     this.update(this.data.pockets, pocket, 'Pochette');
   }
 
+  async saveEnvelope(p:Pocket,isNew:boolean,adjustment?:PocketAllocation) {
+    this.mutate(()=>{
+      validatePocket(p);
+      const ix=this.data.pockets.findIndex(x=>x.id===p.id);
+      if (isNew ? ix!==-1 : ix===-1) throw Error('Cette pochette a changé.');
+      if(isNew) this.data.pockets.push(clone(p)); else this.data.pockets[ix]=clone(p);
+      if(adjustment){validatePocketAllocation(adjustment);this.data.allocations.push(clone(adjustment));}
+    });
+  }
   async updateAllocation(allocation: PocketAllocation): Promise<void> {
     validatePocketAllocation(allocation);
     this.update(this.data.allocations, allocation, 'Allocation');

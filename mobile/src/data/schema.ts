@@ -184,4 +184,5 @@ export const MIGRATIONS: { version: number; sql: string }[] = [
   { version: 1, sql: MIGRATION_V1 },
   { version: 2, sql: MIGRATION_V2 },
   { version: 3, sql: MIGRATION_V3 },
+  { version: 4, sql: 'ALTER TABLE pockets ADD COLUMN budget_frequency TEXT;' },
 ];

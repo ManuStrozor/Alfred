@@ -4,9 +4,12 @@ import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { openSqliteRepository } from './src/data/sqliteRepository';
 import type { AlfredRepository, AlfredData } from './src/data/repositories';
-import { euroPortfolio, setReservation, createTestAccount, createTestPocket, readCents, recordExpense } from './src/data/reservation';
+import { euroPortfolio, createTestAccount, readCents } from './src/data/reservation';
 import { newId } from './src/data/repositories';
-import { charges, planCharge, matchCharge } from './src/data/reconciliation';
+import { charges, matchCharge } from './src/data/reconciliation';
+import type { BudgetFrequency, Pocket, Transaction } from './src/domain/types';
+import { rhythm, suggestions, envelopeFigures, saveEnvelope, resolveEnvelope, recordMatched, reassign } from './src/data/envelopes';
+import type { Choice } from './src/data/envelopes';
 import { formatEUR } from './src/domain/money';
 
 function today() {
@@ -24,66 +27,99 @@ function Button({ label, onPress, disabled }: { label: string; onPress: () => vo
 type Row = ReturnType<typeof euroPortfolio>['rows'][number];
 type Save = (fn: (r: AlfredRepository) => Promise<void>, message: string) => Promise<boolean>;
 function Figures({ real, reserved, available }: { real: number; reserved: number; available: number }) {
-  return <>{([['Solde réel', real], ['Réservé', reserved], ['Disponible', available]] as const).map(([label, amount]) =>
+  return <>{([['Sur le compte', real], ['Dont argent en pochettes', reserved], ['Disponible hors pochettes', available]] as const).map(([label, amount]) =>
     <View key={label} style={s.row}><Text>{label}</Text><Text style={s.amount}>{formatEUR(amount)}</Text></View>)}</>;
 }
-function PocketEditor({ accountId, pocketId, name, balance, available, day, save, saving }: {
-  accountId: string; pocketId: string; name: string; balance: number; available: number;
-  day: string; save: Save; saving: boolean;
-}) {
-  const [draft,setDraft] = useState('');
-  const target = readCents(draft);
-  const projected = target === null ? null : available - (target - balance);
-  return <View style={s.card}><Text style={s.heading}>{name}</Text><Text>Réservé : {formatEUR(balance)}</Text>
-    <Field label="Nouveau montant réservé (€)" numeric value={draft} set={setDraft}/>
-    <Text style={s.note}>Saisis le montant final à réserver, pas la différence.</Text>
-    {projected !== null && Number.isSafeInteger(projected) && <Text>Disponible sur ce compte après modification : {formatEUR(projected)}</Text>}
-    {projected !== null && projected < 0 && <Text accessibilityRole="alert" style={s.warn}>Attention : le disponible de ce compte sera négatif. Tu peux quand même enregistrer.</Text>}
-    <Button label="Enregistrer la réserve" disabled={saving || target === null} onPress={async () => {
-      if (target !== null && await save(r => setReservation(r, accountId, pocketId, target, day), 'Réserve enregistrée. Aucun mouvement bancaire.')) setDraft('');
-    }}/></View>;
+const euroInput=(n:number)=>(n/100).toFixed(2).replace('.',',');
+type Shared={row:Row;data:AlfredData;day:string;save:Save;saving:boolean};
+function Link({label,run,disabled=false}:{label:string;run:()=>void;disabled?:boolean}){
+  return <Pressable accessibilityRole="button" disabled={disabled} onPress={run} style={{paddingVertical:8}}><Text style={s.link}>{label}</Text></Pressable>;
 }
-function Expense({row, day, save, saving}: {row: Row; day:string; save: Save; saving:boolean}) {
-  const [label,setLabel]=useState(''), [value,setValue]=useState(''), [pocket,setPocket]=useState<string|null>(null);
-  const request=useRef(''), [expanded,setExpanded]=useState(false);
-  const amount=readCents(value), reset=()=>{setExpanded(false);setLabel('');setValue('');setPocket(null);};
-  if (!expanded) return <Button label="Saisir une dépense" disabled={saving} onPress={()=>{request.current=newId('expense');setExpanded(true);}}/>;
+function Radio({label,selected,disabled,run}:{label:string;selected:boolean;disabled:boolean;run:()=>void}){
+  return <Pressable accessibilityRole="radio" accessibilityState={{checked:selected}} disabled={disabled} onPress={run} style={[s.choice,selected&&s.active]}>
+    <Text>{label}{selected?' ✓':''}</Text></Pressable>;
+}
+function PocketSelect({row,choice,set,saving,includeAuto=false}:{row:Row;choice:Choice;set:(v:Choice)=>void;saving:boolean;includeAuto?:boolean}){
+  return <View style={s.field}>
+    {includeAuto&&<Radio label="Choix automatique" selected={choice==='auto'} disabled={saving} run={()=>set('auto')}/>}
+    {row.view.pockets.map(p=><Radio key={p.id} label={p.name} selected={choice===p.id} disabled={saving} run={()=>set(p.id)}/>)}
+    <Radio label="Sans pochette" selected={choice===null} disabled={saving} run={()=>set(null)}/></View>;
+}
+function PocketForm({row,data,day,save,saving,pocket,close}:{pocket?:Pocket;close:()=>void}&Shared){
+  const key=useRef(pocket?.id??newId('pocket'));
+  const previous=pocket?envelopeFigures(data,pocket,day):{funded:0,spent:0,left:0};
+  const [name,setName]=useState(pocket?.name??''),[budget,setBudget]=useState(pocket?euroInput(previous.funded):'');
+  const [frequency,setFrequency]=useState<BudgetFrequency>(pocket?.budgetFrequency??(pocket?'once':'monthly'));
+  const [words,setWords]=useState<string|null>(pocket?(pocket.merchantPatterns??[]).join(', '):null);
+  const rules=words??suggestions(name).join(', '), amount=readCents(budget);
+  const free=amount===null?null:row.view.unallocatedCents+Math.max(0,previous.left)-Math.max(0,amount-previous.spent);
+  return <View style={s.card}><Text style={s.heading}>{pocket?'Modifier la pochette':'Nouvelle pochette'}</Text>
+    <Field label="Nom de la pochette" value={name} set={setName}/>
+    <Field label="Budget de la pochette (€)" numeric value={budget} set={setBudget}/>
+    <Text style={s.label}>Fréquence du budget</Text><View style={s.chips}>{(Object.keys(rhythm) as BudgetFrequency[]).map(k=>
+      <Radio key={k} label={rhythm[k]} selected={frequency===k} disabled={saving} run={()=>setFrequency(k)}/>)}</View>
+    <Text style={s.note}>La fréquence décrit le budget. Il ne se renouvelle pas encore automatiquement.</Text>
+    <Field label="Mots à reconnaître (séparés par des virgules)" value={rules} set={setWords}/>
+    <Text style={s.note}>Par exemple : « Free, Freebox » pour Internet. Alfred cherche ces mots dans le libellé ou la catégorie, sur ce compte seulement.</Text>
+    {free!==null&&free<0&&<Text accessibilityRole="alert" style={s.warn}>Le disponible hors pochettes passera à {formatEUR(free)}. Tu peux quand même enregistrer.</Text>}
+    <Button label="Enregistrer la pochette" disabled={saving||amount===null||!name.trim()} onPress={async()=>{
+      if(amount!==null&&await save(r=>saveEnvelope(r,row.account.id,{id:key.current,name,budget:amount,frequency,words:rules.split(',')},day,!pocket),'Pochette enregistrée. Aucun débit.'))close();
+    }}/><Link label="Annuler" disabled={saving} run={close}/></View>;
+}
+function PocketList(props:Shared){
+  const {row,data,day,saving}=props, [editor,setEditor]=useState<string|null>(null);
+  return <View style={s.card}><Text style={s.heading}>Mes pochettes</Text>
+    <Text style={s.note}>Une pochette = un budget. Chaque dépense qui y est classée réduit ce qu’il reste à dépenser.</Text>
+    {!row.view.pockets.length&&!editor&&<Text>Exemples : Courses pour l’alimentation, Internet pour la box.</Text>}
+    {row.view.pockets.map(p=>{const f=envelopeFigures(data,p,day);
+      return editor===p.id?<PocketForm key={p.id} pocket={p} {...props} close={()=>setEditor(null)}/>:
+        <View key={p.id} style={s.entry}><Text style={s.heading}>{p.name}</Text>
+          <Text>{p.budgetFrequency?rhythm[p.budgetFrequency]+' · ':''}Budget : {formatEUR(f.funded)}</Text>
+          <Text>Dépensé : {formatEUR(f.spent)}</Text><Text style={s.label}>{f.left<0?'Budget dépassé de '+formatEUR(-f.left):'Reste dans la pochette : '+formatEUR(f.left)}</Text>
+          <Link label={'Modifier '+p.name} disabled={saving} run={()=>setEditor(p.id)}/></View>})}
+    {editor==='new'?<PocketForm {...props} close={()=>setEditor(null)}/>:!editor&&<Button label="Ajouter une pochette" disabled={saving} onPress={()=>setEditor('new')}/>}
+  </View>;
+}
+function Expense(props:Shared){
+  const {row,day,save,saving}=props;
+  const [open,setOpen]=useState(false),[label,setLabel]=useState(''),[value,setValue]=useState(''),[category,setCategory]=useState('');
+  const [choice,setChoice]=useState<Choice>('auto'),[adjust,setAdjust]=useState(false);
+  const id=useRef(''),amount=readCents(value), result=resolveEnvelope(row.view.pockets,row.account.id,label,category,choice);
+  const picked=row.view.pockets.find(p=>p.id===result.id);
+  if(!open)return <Button label="Noter une dépense" disabled={saving} onPress={()=>{id.current=newId('expense');setLabel('');setValue('');setCategory('');setChoice('auto');setAdjust(false);setOpen(true)}}/>;
   return <View style={s.card}><Text style={s.heading}>Dépense sur {row.account.name}</Text>
-    <Field label="Libellé" value={label} set={setLabel}/><Field label="Montant dépensé (€)" numeric value={value} set={setValue}/>
-    <Text>Payer avec :</Text>{[{id:null,name:'Sans pochette'},...row.view.pockets].map(p=>
-      <Pressable key={p.id ?? 'no-pocket'} accessibilityRole="radio" accessibilityState={{checked:pocket===p.id}}
-        disabled={saving} style={[s.choice,pocket===p.id && s.active]} onPress={()=>setPocket(p.id)}><Text>{p.name}{pocket===p.id?' ✓':''}</Text></Pressable>)}
-    <Button label="Enregistrer la dépense" disabled={saving || !label.trim() || !amount} onPress={async()=>{
-      if (amount && await save(r=>recordExpense(r,row.account.id,pocket,amount,label,day,request.current),'Dépense enregistrée.')) reset();
-    }}/><Button label="Annuler la saisie" disabled={saving} onPress={reset}/></View>;
+    <Field label="Libellé ou commerçant" value={label} set={setLabel}/><Field label="Montant payé (€)" numeric value={value} set={setValue}/>
+    <Field label="Catégorie (facultatif)" value={category} set={setCategory}/>
+    {choice==='auto'&&result.matches.length===1?<Text style={s.label}>Pochette : {picked?.name} · mot reconnu : « {result.matches[0]?.term} »</Text>:
+      result.ambiguous?<Text style={s.warn}>Plusieurs pochettes correspondent. Laquelle utiliser ?</Text>:
+      <Text style={s.label}>{picked?'Pochette : '+picked.name:choice===null?'Sans pochette':'Aucune correspondance : dépense sans pochette.'}</Text>}
+    {(adjust||result.ambiguous)?<PocketSelect row={row} choice={choice} set={setChoice} saving={saving} includeAuto/>:
+      !!row.view.pockets.length&&<Link label="Changer de pochette" disabled={saving} run={()=>setAdjust(true)}/>}
+    <Button label="Enregistrer la dépense" disabled={saving||!amount||!label.trim()||result.ambiguous} onPress={async()=>{
+      if(amount&&await save(r=>recordMatched(r,row.account.id,label,category,amount,day,id.current,choice),'Dépense enregistrée.'))setOpen(false)
+    }}/><Link label="Annuler" disabled={saving} run={()=>setOpen(false)}/></View>;
 }
-function AccountDetails({ row, day, save, saving }: { row: Row; day: string; save: Save; saving: boolean }) {
-  const [name,setName] = useState('');
-  const {account, view} = row;
-  return <><View style={s.card}><Text style={s.heading}>{account.name}</Text>
-    <Figures real={view.real} reserved={view.totalReservedCents} available={view.unallocatedCents}/>
-    {view.unallocatedCents < 0 && <Text accessibilityRole="alert" style={s.warn}>Attention : le disponible de ce compte est négatif.</Text>}</View>
-    {view.pockets.map(p => <PocketEditor key={p.id} accountId={account.id} pocketId={p.id} name={p.name}
-      balance={view.balances.find(b => b.pocketId === p.id)!.balanceCents} available={view.unallocatedCents} day={day} save={save} saving={saving}/>)}
-    <View style={s.card}><Field label={'Nom de la nouvelle pochette sur ' + account.name} value={name} set={setName}/>
-      <Button label="Ajouter la pochette" disabled={saving || !name.trim()} onPress={async () => {
-        if (await save(r => createTestPocket(r, account.id, name), 'Pochette créée sur ' + account.name + '.')) setName('');
-      }}/></View></>;
+function HistoryRow({tx,row,day,save,saving}:{tx:Transaction}&Shared){
+  const [edit,setEdit]=useState(false),[which,setWhich]=useState<Choice>(null);
+  const assignment=tx.pocketAssignments[0];
+  return <View style={s.entry}><Text style={s.label}>{tx.label} · {formatEUR(-tx.amountCents)}</Text>
+    <Text>{tx.date.split('-').reverse().join('/')} · {assignment?(row.view.pockets.find(p=>p.id===assignment.pocketId)?.name??'Pochette archivée'):'Sans pochette'}</Text>
+    {edit?<><PocketSelect row={row} saving={saving} choice={which} set={setWhich}/>
+      <Button label="Appliquer le classement" disabled={saving} onPress={async()=>{
+        if(which!=='auto'&&await save(r=>reassign(r,row.account.id,tx.id,which,day),'Classement corrigé, aucun nouveau débit.'))setEdit(false)
+      }}/><Link label="Annuler" disabled={saving} run={()=>setEdit(false)}/></>:
+      tx.pocketAssignments.length<=1&&<Link label="Corriger la pochette" disabled={saving} run={()=>{setWhich(assignment?.pocketId??null);setEdit(true)}}/>}
+    </View>;
 }
-function Planned({data,id,day,save,saving}:{data:AlfredData;id:string;day:string;save:Save;saving:boolean}) {
-  const [label,setLabel]=useState(''),[value,setValue]=useState(''),[date,setDate]=useState(day),[show,open]=useState(false);
-  const request=useRef(''), amount=readCents(value);
-  return <View style={s.card}><Text style={s.heading}>Échéances du compte</Text>
-    <Text style={s.note}>Une échéance est une prévision, pas une réserve ni un débit. Rapprocher indique quelle dépense l’a réglée.</Text>
-    <Button label={show?'Annuler la saisie de l’échéance':'Prévoir une charge'} disabled={saving} onPress={()=>{if(!show){request.current=newId('charge');setLabel('');setValue('');setDate(day);}open(!show)}}/>
-    {show && <><Field label="Libellé de la charge" value={label} set={setLabel}/><Field label="Montant prévu (€)" numeric value={value} set={setValue}/>
-    <Field label="Échéance (AAAA-MM-JJ)" value={date} set={setDate}/>
-    <Button label="Enregistrer la prévision" disabled={saving||!amount||!label.trim()} onPress={async()=>{if(amount && await save(r=>planCharge(r,id,label,amount,date,request.current),'Charge prévue, aucun débit.'))open(false)}}/></>}
-    {charges(data,id).map(({f,paid,choices})=><View key={f.id} style={s.field}><Text style={s.label}>{f.label} · {formatEUR(-f.amountCents)} · {f.startDate}</Text>
-    <Text>{paid?'Réalisée : '+paid.label+' · '+paid.date:'À rapprocher'}</Text>
-    {paid ? <Button label="Annuler le rapprochement" disabled={saving} onPress={()=>save(r=>matchCharge(r,id,f.id,paid.id,true),'Lien annulé. La dépense reste enregistrée.')}/> :
-    choices.length ? choices.map(t=><Button key={t.id} label={'Rapprocher avec '+t.label+' · '+t.date+' · '+formatEUR(-t.amountCents)+' · '+t.id.slice(-6)} disabled={saving}
-    onPress={()=>save(r=>matchCharge(r,id,f.id,t.id),'Échéance réalisée, aucun nouveau débit.')}/>) : <Text>Aucune dépense libre du même montant sur ce compte.</Text>}</View>)}</View>;
+function History(props:Shared){
+  const {row,data,save,saving}=props,[open,setOpen]=useState(false),[legacy,setLegacy]=useState(false);
+  const txs=data.transactions.filter(t=>t.accountId===row.account.id&&t.amountCents<0).reverse(), old=charges(data,row.account.id);
+  return <View style={s.card}><Link label={(open?'Masquer':'Voir')+' les dépenses ('+txs.length+')'} disabled={saving} run={()=>setOpen(!open)}/>
+    {open&&txs.map(t=><HistoryRow {...props} key={t.id} tx={t}/>)}
+    {!!old.length&&<Link label={(legacy?'Masquer':'Voir')+' les prévisions de l’ancienne version ('+old.length+')'} run={()=>setLegacy(!legacy)} disabled={saving}/>}
+    {legacy&&old.map(({f,paid,choices})=><View key={f.id} style={s.entry}><Text>{f.label} · {formatEUR(-f.amountCents)} · {paid?'Payée':'À payer'}</Text>
+      {paid?<Link label="Dissocier sans supprimer le paiement" disabled={saving} run={()=>{void save(r=>matchCharge(r,row.account.id,f.id,paid.id,true),'Lien retiré, paiement conservé.')}}/>:
+      choices.map((t,i)=><Link key={t.id} disabled={saving} label={'Associer au paiement '+(i+1)+' : '+t.label+' · '+t.date} run={()=>{void save(r=>matchCharge(r,row.account.id,f.id,t.id),'Associé, aucun nouveau débit.')}}/>)}</View>)}</View>;
 }
 function Screen() {
   const repo = useRef<AlfredRepository | null>(null), busy = useRef(false);
@@ -110,10 +146,10 @@ function Screen() {
   return <SafeAreaView style={{flex:1,backgroundColor:'#f6f7fa'}}><StatusBar style="dark"/>
     <ScrollView contentContainerStyle={s.page} keyboardShouldPersistTaps="handled">
       <Text style={s.kicker}>ALFRED  ·  JALON 3b</Text><Text accessibilityRole="header" style={s.title}>Mes comptes</Text>
-      <Text style={s.note}>Les pochettes restent sur leur compte. Aucun argent ne change de compte.</Text>
+      <Text style={s.note}>Tes pochettes répartissent ton budget. Elles ne déplacent pas ton argent.</Text>
       {!data && !error && <Text>Ouverture…</Text>}
-      {!!rows.length && portfolio && <><View style={s.card}><Text style={s.heading}>Total des comptes en euros</Text>
-        <Figures real={portfolio.real} reserved={portfolio.reserved} available={portfolio.available}/></View>
+      {!!rows.length && portfolio && <>{rows.length>1&&<View style={s.card}><Text style={s.heading}>Total des comptes en euros</Text>
+        <Figures real={portfolio.real} reserved={portfolio.reserved} available={portfolio.available}/></View>}
         <View style={s.card}><Text style={s.heading}>Choisir un compte</Text>
           {rows.map(({account}) => <Pressable key={account.id} accessibilityRole="button"
             accessibilityState={{selected:active?.account.id===account.id,disabled:saving}} disabled={saving}
@@ -130,20 +166,21 @@ function Screen() {
             setSelected(id);setAdding(false);setName('');setOpening('');
           }
         }}/></View>}
-      {active && !adding && <AccountDetails key={active.account.id} row={active} day={day} save={save} saving={saving}/>}
-      {active && !adding && <><Expense key={active.account.id} row={active} day={day} save={save} saving={saving}/>
-        <View style={s.card}><Text style={s.heading}>Dépenses de {active.account.name}</Text>
-        {!(data?.transactions.some(t=>t.accountId===active.account.id && t.amountCents<0)) && <Text>Aucune dépense.</Text>}
-        {data?.transactions.filter(t=>t.accountId===active.account.id && t.amountCents<0).map(t=>
-          <Text key={t.id}>{t.date} · {t.label} · {formatEUR(t.amountCents)} · {t.pocketAssignments.length
-            ? active.view.pockets.find(p=>p.id===t.pocketAssignments[0]?.pocketId)?.name ?? 'Pochette archivée' : 'Sans pochette'}</Text>)}</View></>}
-      {active && data && !adding && <Planned key={active.account.id} data={data} id={active.account.id} day={day} save={save} saving={saving}/>}
+      {active&&data&&!adding&&<>
+        <View style={s.card}><Text style={s.heading}>{active.account.name}</Text><Figures real={active.view.real} reserved={active.view.totalReservedCents} available={active.view.unallocatedCents}/>
+          {active.view.unallocatedCents<0&&<Text accessibilityRole="alert" style={s.warn}>Le disponible hors pochettes est négatif.</Text>}</View>
+        <Expense key={'expense:'+active.account.id} row={active} data={data} day={day} save={save} saving={saving}/>
+        <PocketList key={'pockets:'+active.account.id} row={active} data={data} day={day} save={save} saving={saving}/>
+        <History key={'history:'+active.account.id} row={active} data={data} day={day} save={save} saving={saving}/>
+      </>}
       {!!notice && <Text accessibilityLiveRegion="polite" style={s.note}>{notice}</Text>}
       {!!error && <Text accessibilityRole="alert" style={s.warn}>{error}</Text>}
     </ScrollView></SafeAreaView>;
 }
 export default function App() { return <SafeAreaProvider><Screen /></SafeAreaProvider>; }
 const s = StyleSheet.create({
+  entry:{gap:6,borderTopWidth:1,borderColor:'#ccd7d1',paddingTop:10},chips:{flexDirection:'row',flexWrap:'wrap',gap:6},
+  link:{color:'#146047',fontWeight:'600',textDecorationLine:'underline'},
   choice:{borderWidth:1,borderColor:'#9aa9a2',padding:12,borderRadius:6}, active:{backgroundColor:'#d9eee4'},
   page: { padding: 22, gap: 16 }, kicker: { color: '#426157', fontWeight: '700', letterSpacing: 1.1 },
   title: { color: '#153c32', fontSize: 33, fontWeight: '700' }, note: { color: '#495852', lineHeight: 21 },

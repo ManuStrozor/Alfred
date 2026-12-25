@@ -67,7 +67,11 @@ export interface Account {
 }
 
 /** Pochette / enveloppe budgétaire, distincte de tout compte. */
+export const BUDGET_FREQUENCIES = ['once','weekly','monthly','yearly'] as const;
+export type BudgetFrequency = typeof BUDGET_FREQUENCIES[number];
 export interface Pocket {
+  /** Rythme annoncé par l'utilisateur. Aucune réalimentation implicite. */
+  budgetFrequency?: BudgetFrequency;
   id: string;
   name: string;
   color: string;
@@ -289,6 +293,8 @@ export function validateRecurringForecast(f: RecurringForecast): RecurringForeca
 }
 
 export function validatePocket(pocket: Pocket): Pocket {
+  if (pocket.budgetFrequency && !BUDGET_FREQUENCIES.includes(pocket.budgetFrequency))
+    throw new Error('Fréquence de pochette inconnue.');
   if (!pocket.id) throw new Error('Pochette sans identifiant.');
   if (!pocket.name.trim()) throw new Error('Pochette sans nom.');
   if (!pocket.color) throw new Error('Pochette sans couleur.');

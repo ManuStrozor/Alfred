@@ -72,17 +72,17 @@ export async function createTestPocket(repo: AlfredRepository, accountId: string
 
 /** One booked debit, with an optional assignment in the same SQLite transaction. */
 export async function recordExpense(repo: AlfredRepository, accountId: string, pocketId: string | null,
-  amount: number, label: string, day: CivilDate, id: string) {
+  amount: number, label: string, day: CivilDate, id: string, category?:string) {
   if (!id || !label.trim() || assertCents(amount) <= 0) throw new Error('Libellé et montant positif requis.');
   const data = await repo.loadAll(), view = reservationView(data, accountId, day);
   if (pocketId !== null && !view.pockets.some(p => p.id === pocketId))
     throw new Error('Pochette indisponible sur ce compte.');
   const tx = { id, accountId, label: label.trim(), date: day, amountCents: -amount, source: 'manual' as const,
-    status: 'booked' as const, pocketAssignments: pocketId === null ? [] : [{pocketId, amountCents: amount}] };
+    status: 'booked' as const, categoryId:category?.trim()||undefined, pocketAssignments: pocketId === null ? [] : [{pocketId, amountCents: amount}] };
   const existing = data.transactions.find(t => t.id === id);
   if (existing) {
     if (existing.accountId === accountId && existing.date === day && existing.label === tx.label &&
-      existing.amountCents === -amount && existing.source === 'manual' &&
+      existing.amountCents === -amount && existing.source === 'manual' && existing.categoryId===tx.categoryId &&
       existing.pocketAssignments.length === tx.pocketAssignments.length &&
       (!pocketId || (existing.pocketAssignments[0]?.pocketId === pocketId && existing.pocketAssignments[0]?.amountCents === amount))) return;
     throw new Error('Cette saisie a déjà été enregistrée. Rouvre le formulaire.');

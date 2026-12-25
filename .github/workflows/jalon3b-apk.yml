@@ -86,21 +86,21 @@ jobs:
             echo "- Signature : clé debug (test uniquement, pas Play Store)"
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Vérifier signature et identité de mise à jour de J3a avant toute publication
+      - name: Vérifier signature et identité de mise à jour du premier J3b avant toute publication
         env:
           NEW: ${{ steps.apk.outputs.name }}
         run: |
           set -euo pipefail
-          curl --fail --location --retry 3 'https://github.com/ManuStrozor/Alfred/releases/download/apk-jalon3a-0.2.3-1/Alfred-J3a-0.2.3-1.apk' -o reference.apk
-          echo "67aea0d0f85fe182570d650915341fc8f371bd71b86416fdab0489027152db19  reference.apk" | sha256sum -c -
+          curl --fail --location --retry 3 'https://github.com/ManuStrozor/Alfred/releases/download/apk-jalon3b-0.2.4-1/Alfred-J3b-0.2.4-1.apk' -o reference.apk
+          echo "1cd39bfbc17eb35fbf0bfe7d082e2fe3b1ec2e0e99bad27e39d9daed119155fd  reference.apk" | sha256sum -c -
           TOOL="$ANDROID_HOME/build-tools/36.0.0"
           for file in reference.apk "$NEW"; do
             "$TOOL/apksigner" verify --print-certs "$file" > "$file.cert"
             "$TOOL/aapt" dump badging "$file" > "$file.info"
             grep -q "^package: name='fr.manu.alfred.jalon1'" "$file.info"
           done
-          grep -q "versionCode='4'" reference.apk.info
-          grep -q "versionCode='5' versionName='0.2.4'" "$NEW.info"
+          grep -q "versionCode='5'" reference.apk.info
+          grep -q "versionCode='6' versionName='0.2.4'" "$NEW.info"
           grep '^Signer #[0-9]* certificate SHA-256 digest:' reference.apk.cert > old-signers
           grep '^Signer #[0-9]* certificate SHA-256 digest:' "$NEW.cert" > new-signers
           diff -u old-signers new-signers
@@ -123,5 +123,5 @@ jobs:
         run: |
           tag="apk-jalon3b-0.2.4-${GITHUB_RUN_NUMBER}"
           gh release create "$tag" "$APK" "$APK.sha256" --target "$GITHUB_SHA" --prerelease --latest=false \
-            --title "Alfred J3b — test du rapprochement (0.2.4, build ${GITHUB_RUN_NUMBER})" \
-            --notes "Test uniquement, arm64, aucune connexion bancaire. Même identifiant, même certificat de test que J3a ; installer en mise à jour sans désinstaller J3a. Le compte et les pochettes de test restent locaux."
+            --title "Alfred J3b — pochettes et dépenses (0.2.4, build ${GITHUB_RUN_NUMBER})" \
+            --notes "Test uniquement, arm64, aucune connexion bancaire. Même identifiant, même certificat de test que J3b ; installer par-dessus sans désinstaller. Le compte et les pochettes de test restent locaux."
