@@ -1,5 +1,5 @@
 # Alfred Android | Feuille de route
-**État actuel :** J0 à J4e validés par Manu ; J5a à tester sur son téléphone. L’objectif n’est pas de refaire une maquette, ni de réécrire les modules existants. Un seul parcours démontré puis accepté avant d’en ouvrir un autre.
+**État actuel :** J0 à J5a validés par Manu. J5b interne : expiration simulée en cours de relevé, à valider sur téléphone. J5 externe reporté. J6 non démarré.
 
 ## Point de départ
 Référence documentaire : [dépôt à la révision f6e3204](https://github.com/ManuStrozor/Alfred/tree/f6e320471d9f60a32129acac29557dd1f5abbd73). Sources : README.md, mobile/README.md, mobile/package.json et mobile/tests/pockets-pay.test.ts. La version Android 0.2.0 déclare Expo/React Native et SQLite v3. Les commandes et exemples ci-dessous sont un protocole, pas un compte rendu de tests exécutés aujourd’hui.
@@ -44,3 +44,5 @@ Le J4b corrigé réserve le montant de toutes les semaines jusqu’à la prochai
 **J4e — Livret à quinzaine :** taux datés saisis, intérêts estimés et versements mensuels hypothétiques, sans créditer les comptes. [Test sur téléphone](../../../../mobile/JALON-4e.md). Attendre la validation de Manu avant J5.
 
 **J4e validé par Manu. J5a :** synchronisation en lecture seule sur adaptateur totalement fictif, isolé du budget manuel. [Scénario de validation](../../../../mobile/JALON-5a.md). Aucun fournisseur réel ni identifiant. Attendre la validation de Manu avant un bac à sable.
+
+**J5b interne** : [expiration entre deux pages et reprise](../../../../mobile/JALON-5b-interne.md), dans la démo existante, sans inscription. Le connecteur serveur reste en place et partage la pagination. Les tests à réponses fictives ne valident pas Enable Banking, un consentement réel, la couverture bancaire ni la production. Le test fournisseur est reporté. Après validation séparée du scénario interne par Manu, passer à J6 (inventaire de parité).

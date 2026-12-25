@@ -1,0 +1,1 @@
+export function readBankPages<T,R>(fetchPage:(key:string|null)=>Promise<{transactions:T[];continuation_key?: string|null}>,normalize:(row:T)=>R|null,keyOf:(row:R)=>string,equal:(a:R,b:R)=>boolean):Promise<R[]>;

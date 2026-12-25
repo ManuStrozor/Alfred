@@ -62,3 +62,11 @@ test('parcours complet du programme via un vrai retour HTTP local, transport ban
   assert.equal(lines.length,1);assert.deepEqual(lines[0].slice(1),[2,'34.67','EUR']);
   assert.equal(calls.at(-1)[1],'DELETE');assert.equal(c.snapshot(),null);
 });
+test('session refusée sur la deuxième page : aucun import partiel ; réautorisation sans doublon (transport injecté)',async()=>{
+ let expired=false;
+ const {c,connect}=fixture(p=>expired && p.endsWith('continuation_key=page%2F2') && good({},401));
+ await connect();const old=await c.sync();expired=true;
+ await assert.rejects(c.sync(),{status:401});assert.deepEqual(c.snapshot(),old);
+ await c.revoke();expired=false;await connect();const recovered=await c.sync();assert.deepEqual(recovered,old);
+ assert.deepEqual(await c.sync(),recovered);
+});

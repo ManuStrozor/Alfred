@@ -1,3 +1,4 @@
+import paging from '../../mobile/src/data/readBankPages.cjs';
 // Server-only. One instance per tester; no exports to the Expo project.
 import { randomUUID, createPrivateKey, sign } from 'node:crypto';
 
@@ -89,23 +90,11 @@ export function sandboxClient({appId,token,callback,fetcher=fetch,now=Date.now,s
       const booked=eligible.filter(b=>type && b.balance_type===type);
       allow(booked.length===1,'Solde comptable absent ou ambigu');
       const balanceCents=cents(booked[0].balance_amount,currency);
-      const rows=new Map(), seen=new Set(); let pageKey=null;
-      for(let page=0; ;page++){
-        allow(page<100,'Trop de pages ; dernier relevé conservé');
-        const q=new URLSearchParams({transaction_status:'BOOK'}); if(pageKey) q.set('continuation_key',pageKey);
-        const data=await req(path+'/transactions?'+q);
-        allow(Array.isArray(data.transactions),'Page d’opérations invalide');
-        for(const t of data.transactions){
-          if(t.status && t.status!=='BOOK')continue;
-          const item=row(t,currency), previous=rows.get(item.ref);
-          allow(!previous || (previous.day===item.day && previous.cents===item.cents),'Référence dupliquée incompatible');
-          rows.set(item.ref,item); allow(rows.size<=10000,'Relevé trop volumineux');
-        }
-        pageKey=data.continuation_key;
-        if(!pageKey)break;
-        allow(typeof pageKey==='string' && pageKey.length<=4096 && !seen.has(pageKey),'Pagination invalide');seen.add(pageKey);
-      }
-      last={currency,balanceCents,transactions:[...rows.values()],asOf:new Date(now()).toISOString()};
+      const transactions=await paging.readBankPages(async key=>{
+        const q=new URLSearchParams({transaction_status:'BOOK'}); if(key) q.set('continuation_key',key);
+        return req(path+'/transactions?'+q);
+      },t=>t.status && t.status!=='BOOK'?null:row(t,currency),r=>r.ref,(a,b)=>a.day===b.day && a.cents===b.cents);
+      last={currency,balanceCents,transactions,asOf:new Date(now()).toISOString()};
       return structuredClone(last);
     }),
     snapshot:()=>structuredClone(last),

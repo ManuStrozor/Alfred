@@ -18,7 +18,7 @@ export function DemoBankPanel({day}:{day:string}){
   }catch(e){setMsg((e instanceof Error?e.message:'Échec de la synchronisation.')+' Les données précédentes restent intactes.');}
   finally{try{setView(await store.view());}catch{setMsg('Lecture locale impossible. Referme puis rouvre la démonstration.');}setBusy(false);guard.current=false;setReset(false);}
  };
- const meta=view?.meta,allow=!!meta&&meta.status!=='revoked';
+ const meta=view?.meta,allow=!!meta&&meta.status!=='revoked'&&meta.status!=='expired';
  const button=(label:string,action:DemoAction,disabled=false)=><Cmd label={label} disabled={busy||disabled} on={()=>{void run(action)}}/>;
  return <View style={{gap:9,padding:14,backgroundColor:'#eef4f1',borderRadius:10}}>
  <Cmd label={open?'Fermer la banque fictive':'Tester la banque fictive'} disabled={busy} on={()=>{setOpen(!open);setReset(false);setMsg('');if(open){setStore(null);setView(null);}}}/>
@@ -26,14 +26,15 @@ export function DemoBankPanel({day}:{day:string}){
  <Text>Exemple isolé de tes comptes manuels. Aucune vraie banque, aucun identifiant, aucun virement. Les montants ne sont pas ajoutés à ton budget.</Text>
  {!view&&!msg&&<Text>Ouverture…</Text>}
  {view&&<>{!allow?button(meta?'Réautoriser la lecture fictive':'Autoriser la lecture fictive','connect'):button('Synchroniser le relevé','sync')}
- {!!meta&&<><Text>Autorisation : {allow?'active':'révoquée'}. {meta.status==='error'?'Dernière tentative en échec.':''}</Text>
+ {!!meta&&<><Text>Autorisation : {allow?'active':meta.status==='expired'?'expirée':'révoquée'}. {meta.status==='error'?'Dernière tentative en échec.':''}</Text>
+ {meta.status==='expired'&&<Text>Le dernier relevé est conservé. Réautorise la lecture, puis synchronise pour reprendre.</Text>}
  {meta.last?<Text>Dernier relevé réussi : {new Date(meta.last).toLocaleString('fr-FR')}. Solde comptabilisé au {meta.day.split('-').reverse().join('/')}.</Text>:<Text>Aucun relevé importé.</Text>}</>}
  {view.real!==null&&<><Text style={{fontWeight:'700'}}>Compte lié de démonstration : {formatEUR(view.real)}</Text>
  <Text>Pochette Courses : {formatEUR(view.reserve!)} sur 200,00 €</Text>
  <Text>Disponible hors pochette : {formatEUR(view.available!)}</Text><Text>Opérations importées : {view.transactions.length}</Text>
  {view.transactions.map(t=><View key={t.id} style={{gap:3}}><Text>{t.label} : {formatEUR(t.amountCents)} · {t.pocketAssignments.length?'Courses':'Sans pochette'}</Text>
  <Cmd label={(t.pocketAssignments.length?'Retirer de Courses : ':'Classer dans Courses : ')+t.label} disabled={busy} on={()=>{void run('class',t.id,!t.pocketAssignments.length)}}/></View>)}</>}
- {allow&&<>{!!meta?.revision&&button('Simuler un nouvel achat de 20 €','purchase',meta.revision>=2)}{button('Simuler une panne','failure')}{button('Révoquer la lecture fictive','revoke')}</>}
+ {allow&&<>{!!meta?.revision&&button('Simuler un nouvel achat de 20 €','purchase',meta.revision>=2)}{!!meta?.revision&&meta.revision<3&&button('Tester une expiration en cours de relevé','expire')}{button('Simuler une panne','failure')}{button('Révoquer la lecture fictive','revoke')}</>}
  {meta&&(reset?<>{button('Confirmer l’effacement de la démo','reset')}<Cmd label="Garder la démo" disabled={busy} on={()=>setReset(false)}/></>:<Cmd label="Effacer uniquement la démo" disabled={busy} on={()=>setReset(true)}/>)}</>}
  {!!msg&&<Text accessibilityLiveRegion="polite">{msg}</Text>}</>}
  </View>;

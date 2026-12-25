@@ -46,3 +46,26 @@ test('un relevé incohérent après insertion et un doublon fournisseur ne modif
  failMode='';assert.equal(await b.perform('purchase',d),1);
  }finally{db.close()}
 });
+test('J5b : expiration page 2 après un achat en page 1, reprise atomique après réautorisation, sans doublon',async()=>{
+ for(const prior of [1,2]){
+  const db=new DatabaseSync(':memory:');try{
+   let b=new DemoBankStore(dbApi(db));await b.prepare();await b.perform('connect',d);await b.perform('sync',d);
+   if(prior===2)await b.perform('purchase',d);
+   const before=await b.view();
+   await assert.rejects(b.perform('expire',d),/expirée à la page 2/);
+   b=new DemoBankStore(dbApi(db));await b.prepare();
+   let v=await b.view();assert.equal(v.meta.status,'expired');assert.equal(v.meta.pending,prior+1);
+   assert.equal(v.meta.revision,before.meta.revision);assert.equal(v.meta.last,before.meta.last);assert.deepEqual(v.transactions,before.transactions);assert.deepEqual(readings(v),readings(before));
+   for(const action of ['sync','purchase','expire'])await assert.rejects(b.perform(action,d),/autorisée/);
+   await b.perform('connect',d);assert.deepEqual(readings(await b.view()),readings(before));
+   assert.equal(await b.perform('sync',d),1);v=await b.view();assert.equal(v.meta.pending,null);
+   assert.deepEqual(readings(v),[before.real-2000,before.reserve-2000,before.available,before.transactions.length+1]);
+   assert.equal(await b.perform('sync',d),0);assert.deepEqual((await b.view()).transactions,v.transactions);
+  }finally{db.close()}
+ }
+});
+test('migration SQLite de J5a sans effacer le dernier relevé',async()=>{
+ const db=new DatabaseSync(':memory:');try{const b=new DemoBankStore(dbApi(db));await b.prepare();await b.perform('connect',d);await b.perform('sync',d);
+ const before=await b.view();db.exec('ALTER TABLE demo_snapshot DROP COLUMN pending_revision');await b.prepare();assert.deepEqual(await b.view(),before);
+ }finally{db.close()}
+});
