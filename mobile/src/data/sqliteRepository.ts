@@ -194,7 +194,7 @@ export class SqliteAlfredRepository implements AlfredRepository {
     return true;
   }
 
-  private async insertAccount(a: Account): Promise<void> {
+  protected async insertAccount(a: Account): Promise<void> {
     const t = now();
     await this.db.runAsync(
       `INSERT INTO accounts (id,name,type,currency,institution,iban_masked,
@@ -216,7 +216,7 @@ export class SqliteAlfredRepository implements AlfredRepository {
     }
   }
 
-  private async insertPocket(p: Pocket): Promise<void> {
+  protected async insertPocket(p: Pocket): Promise<void> {
     const t = now();
     await this.db.runAsync(
       `INSERT INTO pockets (id,name,color,icon,parent_id,target_cents,
@@ -228,7 +228,7 @@ export class SqliteAlfredRepository implements AlfredRepository {
     );
   }
 
-  private async insertAllocation(al: PocketAllocation): Promise<void> {
+  protected async insertAllocation(al: PocketAllocation): Promise<void> {
     const t = now();
     await this.db.runAsync(
       `INSERT INTO pocket_allocations (id,pocket_id,date,amount_cents,note,
@@ -238,7 +238,7 @@ export class SqliteAlfredRepository implements AlfredRepository {
     );
   }
 
-  private async insertTransaction(tx: Transaction): Promise<void> {
+  protected async insertTransaction(tx: Transaction): Promise<void> {
     const t = now();
     await this.db.runAsync(
       `INSERT INTO transactions (id,account_id,date,value_date,amount_cents,
