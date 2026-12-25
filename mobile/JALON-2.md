@@ -9,3 +9,5 @@ Manu a confirmé le test du jalon 1 le 24 décembre 2026 (« Test ok, on continu
 5. Les réservations sont locales et virtuelles : pas d’écriture de transaction ou de transfert, pas de banque réelle. Les tests hors connexion sont reportés.
 
 Les calculs sont en centimes et le périmètre est l’euro ; les devises hors périmètre ne sont pas incluses. Une ancienne pochette non rattachée n’est comptée qu’une fois, sur le compte principal. Le workflow du jalon vérifie la signature de l’APK de référence, l’identité Android et l’augmentation du versionCode avant publication de l’APK de test. L’essai réel sur téléphone et l’acceptation par Manu restent nécessaires avant le jalon suivant.
+
+Validation sur téléphone confirmée par Manu le 25 décembre 2026 (« Validé ! On continue »).

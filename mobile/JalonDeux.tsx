@@ -4,7 +4,8 @@ import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { openSqliteRepository } from './src/data/sqliteRepository';
 import type { AlfredRepository, AlfredData } from './src/data/repositories';
-import { euroPortfolio, setReservation, createTestAccount, createTestPocket, readCents } from './src/data/reservation';
+import { euroPortfolio, setReservation, createTestAccount, createTestPocket, readCents, recordExpense } from './src/data/reservation';
+import { newId } from './src/data/repositories';
 import { formatEUR } from './src/domain/money';
 
 function today() {
@@ -40,6 +41,20 @@ function PocketEditor({ accountId, pocketId, name, balance, available, day, save
     <Button label="Enregistrer la réserve" disabled={saving || target === null} onPress={async () => {
       if (target !== null && await save(r => setReservation(r, accountId, pocketId, target, day), 'Réserve enregistrée. Aucun mouvement bancaire.')) setDraft('');
     }}/></View>;
+}
+function Expense({row, day, save, saving}: {row: Row; day:string; save: Save; saving:boolean}) {
+  const [label,setLabel]=useState(''), [value,setValue]=useState(''), [pocket,setPocket]=useState<string|null>(null);
+  const request=useRef(''), [expanded,setExpanded]=useState(false);
+  const amount=readCents(value), reset=()=>{setExpanded(false);setLabel('');setValue('');setPocket(null);};
+  if (!expanded) return <Button label="Saisir une dépense" disabled={saving} onPress={()=>{request.current=newId('expense');setExpanded(true);}}/>;
+  return <View style={s.card}><Text style={s.heading}>Dépense sur {row.account.name}</Text>
+    <Field label="Libellé" value={label} set={setLabel}/><Field label="Montant dépensé (€)" numeric value={value} set={setValue}/>
+    <Text>Payer avec :</Text>{[{id:null,name:'Sans pochette'},...row.view.pockets].map(p=>
+      <Pressable key={p.id ?? 'no-pocket'} accessibilityRole="radio" accessibilityState={{checked:pocket===p.id}}
+        disabled={saving} style={[s.choice,pocket===p.id && s.active]} onPress={()=>setPocket(p.id)}><Text>{p.name}{pocket===p.id?' ✓':''}</Text></Pressable>)}
+    <Button label="Enregistrer la dépense" disabled={saving || !label.trim() || !amount} onPress={async()=>{
+      if (amount && await save(r=>recordExpense(r,row.account.id,pocket,amount,label,day,request.current),'Dépense enregistrée.')) reset();
+    }}/><Button label="Annuler la saisie" disabled={saving} onPress={reset}/></View>;
 }
 function AccountDetails({ row, day, save, saving }: { row: Row; day: string; save: Save; saving: boolean }) {
   const [name,setName] = useState('');
@@ -78,7 +93,7 @@ function Screen() {
   };
   return <SafeAreaView style={{flex:1,backgroundColor:'#f6f7fa'}}><StatusBar style="dark"/>
     <ScrollView contentContainerStyle={s.page} keyboardShouldPersistTaps="handled">
-      <Text style={s.kicker}>ALFRED  ·  JALON 2</Text><Text accessibilityRole="header" style={s.title}>Mes comptes</Text>
+      <Text style={s.kicker}>ALFRED  ·  JALON 3a</Text><Text accessibilityRole="header" style={s.title}>Mes comptes</Text>
       <Text style={s.note}>Les pochettes restent sur leur compte. Aucun argent ne change de compte.</Text>
       {!data && !error && <Text>Ouverture…</Text>}
       {!!rows.length && portfolio && <><View style={s.card}><Text style={s.heading}>Total des comptes en euros</Text>
@@ -100,6 +115,12 @@ function Screen() {
           }
         }}/></View>}
       {active && !adding && <AccountDetails key={active.account.id} row={active} day={day} save={save} saving={saving}/>}
+      {active && !adding && <><Expense key={active.account.id} row={active} day={day} save={save} saving={saving}/>
+        <View style={s.card}><Text style={s.heading}>Dépenses de {active.account.name}</Text>
+        {!(data?.transactions.some(t=>t.accountId===active.account.id && t.amountCents<0)) && <Text>Aucune dépense.</Text>}
+        {data?.transactions.filter(t=>t.accountId===active.account.id && t.amountCents<0).map(t=>
+          <Text key={t.id}>{t.date} · {t.label} · {formatEUR(t.amountCents)} · {t.pocketAssignments.length
+            ? active.view.pockets.find(p=>p.id===t.pocketAssignments[0]?.pocketId)?.name ?? 'Pochette archivée' : 'Sans pochette'}</Text>)}</View></>}
       {!!notice && <Text accessibilityLiveRegion="polite" style={s.note}>{notice}</Text>}
       {!!error && <Text accessibilityRole="alert" style={s.warn}>{error}</Text>}
     </ScrollView></SafeAreaView>;
