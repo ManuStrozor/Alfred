@@ -1,3 +1,4 @@
+import { bookTransfer, eraseTransfer, previewTransfer } from './src/data/bookedTransfers';
 import React, { useEffect, useRef, useState } from 'react';
 import { AppState, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
@@ -276,6 +277,37 @@ function SalaryPanel({data,rows,day,save,saving}:{data:AlfredData;rows:Row[];day
   </View>;
 }
 
+function Transfers({row,data,day,save,saving,rows}:Shared&{rows:Row[]}) {
+  const source=row.account, options=rows.filter(x=>x.account.id!==source.id);
+  const [form,setForm]=useState(false),[dest,setDest]=useState(''),[amount,setAmount]=useState(''),[label,setLabel]=useState('');
+  const key=useRef(''),v=readCents(amount),other=options.find(x=>x.account.id===dest);
+  const t={id:key.current,fromAccountId:source.id,toAccountId:dest,amountCents:v??0,date:day,label:label.trim()||'Virement entre mes comptes'};
+  let preview:ReturnType<typeof previewTransfer>|null=null,problem='';
+  if(form&&other&&v)try{preview=previewTransfer(data,t,day)}catch(e){problem=e instanceof Error?e.message:'Montant invalide.'}
+  const history=data.transfers.filter(x=>x.fromAccountId===source.id||x.toAccountId===source.id).sort((a,b)=>b.date.localeCompare(a.date)||b.id.localeCompare(a.id));
+  const names=new Map(data.accounts.map(a=>[a.id,a.name]));
+  return <View style={s.card}><Text style={s.heading}>Virements entre mes comptes</Text>
+    {form?<><Text style={s.label}>Depuis : {source.name}</Text><Text>Vers quel compte ?</Text>
+      {options.map(x=><Radio key={x.account.id} label={x.account.name} selected={dest===x.account.id} disabled={saving} run={()=>setDest(x.account.id)}/>)}
+      <Field label="Montant du virement (€)" numeric value={amount} set={setAmount}/>
+      <Field label="Libellé du virement (facultatif)" value={label} set={setLabel}/>
+      <Text style={s.note}>Date : {frenchDate(day)}. À noter seulement si le mouvement a déjà eu lieu et n’est pas inclus dans les soldes de départ. Alfred n’envoie pas d’argent.</Text>
+      {preview&&other&&<><Text style={s.label}>Après enregistrement</Text>
+        <Text>{source.name} : {formatEUR(preview.sourceBalance)} sur le compte, dont {formatEUR(preview.sourceFree)} hors pochettes.</Text>
+        <Text>{other.account.name} : {formatEUR(preview.destBalance)} sur le compte, dont {formatEUR(preview.destFree)} hors pochettes.</Text>
+        {preview.sourceFree<0&&<Text accessibilityRole="alert" style={s.warn}>Le disponible hors pochettes deviendra négatif : {formatEUR(preview.sourceFree)}. Tu peux enregistrer quand même.</Text>}</>}
+      {!!problem&&<Text accessibilityRole="alert" style={s.warn}>{problem}</Text>}
+      <Button label="Enregistrer un virement déjà effectué" disabled={saving||!preview} onPress={async()=>{if(preview&&await save(r=>bookTransfer(r,t,day),'Virement noté sur les deux comptes. Aucun ordre bancaire envoyé.'))setForm(false);}}/>
+      <Link label="Annuler" disabled={saving} run={()=>setForm(false)}/></>:options.length?
+      <Link label="Noter un virement depuis ce compte" disabled={saving} run={()=>{key.current=newId('transfer');setDest('');setLabel('');setAmount('');setForm(true);}}/>:
+      <Text style={s.note}>Ajoute un deuxième compte en euros pour noter un virement.</Text>}
+    {history.map(x=><View key={x.id} style={s.entry}><Text style={s.label}>{x.label} · {formatEUR(x.fromAccountId===source.id?-x.amountCents:x.amountCents)}</Text>
+      <Text>{names.get(x.fromAccountId)} → {names.get(x.toAccountId)} · {frenchDate(x.date)}</Text>
+      {!x.forecastOccurrenceId&&<Remove label={'Effacer le virement : '+x.label} detail="Effacer cette écriture des deux comptes et rétablir les deux soldes ? Cela n’annule pas le virement à la banque." disabled={saving}
+        remove={()=>save(r=>eraseTransfer(r,x.id,source.id,day),'Écriture effacée des deux comptes.')}/>}</View>)}
+    </View>;
+}
+
 function Screen() {
   const repo = useRef<AlfredRepository | null>(null), busy = useRef(false);
   const [data,setData] = useState<AlfredData | null>(null), [saving,setSaving] = useState(false);
@@ -310,7 +342,7 @@ function Screen() {
   };
   return <SafeAreaView style={{flex:1,backgroundColor:'#f6f7fa'}}><StatusBar style="dark"/>
     <ScrollView contentContainerStyle={s.page} keyboardShouldPersistTaps="handled">
-      <Text style={s.kicker}>ALFRED  ·  JALON 4c</Text><Text accessibilityRole="header" style={s.title}>Mes comptes</Text>
+      <Text style={s.kicker}>ALFRED  ·  JALON 4d</Text><Text accessibilityRole="header" style={s.title}>Mes comptes</Text>
       <Text style={s.note}>Tes pochettes répartissent ton budget. Elles ne déplacent pas ton argent.</Text>
       {data&&<Link label="Actualiser les échéances" disabled={saving} run={()=>{void refresh()}}/>}
       {!data && !error && <Text>Ouverture…</Text>}
@@ -336,8 +368,9 @@ function Screen() {
         <View style={s.card}><Text style={s.heading}>{active.account.name}</Text><Figures real={active.view.real} reserved={active.view.totalReservedCents} available={active.view.unallocatedCents}/>
           {active.view.unallocatedCents<0&&<Text accessibilityRole="alert" style={s.warn}>Le disponible hors pochettes est négatif.</Text>}
           <Remove key={active.account.id} label={'Supprimer le compte '+active.account.name}
-            detail="Le compte doit être vide de dépenses, pochettes et prévisions. Son solde de départ, ses confirmations de période et son éventuel réglage de paie seront effacés d’Alfred. Les autres comptes ne changent pas." disabled={saving}
+            detail="Le compte doit être vide de dépenses, virements, pochettes et prévisions. Son solde de départ, ses confirmations de période et son éventuel réglage de paie seront effacés d’Alfred. Les autres comptes ne changent pas." disabled={saving}
             remove={()=>save(r=>r.removeCreated('account',active.account.id,active.account.id),'Compte supprimé.')}/></View>
+        <Transfers key={'transfers:'+active.account.id} row={active} rows={rows} data={data} day={day} save={save} saving={saving}/>
         <Expense key={'expense:'+active.account.id} row={active} data={data} day={day} save={save} saving={saving}/>
         <PocketList key={'pockets:'+active.account.id} row={active} data={data} day={day} save={save} saving={saving}/>
         <SalaryPanel rows={rows} data={data} day={day} save={save} saving={saving}/>

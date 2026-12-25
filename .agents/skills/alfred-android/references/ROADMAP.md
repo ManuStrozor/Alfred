@@ -1,5 +1,5 @@
 # Alfred Android | Feuille de route
-**État actuel :** J0 à J4b corrigé validés par Manu ; J4c à tester sur son téléphone. L’objectif n’est pas de refaire une maquette, ni de réécrire les modules existants. Un seul parcours démontré puis accepté avant d’en ouvrir un autre.
+**État actuel :** J0 à J4c validés par Manu ; J4d à tester sur son téléphone. L’objectif n’est pas de refaire une maquette, ni de réécrire les modules existants. Un seul parcours démontré puis accepté avant d’en ouvrir un autre.
 
 ## Point de départ
 Référence documentaire : [dépôt à la révision f6e3204](https://github.com/ManuStrozor/Alfred/tree/f6e320471d9f60a32129acac29557dd1f5abbd73). Sources : README.md, mobile/README.md, mobile/package.json et mobile/tests/pockets-pay.test.ts. La version Android 0.2.0 déclare Expo/React Native et SQLite v3. Les commandes et exemples ci-dessous sont un protocole, pas un compte rendu de tests exécutés aujourd’hui.
@@ -37,4 +37,6 @@ J3c : à la paie confirmée, les pochettes mensuelles du compte choisi reviennen
 
 Le J4b corrigé réserve le montant de toutes les semaines jusqu’à la prochaine paie en ne rendant disponible que la semaine active ; une échéance annuelle de 600 € est provisionnée à raison de 50 € par mois.
 
-**J4c — objectifs d’épargne, en attente de validation de Manu.** Alimentation manuelle ou cumulative à la paie du seul compte concerné, cible et progression distinctes du solde réel. [Scénario téléphone](../../../../mobile/JALON-4c.md). Ensuite uniquement après validation : J4d transferts, J4e intérêts, J5 banque en lecture seule, J6 parité puis finitions.
+**J4c — objectifs d’épargne, validé par Manu le 25/12/2026.** Alimentation manuelle ou cumulative à la paie du seul compte concerné, cible et progression distinctes du solde réel. [Scénario téléphone](../../../../mobile/JALON-4c.md). 
+
+**J4d — virements déjà effectués entre comptes EUR, en attente du test téléphone.** Un seul enregistrement pour les deux soldes, ni dépense ni revenu. [Scénario téléphone](../../../../mobile/JALON-4d.md). Après validation uniquement : J4e intérêts, J5 banque en lecture seule, J6 parité puis finitions.
