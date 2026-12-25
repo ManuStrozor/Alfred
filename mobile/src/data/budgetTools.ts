@@ -86,6 +86,6 @@ export function checkRemoval(d:AlfredData,kind:Removable,account:string,id:strin
     if(account!==id)throw Error('Compte différent.');
     if(d.transactions.some(t=>t.accountId===id)||d.pockets.some(owns)||
       d.recurring.some(f=>[f.accountId,f.fromAccountId,f.toAccountId].includes(id)))throw Error('Supprime d’abord les dépenses, les pochettes et les prévisions de ce compte.');
-    if(d.transfers.some(t=>t.toAccountId===id||t.fromAccountId===id)||d.accounts.some(x=>x.savingsRules.some(r=>r.accountId===id||r.overflowAccountId===id)))throw Error('Ce compte est utilisé par un transfert ou une règle d’épargne. Il est conservé.');
+    if(d.transfers.some(t=>t.toAccountId===id||t.fromAccountId===id)||d.accounts.some(x=>x.id!==id&&x.savingsRules.some(r=>r.accountId===id||r.overflowAccountId===id)))throw Error('Ce compte est utilisé par un transfert ou une règle d’épargne. Il est conservé.');
   }
 }

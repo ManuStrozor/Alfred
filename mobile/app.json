@@ -5,14 +5,14 @@
         "backgroundColor": "#0d0d1a"
       },
       "package": "fr.manu.alfred.jalon1",
-      "versionCode": 13
+      "versionCode": 14
     },
     "backgroundColor": "#0d0d1a",
     "ios": {
       "bundleIdentifier": "fr.manu.alfred",
       "supportsTablet": false
     },
-    "name": "Alfred J4d",
+    "name": "Alfred J4e",
     "orientation": "portrait",
     "plugins": [
       "expo-sqlite"
@@ -20,6 +20,6 @@
     "scheme": "alfred-jalon1",
     "slug": "alfred-mobile",
     "userInterfaceStyle": "dark",
-    "version": "0.2.9"
+    "version": "0.2.10"
   }
 }

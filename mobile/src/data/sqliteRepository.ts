@@ -405,7 +405,7 @@ export class SqliteAlfredRepository implements AlfredRepository {
         await run('UPDATE recurring_forecasts SET pocket_id=NULL WHERE pocket_id=?');await run('DELETE FROM pockets WHERE id=?');
       }else{
         if((await this.db.getAllAsync('SELECT 1 FROM bank_account_links WHERE account_id=? LIMIT 1',[id])).length)throw Error('Un lien bancaire utilise ce compte.');
-        await run('DELETE FROM envelope_periods WHERE account_id=?');await run('DELETE FROM salary_setup WHERE account_id=?');await run('DELETE FROM accounts WHERE id=?');
+        await run('DELETE FROM envelope_periods WHERE account_id=?');await run('DELETE FROM salary_setup WHERE account_id=?');await run('DELETE FROM savings_rules WHERE account_id=?');await run('DELETE FROM accounts WHERE id=?');
       }
     });
   }

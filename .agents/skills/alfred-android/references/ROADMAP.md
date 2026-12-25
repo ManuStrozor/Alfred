@@ -1,5 +1,5 @@
 # Alfred Android | Feuille de route
-**État actuel :** J0 à J4c validés par Manu ; J4d à tester sur son téléphone. L’objectif n’est pas de refaire une maquette, ni de réécrire les modules existants. Un seul parcours démontré puis accepté avant d’en ouvrir un autre.
+**État actuel :** J0 à J4d validés par Manu ; J4e à tester sur son téléphone. L’objectif n’est pas de refaire une maquette, ni de réécrire les modules existants. Un seul parcours démontré puis accepté avant d’en ouvrir un autre.
 
 ## Point de départ
 Référence documentaire : [dépôt à la révision f6e3204](https://github.com/ManuStrozor/Alfred/tree/f6e320471d9f60a32129acac29557dd1f5abbd73). Sources : README.md, mobile/README.md, mobile/package.json et mobile/tests/pockets-pay.test.ts. La version Android 0.2.0 déclare Expo/React Native et SQLite v3. Les commandes et exemples ci-dessous sont un protocole, pas un compte rendu de tests exécutés aujourd’hui.
@@ -39,4 +39,6 @@ Le J4b corrigé réserve le montant de toutes les semaines jusqu’à la prochai
 
 **J4c — objectifs d’épargne, validé par Manu le 25/12/2026.** Alimentation manuelle ou cumulative à la paie du seul compte concerné, cible et progression distinctes du solde réel. [Scénario téléphone](../../../../mobile/JALON-4c.md). 
 
-**J4d — virements déjà effectués entre comptes EUR, en attente du test téléphone.** Un seul enregistrement pour les deux soldes, ni dépense ni revenu. [Scénario téléphone](../../../../mobile/JALON-4d.md). Après validation uniquement : J4e intérêts, J5 banque en lecture seule, J6 parité puis finitions.
+**J4d — virements déjà effectués entre comptes EUR, validé par Manu le 25/12/2026.** Un seul enregistrement pour les deux soldes, ni dépense ni revenu. [Scénario téléphone](../../../../mobile/JALON-4d.md). Après validation uniquement : J4e intérêts, J5 banque en lecture seule, J6 parité puis finitions.
+
+**J4e — Livret à quinzaine :** taux datés saisis, intérêts estimés et versements mensuels hypothétiques, sans créditer les comptes. [Test sur téléphone](../../../../mobile/JALON-4e.md). Attendre la validation de Manu avant J5.

@@ -1,3 +1,6 @@
+import { bookOutlook, createBook, saveBookRate } from './src/data/savingsBook';
+import { isCivilDate } from './src/domain/dates';
+import { quinzaineStart } from './src/domain/interest';
 import { bookTransfer, eraseTransfer, previewTransfer } from './src/data/bookedTransfers';
 import React, { useEffect, useRef, useState } from 'react';
 import { AppState, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
@@ -308,10 +311,37 @@ function Transfers({row,data,day,save,saving,rows}:Shared&{rows:Row[]}) {
     </View>;
 }
 
+function SavingsBook({row,data,day,save,saving}:Shared){
+ const a=row.account,[amount,setAmount]=useState('0'), [edit,setEdit]=useState(false),[rate,setRate]=useState(''),[from,setFrom]=useState('');
+ const monthly=readCents(amount),bps=readCents(rate);
+ let projection:ReturnType<typeof bookOutlook>|null=null;
+ try{if(monthly!==null&&a.savingsRules.length)projection=bookOutlook(data,a,day,monthly)}catch{}
+ const dateOK=isCivilDate(from)&&['01','16'].includes(from.slice(-2))&&from>=quinzaineStart(a.openingDate);
+ return <View style={s.card}><Text style={s.heading}>Mon livret · intérêts estimés</Text>
+   <Text style={s.note}>Calcul par quinzaine au taux que tu renseignes. Une estimation ne crédite jamais le compte.</Text>
+   {a.savingsRules.map(r=><View key={r.id} style={s.entry}><Text>{euroInput(r.rateBps)} % à partir du {frenchDate(r.effectiveFrom)}</Text>
+     <Remove label={'Effacer le taux du '+frenchDate(r.effectiveFrom)} detail="Supprimer cette date de taux ? Les estimations seront recalculées, pas le solde réel." disabled={saving} remove={()=>save(repo=>saveBookRate(repo,a.id,r.effectiveFrom,null),'Taux effacé.')}/></View>)}
+   {edit?<><Field label="Taux annuel (%)" value={rate} set={setRate} numeric/>
+     <Field label="Date d’effet du taux (AAAA-MM-JJ)" value={from} set={setFrom}/>
+     <Text style={s.note}>Le 1er ou le 16. Une date déjà enregistrée est corrigée ; les autres restent inchangées.</Text>
+     <Button label="Enregistrer le taux" disabled={saving||bps===null||bps>10000||!dateOK} onPress={async()=>{if(bps!==null&&await save(r=>saveBookRate(r,a.id,from,bps),'Taux enregistré.'))setEdit(false)}}/>
+     <Link label="Annuler" disabled={saving} run={()=>setEdit(false)}/></>:<Link label="Ajouter ou corriger un taux" disabled={saving} run={()=>{setRate('');setFrom(quinzaineStart(day));setEdit(true)}}/>}
+   {a.savingsRules.length===0?<Text>Renseigne un taux pour obtenir une estimation.</Text>:<>
+     <Text style={s.heading}>Simuler l’année prochaine</Text>
+     <Field label="Versement mensuel simulé (€)" numeric value={amount} set={setAmount}/>
+     {projection?<><Text>Intérêts estimés au 31/12/{projection.year} : {formatEUR(projection.annualInterest)}.</Text>
+       <Text style={s.note}>À partir des opérations notées, sans autre mouvement cette année. En cas de début de suivi en cours d’année, le solde de départ produit des intérêts à partir de la quinzaine suivante. Les quinzaines sans taux valent zéro.</Text>
+       <Text style={s.label}>Scénario au 31/12/{projection.next}</Text>
+       <Text>Capital de départ : {formatEUR(projection.real)}. Versements simulés : {formatEUR(projection.paid)}.</Text>
+       <Text>Intérêts bruts simulés : {formatEUR(projection.interest)}</Text><Text style={s.amount}>Solde simulé : {formatEUR(projection.projected)}</Text>
+       <Text style={s.note}>Hypothèses : ton solde actuel est déjà sur le livret au 1er janvier ; versements le 1er de chaque mois, rémunérés dès le 16. Les taux saisis s’appliquent jusqu’au suivant. Hors fiscalité et plafonds, sans ajouter les intérêts estimés de cette année. Aucun versement enregistré.</Text></>:<Text style={s.warn}>Indique un montant valide pour cette simulation.</Text>}</>}
+ </View>;
+}
 function Screen() {
   const repo = useRef<AlfredRepository | null>(null), busy = useRef(false);
   const [data,setData] = useState<AlfredData | null>(null), [saving,setSaving] = useState(false);
   const [selected,setSelected] = useState(''), [adding,setAdding] = useState(false);
+  const [book,setBook]=useState(false),[rate,setRate]=useState('');
   const [name,setName] = useState(''), [opening,setOpening] = useState('');
   const [error,setError] = useState(''), [notice,setNotice] = useState('');
   const [day,setDay]=useState(today);
@@ -342,7 +372,7 @@ function Screen() {
   };
   return <SafeAreaView style={{flex:1,backgroundColor:'#f6f7fa'}}><StatusBar style="dark"/>
     <ScrollView contentContainerStyle={s.page} keyboardShouldPersistTaps="handled">
-      <Text style={s.kicker}>ALFRED  ·  JALON 4d</Text><Text accessibilityRole="header" style={s.title}>Mes comptes</Text>
+      <Text style={s.kicker}>ALFRED  ·  JALON 4e</Text><Text accessibilityRole="header" style={s.title}>Mes comptes</Text>
       <Text style={s.note}>Tes pochettes répartissent ton budget. Elles ne déplacent pas ton argent.</Text>
       {data&&<Link label="Actualiser les échéances" disabled={saving} run={()=>{void refresh()}}/>}
       {!data && !error && <Text>Ouverture…</Text>}
@@ -355,21 +385,24 @@ function Screen() {
             <Text style={s.label}>{account.name}{active?.account.id===account.id ? '  ✓' : ''}</Text></Pressable>)}
           <Button label={adding ? 'Fermer le formulaire' : 'Ajouter un compte'} disabled={saving} onPress={()=>setAdding(!adding)}/></View></>}
       {data && (!rows.length || adding) && <View style={s.card}><Text style={s.heading}>Nouveau compte en euros</Text>
+        <View style={s.chips}><Radio label="Compte courant" selected={!book} disabled={saving} run={()=>setBook(false)}/><Radio label="Livret à quinzaine" selected={book} disabled={saving} run={()=>setBook(true)}/></View>
+        {book&&<><Field label="Taux annuel du livret (%)" value={rate} numeric set={setRate}/><Text style={s.note}>Taux à renseigner, pas un taux officiel fourni par Alfred. Le livret est un compte réel, pas une pochette.</Text></>}
         <Field label="Nom du compte" value={name} set={setName}/>
         <Field label="Solde réel de départ (€)" numeric value={opening} set={setOpening}/>
-        <Button label="Créer le compte" disabled={saving || !name.trim() || initial===null} onPress={async () => {
+        <Button label="Créer le compte" disabled={saving || !name.trim() || initial===null || (book&&(initial<0||readCents(rate)===null||readCents(rate)!>10000))} onPress={async () => {
           if (initial===null) return;
           let id='';
-          if (await save(async r=>{ id=await createTestAccount(r,name,initial,day); }, 'Compte créé.')) {
-            setSelected(id);setAdding(false);setName('');setOpening('');
+          if (await save(async r=>{ id=book?await createBook(r,name,initial,day,readCents(rate)!):await createTestAccount(r,name,initial,day); }, 'Compte créé.')) {
+            setSelected(id);setAdding(false);setName('');setOpening('');setBook(false);setRate('');
           }
         }}/></View>}
       {active&&data&&!adding&&<>
         <View style={s.card}><Text style={s.heading}>{active.account.name}</Text><Figures real={active.view.real} reserved={active.view.totalReservedCents} available={active.view.unallocatedCents}/>
           {active.view.unallocatedCents<0&&<Text accessibilityRole="alert" style={s.warn}>Le disponible hors pochettes est négatif.</Text>}
           <Remove key={active.account.id} label={'Supprimer le compte '+active.account.name}
-            detail="Le compte doit être vide de dépenses, virements, pochettes et prévisions. Son solde de départ, ses confirmations de période et son éventuel réglage de paie seront effacés d’Alfred. Les autres comptes ne changent pas." disabled={saving}
+            detail="Le compte doit être vide de dépenses, virements, pochettes et prévisions. Son solde de départ, ses taux, ses confirmations de période et son éventuel réglage de paie seront effacés d’Alfred. Les autres comptes ne changent pas." disabled={saving}
             remove={()=>save(r=>r.removeCreated('account',active.account.id,active.account.id),'Compte supprimé.')}/></View>
+        {active.account.type==='regulated_savings'&&<SavingsBook key={'book:'+active.account.id} row={active} data={data} day={day} save={save} saving={saving}/>}
         <Transfers key={'transfers:'+active.account.id} row={active} rows={rows} data={data} day={day} save={save} saving={saving}/>
         <Expense key={'expense:'+active.account.id} row={active} data={data} day={day} save={save} saving={saving}/>
         <PocketList key={'pockets:'+active.account.id} row={active} data={data} day={day} save={save} saving={saving}/>
