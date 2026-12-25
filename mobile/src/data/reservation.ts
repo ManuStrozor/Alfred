@@ -1,5 +1,5 @@
 import { balanceAt } from '../domain/forecast.ts';
-import { pocketReserveSummary } from '../domain/pockets.ts';
+import { envelopeFigures } from './monthly.ts';
 import { assertCents } from '../domain/money.ts';
 import type { CivilDate } from '../domain/dates.ts';
 import { newId, toForecastInput } from './repositories.ts';
@@ -14,9 +14,9 @@ export function reservationView(data: AlfredData, accountId: string, today: Civi
   if (!account || account.currency !== 'EUR') throw new Error('Compte en euros indisponible.');
   const pockets = data.pockets.filter(p => !p.archivedAt && (p.accountId ?? primary?.id) === accountId);
   const real = balanceAt(toForecastInput(data), accountId, today);
-  return { real, pockets, ...pocketReserveSummary({ accountId, accountBalanceCents: real, pockets,
-    allocations: data.allocations.filter(a => a.date <= today),
-    transactions: data.transactions.filter(t => t.accountId === accountId && t.date <= today) }) };
+  const balances=pockets.map(p=>({pocketId:p.id,balanceCents:envelopeFigures(data,p,today).left}));
+  const totalReservedCents=balances.reduce((n,b)=>assertCents(n+Math.max(0,b.balanceCents)),0);
+  return {real,pockets,balances,totalReservedCents,unallocatedCents:assertCents(real-totalReservedCents)};
 }
 
 /** Montant final, non un ajout : ressaisir la même valeur ne crée pas de ligne. */

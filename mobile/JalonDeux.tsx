@@ -10,6 +10,8 @@ import { charges, matchCharge } from './src/data/reconciliation';
 import type { BudgetFrequency, Pocket, Transaction } from './src/domain/types';
 import { rhythm, suggestions, envelopeFigures, saveEnvelope, resolveEnvelope, recordMatched, reassign } from './src/data/envelopes';
 import type { Choice } from './src/data/envelopes';
+import { inferFundsMonth } from './src/domain/period';
+import { monthKeyOf, addMonths } from './src/domain/dates';
 import { formatEUR } from './src/domain/money';
 
 function today() {
@@ -58,7 +60,7 @@ function PocketForm({row,data,day,save,saving,pocket,close}:{pocket?:Pocket;clos
     <Field label="Budget de la pochette (€)" numeric value={budget} set={setBudget}/>
     <Text style={s.label}>Fréquence du budget</Text><View style={s.chips}>{(Object.keys(rhythm) as BudgetFrequency[]).map(k=>
       <Radio key={k} label={rhythm[k]} selected={frequency===k} disabled={saving} run={()=>setFrequency(k)}/>)}</View>
-    <Text style={s.note}>La fréquence décrit le budget. Il ne se renouvelle pas encore automatiquement.</Text>
+    <Text style={s.note}>À la paie confirmée, les budgets mensuels repartent au montant prévu. Les autres fréquences ne sont pas renouvelées dans cette version.</Text>
     <Field label="Mots à reconnaître (séparés par des virgules)" value={rules} set={setWords}/>
     <Text style={s.note}>Par exemple : « Free, Freebox » pour Internet. Alfred cherche ces mots dans le libellé ou la catégorie, sur ce compte seulement.</Text>
     {free!==null&&free<0&&<Text accessibilityRole="alert" style={s.warn}>Le disponible hors pochettes passera à {formatEUR(free)}. Tu peux quand même enregistrer.</Text>}
@@ -75,7 +77,7 @@ function PocketList(props:Shared){
       return editor===p.id?<PocketForm key={p.id} pocket={p} {...props} close={()=>setEditor(null)}/>:
         <View key={p.id} style={s.entry}><Text style={s.heading}>{p.name}</Text>
           <Text>{p.budgetFrequency?rhythm[p.budgetFrequency]+' · ':''}Budget : {formatEUR(f.funded)}</Text>
-          <Text>Dépensé : {formatEUR(f.spent)}</Text><Text style={s.label}>{f.left<0?'Budget dépassé de '+formatEUR(-f.left):'Reste dans la pochette : '+formatEUR(f.left)}</Text>
+          <Text>Dépensé sur la période : {formatEUR(f.spent)}</Text><Text style={s.label}>{f.left<0?'Budget dépassé de '+formatEUR(-f.left):'Reste dans la pochette : '+formatEUR(f.left)}</Text>
           <Link label={'Modifier '+p.name} disabled={saving} run={()=>setEditor(p.id)}/></View>})}
     {editor==='new'?<PocketForm {...props} close={()=>setEditor(null)}/>:!editor&&<Button label="Ajouter une pochette" disabled={saving} onPress={()=>setEditor('new')}/>}
   </View>;
@@ -121,6 +123,41 @@ function History(props:Shared){
       {paid?<Link label="Dissocier sans supprimer le paiement" disabled={saving} run={()=>{void save(r=>matchCharge(r,row.account.id,f.id,paid.id,true),'Lien retiré, paiement conservé.')}}/>:
       choices.map((t,i)=><Link key={t.id} disabled={saving} label={'Associer au paiement '+(i+1)+' : '+t.label+' · '+t.date} run={()=>{void save(r=>matchCharge(r,row.account.id,f.id,t.id),'Associé, aucun nouveau débit.')}}/>)}</View>)}</View>;
 }
+function PayPeriod({row,data,day,save,saving}:Shared) {
+  const accountId=row.account.id, current=monthKeyOf(day), next=addMonths(current,1);
+  const monthly=row.view.pockets.filter(p=>p.budgetFrequency==='monthly');
+  const latest=(data.renewals??[]).filter(e=>e.accountId===accountId).sort((a,b)=>b.month.localeCompare(a.month))[0];
+  const [mode,setMode]=useState<'closed'|'preview'|'undo'>('closed');
+  const [month,choose]=useState(()=>inferFundsMonth(day));
+  const monthLabel=(m:string)=>['janvier','février','mars','avril','mai','juin','juillet','août','septembre','octobre','novembre','décembre'][Number(m.slice(5))-1]+' '+m.slice(0,4);
+  if(!monthly.length&&!latest)return null;
+  const lines=monthly.map(p=>({p,...envelopeFigures(data,p,day)}));
+  const blocked=!!latest&&(latest.month>=month||latest.day>=day);
+  const newAvailable=lines.reduce((n,x)=>n+Math.max(0,x.left)-x.funded,row.view.unallocatedCents);
+  return <View style={s.card}><Text style={s.heading}>De paie à paie</Text>
+    {latest&&<Text>Période confirmée : {monthLabel(latest.month)}.</Text>}
+    {mode==='closed'?<>
+      {!!monthly.length&&<Button label="Ma paie est arrivée" disabled={saving||latest?.day===day} onPress={()=>{choose(inferFundsMonth(day));setMode('preview')}}/>}
+      {latest&&<Link label="Annuler la dernière confirmation" run={()=>setMode('undo')} disabled={saving}/>}
+    </>:mode==='preview'?<>
+      <Text style={s.label}>Quel mois cette paie finance-t-elle ?</Text>
+      <View style={s.chips}>{[current,next].map(m=><Radio key={m} label={monthLabel(m)} selected={month===m} disabled={saving} run={()=>choose(m)}/>)}</View>
+      <Text>Seules les pochettes mensuelles de {row.account.name} repartent à leur budget. Aucun salaire ni mouvement bancaire ne sera ajouté.</Text>
+      {lines.map(x=><Text key={x.p.id}>{x.p.name} : {formatEUR(x.left)} → {formatEUR(x.funded)}</Text>)}
+      <Text style={s.label}>Disponible hors pochettes après confirmation : {formatEUR(newAvailable)}</Text>
+      {newAvailable<0&&<Text accessibilityRole="alert" style={s.warn}>Le disponible sera négatif. Tu peux confirmer quand même.</Text>}
+      {blocked&&<Text>Cette période ou une plus récente a déjà été confirmée.</Text>}
+      <Button label="Confirmer le renouvellement" disabled={saving||blocked||!lines.length} onPress={async()=>{
+        if(await save(r=>r.confirmMonthly(accountId,day,month),'Pochettes mensuelles renouvelées. Solde bancaire inchangé.'))setMode('closed');
+      }}/><Link label="Annuler" disabled={saving} run={()=>setMode('closed')}/>
+    </>:latest?<>
+      <Text>Annuler le renouvellement de {monthLabel(latest.month)} ? Les dépenses restent dans ton historique.</Text>
+      <Button label="Oui, annuler le renouvellement" disabled={saving} onPress={async()=>{
+        if(await save(r=>r.cancelMonthly(accountId,latest.month),'Renouvellement annulé, dépenses conservées.'))setMode('closed');
+      }}/><Link label="Conserver la période" disabled={saving} run={()=>setMode('closed')}/>
+    </>:null}</View>;
+}
+
 function Screen() {
   const repo = useRef<AlfredRepository | null>(null), busy = useRef(false);
   const [data,setData] = useState<AlfredData | null>(null), [saving,setSaving] = useState(false);
@@ -145,7 +182,7 @@ function Screen() {
   };
   return <SafeAreaView style={{flex:1,backgroundColor:'#f6f7fa'}}><StatusBar style="dark"/>
     <ScrollView contentContainerStyle={s.page} keyboardShouldPersistTaps="handled">
-      <Text style={s.kicker}>ALFRED  ·  JALON 3b</Text><Text accessibilityRole="header" style={s.title}>Mes comptes</Text>
+      <Text style={s.kicker}>ALFRED  ·  JALON 3c</Text><Text accessibilityRole="header" style={s.title}>Mes comptes</Text>
       <Text style={s.note}>Tes pochettes répartissent ton budget. Elles ne déplacent pas ton argent.</Text>
       {!data && !error && <Text>Ouverture…</Text>}
       {!!rows.length && portfolio && <>{rows.length>1&&<View style={s.card}><Text style={s.heading}>Total des comptes en euros</Text>
@@ -171,6 +208,7 @@ function Screen() {
           {active.view.unallocatedCents<0&&<Text accessibilityRole="alert" style={s.warn}>Le disponible hors pochettes est négatif.</Text>}</View>
         <Expense key={'expense:'+active.account.id} row={active} data={data} day={day} save={save} saving={saving}/>
         <PocketList key={'pockets:'+active.account.id} row={active} data={data} day={day} save={save} saving={saving}/>
+        <PayPeriod key={'pay:'+active.account.id} row={active} data={data} day={day} save={save} saving={saving}/>
         <History key={'history:'+active.account.id} row={active} data={data} day={day} save={save} saving={saving}/>
       </>}
       {!!notice && <Text accessibilityLiveRegion="polite" style={s.note}>{notice}</Text>}

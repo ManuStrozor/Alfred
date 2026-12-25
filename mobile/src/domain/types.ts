@@ -72,6 +72,8 @@ export type BudgetFrequency = typeof BUDGET_FREQUENCIES[number];
 export interface Pocket {
   /** Rythme annoncé par l'utilisateur. Aucune réalimentation implicite. */
   budgetFrequency?: BudgetFrequency;
+  /** Budget configuré, distinct du solde disponible et des allocations cumulées. */
+  budgetCents?: Cents;
   id: string;
   name: string;
   color: string;
@@ -293,6 +295,7 @@ export function validateRecurringForecast(f: RecurringForecast): RecurringForeca
 }
 
 export function validatePocket(pocket: Pocket): Pocket {
+  if (pocket.budgetCents !== undefined && assertCents(pocket.budgetCents) < 0) throw Error("Budget négatif.");
   if (pocket.budgetFrequency && !BUDGET_FREQUENCIES.includes(pocket.budgetFrequency))
     throw new Error('Fréquence de pochette inconnue.');
   if (!pocket.id) throw new Error('Pochette sans identifiant.');

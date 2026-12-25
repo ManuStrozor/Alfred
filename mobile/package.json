@@ -30,8 +30,8 @@
     "android": "expo start --android",
     "ios": "expo start --ios",
     "start": "expo start",
-    "test": "node --test tests/domain.test.ts tests/repositories.test.ts tests/period.test.ts tests/pockets-pay.test.ts tests/ui.test.ts tests/reservation.test.mjs tests/portfolio.test.mjs tests/expense.test.mjs tests/match.test.mjs tests/envelopes.test.mjs",
+    "test": "node --test tests/domain.test.ts tests/repositories.test.ts tests/period.test.ts tests/pockets-pay.test.ts tests/ui.test.ts tests/reservation.test.mjs tests/portfolio.test.mjs tests/expense.test.mjs tests/match.test.mjs tests/envelopes.test.mjs tests/monthly.test.mjs",
     "typecheck": "tsc --noEmit"
   },
-  "version": "0.2.4"
+  "version": "0.2.5"
 }

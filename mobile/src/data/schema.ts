@@ -185,4 +185,13 @@ export const MIGRATIONS: { version: number; sql: string }[] = [
   { version: 2, sql: MIGRATION_V2 },
   { version: 3, sql: MIGRATION_V3 },
   { version: 4, sql: 'ALTER TABLE pockets ADD COLUMN budget_frequency TEXT;' },
+  { version: 5, sql: `
+ALTER TABLE pockets ADD COLUMN budget_cents INTEGER CHECK (budget_cents >= 0);
+-- J3b displayed the configured budget as gross allocations, not the unspent amount.
+UPDATE pockets SET budget_cents=MAX(0,COALESCE((SELECT SUM(a.amount_cents) FROM pocket_allocations a WHERE a.pocket_id=pockets.id),0))
+ WHERE budget_frequency IS NOT NULL;
+CREATE TABLE envelope_periods (
+  account_id TEXT NOT NULL REFERENCES accounts(id), month TEXT NOT NULL, day TEXT NOT NULL,
+  snapshot TEXT NOT NULL, PRIMARY KEY(account_id,month), UNIQUE(account_id,day)
+);` },
 ];

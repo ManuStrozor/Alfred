@@ -13,24 +13,21 @@ export function suggestions(name:string):string[] {
     default:return [];
   }
 }
-export function envelopeFigures(d:AlfredData,p:Pocket,day:string) {
-  const funded=d.allocations.filter(a=>a.pocketId===p.id&&a.date<=day).reduce((n,a)=>assertCents(n+a.amountCents),0);
-  const spent=d.transactions.filter(t=>t.amountCents<0&&t.date<=day).reduce((n,t)=>t.pocketAssignments.filter(a=>a.pocketId===p.id).reduce((k,a)=>assertCents(k+a.amountCents),n),0);
-  return {funded,spent,left:assertCents(funded-spent)};
-}
+export { envelopeFigures } from './monthly.ts';
+import { envelopeFigures } from './monthly.ts';
 export type EnvelopeForm={id:string;name:string;budget:number;frequency:BudgetFrequency;words:string[]};
 export async function saveEnvelope(r:AlfredRepository,accountId:string,form:EnvelopeForm,day:string,isNew:boolean) {
   if(!form.name.trim()||!form.id||assertCents(form.budget)<0||!Object.hasOwn(rhythm,form.frequency))throw Error('Vérifie le nom, le budget et la fréquence.');
   const d=await r.loadAll(), view=reservationView(d,accountId,day), old=view.pockets.find(p=>p.id===form.id);
   if(!isNew&&!old)throw Error('Pochette introuvable sur ce compte.');
-  const p:Pocket={...(old??{id:form.id,accountId,color:'#146047'}),name:form.name.trim(),budgetFrequency:form.frequency,
+  const p:Pocket={...(old??{id:form.id,accountId,color:'#146047'}),name:form.name.trim(),budgetFrequency:form.frequency,budgetCents:form.budget,
     merchantPatterns:[...new Map(form.words.map(w=>[normalizeMerchant(w),w.trim()])).entries()].filter(([key])=>key).map(([,value])=>value)};
   if(isNew && old) {
     if(old.name===p.name && envelopeFigures(d,old,day).funded===form.budget && old.budgetFrequency===form.frequency &&
        JSON.stringify(old.merchantPatterns??[])===JSON.stringify(p.merchantPatterns)) return;
     throw Error('Cette pochette existe déjà.');
   }
-  const {funded,spent}=envelopeFigures(d,p,day), delta=assertCents(form.budget-funded);
+  const {funded,spent}=old?envelopeFigures(d,old,day):{funded:0,spent:0}, delta=assertCents(form.budget-funded);
   const adjustment=delta?{id:newId('allocation'),pocketId:p.id,amountCents:delta,date:day,source:'manual' as const,note:'Budget de la pochette'}:undefined;
   const draft={...d,pockets:[...d.pockets.filter(x=>x.id!==p.id),p],allocations:adjustment?[...d.allocations,adjustment]:d.allocations};
   assertCents(form.budget-spent);euroPortfolio(draft,day);

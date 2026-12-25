@@ -15,7 +15,11 @@ import type { ForecastInput } from '../domain/forecast.ts';
  * Le domaine reste pur : aucun import UI/DB dans src/domain.
  */
 
+import { planMonthly } from './monthly.ts';
+import type { MonthlyRenewal } from './monthly.ts';
+
 export interface AlfredData {
+  renewals?: MonthlyRenewal[];
   accounts: Account[];
   pockets: Pocket[];
   allocations: PocketAllocation[];
@@ -43,6 +47,8 @@ export interface AlfredRepository {
   loadAll(): Promise<AlfredData>;
   /** Insère le seed si la base est vide. Retourne true si seed appliqué. */
   seedIfEmpty(seed: AlfredData): Promise<boolean>;
+  confirmMonthly(accountId:string, day:string, month:string):Promise<void>;
+  cancelMonthly(accountId:string, month:string):Promise<void>;
   addAccount(account: Account): Promise<void>;
   updateAccount(account: Account): Promise<void>;
   /** Préférences d'interface locales (JSON), null si jamais réglées. */
@@ -184,6 +190,15 @@ export class MemoryAlfredRepository implements AlfredRepository {
     this.mutate(() => { list.splice(index, 1); });
   }
 
+  async confirmMonthly(accountId:string, day:string, month:string) {
+    this.mutate(()=>{const e=planMonthly(this.data,accountId,day,month); if(e)(this.data.renewals??=[]).push(e);});
+  }
+  async cancelMonthly(accountId:string, month:string) {
+    this.mutate(()=>{const rows=this.data.renewals??[];
+      if(rows.some(e=>e.accountId===accountId && e.month>month))throw Error('Seule la dernière paie peut être annulée.');
+      this.data.renewals=rows.filter(e=>e.accountId!==accountId || e.month!==month);
+    });
+  }
   async addAccount(account: Account): Promise<void> {
     validateAccount(account);
     this.add(this.data.accounts, account, 'Compte');

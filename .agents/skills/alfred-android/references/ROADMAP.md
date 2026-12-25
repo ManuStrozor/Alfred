@@ -1,5 +1,5 @@
-# Alfred Android | Plan à valider
-**Décision demandée maintenant :** lancer l’inventaire et retenir comme premier parcours « réserver 250 € sans déplacer d’argent ». L’objectif n’est pas de refaire une maquette, ni de réécrire les modules existants. Un seul parcours démontré puis accepté avant d’en ouvrir un autre.
+# Alfred Android | Feuille de route
+**État actuel :** J0, J1, J2, J3a et J3b simplifié validés ; J3c à tester sur téléphone. L’objectif n’est pas de refaire une maquette, ni de réécrire les modules existants. Un seul parcours démontré puis accepté avant d’en ouvrir un autre.
 
 ## Point de départ
 Référence documentaire : [dépôt à la révision f6e3204](https://github.com/ManuStrozor/Alfred/tree/f6e320471d9f60a32129acac29557dd1f5abbd73). Sources : README.md, mobile/README.md, mobile/package.json et mobile/tests/pockets-pay.test.ts. La version Android 0.2.0 déclare Expo/React Native et SQLite v3. Les commandes et exemples ci-dessous sont un protocole, pas un compte rendu de tests exécutés aujourd’hui.
@@ -27,5 +27,6 @@ Le retour de Manu sur l’APK est un écart d’usage réel : des fonctions lui 
 ## Fiche de sortie pour chaque jalon
 Indiquer action unique, entrée, résultat attendu et réel, persistance, erreur simulée, référence et version de l’APK. Dans mobile/ : npm test et npm run typecheck ; viser ensuite les tests réellement pertinents de GAS si le périmètre l’exige, sans modifier ce dernier. Tous les tests de jalon sont effectués en ligne, y compris les manipulations sur APK ; aucun mode avion ni essai de fonctionnement hors ligne à ce stade. Un test SQLite réel et une manipulation sur APK complètent l’adaptateur mémoire. La persistance locale et le redémarrage normal restent vérifiés. Distinguer « décrit », « observé dans le code », « testé automatiquement », « reproduit sur APK » et « accepté par Manu ». Si une preuve manque, la nommer au lieu de cocher la case. Aucune banque réelle, aucun changement de production ni envoi de données financières.
 
-## Avancement du 24 décembre 2026
-Jalon 1 accepté par Manu sur son téléphone. Jalon 2 : [scénario multi-comptes](../../../../mobile/JALON-2.md), en attente de son retour. Le jalon 3 reste fermé.
+## Avancement du 25 décembre 2026
+Manu a validé J0, J1, J2, J3a et J3b simplifié. Une pochette est un budget : pas de deuxième fiche de charge. J3b classe une dépense sur un seul compte par libellé ou catégorie, avec choix manuel si ambigu et correction sans nouveau débit.
+J3c : à la paie confirmée, les pochettes mensuelles du compte choisi reviennent au montant configuré, sans cumul, sans mouvement bancaire et sans perte d’historique (120 € → 200 €, jamais 320 €). [Scénario téléphone](../../../../mobile/JALON-3c.md). Hebdomadaire et annuel ne sont pas activés. Attendre la validation de Manu avant un autre jalon.
