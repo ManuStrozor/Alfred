@@ -55,6 +55,7 @@ export interface AlfredRepository {
   deleteAllocation(id: string): Promise<void>;
   addTransaction(tx: Transaction): Promise<void>;
   updateTransaction(tx: Transaction): Promise<void>;
+  setExpenseLink(id:string, expected:string|null, next:string|null):Promise<void>;
   deleteTransaction(id: string): Promise<void>;
   addTransfer(transfer: Transfer): Promise<void>;
   updateTransfer(transfer: Transfer): Promise<void>;
@@ -243,6 +244,12 @@ export class MemoryAlfredRepository implements AlfredRepository {
     this.remove(this.data.allocations, id, 'Allocation');
   }
 
+  async setExpenseLink(id:string,expected:string|null,next:string|null) {
+    const tx=this.data.transactions.find(t=>t.id===id);
+    if(!tx || (tx.forecastOccurrenceId??null)!==expected ||
+      (next && this.data.transactions.some(t=>t.id!==id && t.forecastOccurrenceId===next))) throw Error('Ce rapprochement a changé.');
+    this.update(this.data.transactions,{...tx,forecastOccurrenceId:next??undefined},'Dépense');
+  }
   async updateTransaction(tx: Transaction): Promise<void> {
     validateTransaction(tx);
     this.update(this.data.transactions, tx, 'Transaction');

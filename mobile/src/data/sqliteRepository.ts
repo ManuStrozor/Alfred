@@ -378,6 +378,15 @@ export class SqliteAlfredRepository implements AlfredRepository {
     await this.db.runAsync('DELETE FROM pocket_allocations WHERE id=?', [id]);
   }
 
+  async setExpenseLink(id:string,expected:string|null,next:string|null) {
+    // Une seule instruction conditionnelle : deux confirmations concurrentes
+    // ne peuvent pas lier deux dépenses ou écraser un premier lien.
+    const result=await this.db.runAsync(`UPDATE transactions SET forecast_occurrence_id=?,updated_at=?,version=version+1
+      WHERE id=? AND forecast_occurrence_id IS ? AND
+      (? IS NULL OR NOT EXISTS (SELECT 1 FROM transactions t WHERE t.id<>? AND t.forecast_occurrence_id=?))`,
+      [next,now(),id,expected,next,id,next]) as {changes:number};
+    if(result.changes!==1) throw Error('Ce rapprochement a changé. Recharge les échéances.');
+  }
   async updateTransaction(tx: Transaction): Promise<void> {
     validateTransaction(tx);
     await this.mustExist('transactions', tx.id, 'Transaction');

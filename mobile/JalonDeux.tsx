@@ -6,6 +6,7 @@ import { openSqliteRepository } from './src/data/sqliteRepository';
 import type { AlfredRepository, AlfredData } from './src/data/repositories';
 import { euroPortfolio, setReservation, createTestAccount, createTestPocket, readCents, recordExpense } from './src/data/reservation';
 import { newId } from './src/data/repositories';
+import { charges, planCharge, matchCharge } from './src/data/reconciliation';
 import { formatEUR } from './src/domain/money';
 
 function today() {
@@ -69,6 +70,21 @@ function AccountDetails({ row, day, save, saving }: { row: Row; day: string; sav
         if (await save(r => createTestPocket(r, account.id, name), 'Pochette créée sur ' + account.name + '.')) setName('');
       }}/></View></>;
 }
+function Planned({data,id,day,save,saving}:{data:AlfredData;id:string;day:string;save:Save;saving:boolean}) {
+  const [label,setLabel]=useState(''),[value,setValue]=useState(''),[date,setDate]=useState(day),[show,open]=useState(false);
+  const request=useRef(''), amount=readCents(value);
+  return <View style={s.card}><Text style={s.heading}>Échéances du compte</Text>
+    <Text style={s.note}>Une échéance est une prévision, pas une réserve ni un débit. Rapprocher indique quelle dépense l’a réglée.</Text>
+    <Button label={show?'Annuler la saisie de l’échéance':'Prévoir une charge'} disabled={saving} onPress={()=>{if(!show){request.current=newId('charge');setLabel('');setValue('');setDate(day);}open(!show)}}/>
+    {show && <><Field label="Libellé de la charge" value={label} set={setLabel}/><Field label="Montant prévu (€)" numeric value={value} set={setValue}/>
+    <Field label="Échéance (AAAA-MM-JJ)" value={date} set={setDate}/>
+    <Button label="Enregistrer la prévision" disabled={saving||!amount||!label.trim()} onPress={async()=>{if(amount && await save(r=>planCharge(r,id,label,amount,date,request.current),'Charge prévue, aucun débit.'))open(false)}}/></>}
+    {charges(data,id).map(({f,paid,choices})=><View key={f.id} style={s.field}><Text style={s.label}>{f.label} · {formatEUR(-f.amountCents)} · {f.startDate}</Text>
+    <Text>{paid?'Réalisée : '+paid.label+' · '+paid.date:'À rapprocher'}</Text>
+    {paid ? <Button label="Annuler le rapprochement" disabled={saving} onPress={()=>save(r=>matchCharge(r,id,f.id,paid.id,true),'Lien annulé. La dépense reste enregistrée.')}/> :
+    choices.length ? choices.map(t=><Button key={t.id} label={'Rapprocher avec '+t.label+' · '+t.date+' · '+formatEUR(-t.amountCents)+' · '+t.id.slice(-6)} disabled={saving}
+    onPress={()=>save(r=>matchCharge(r,id,f.id,t.id),'Échéance réalisée, aucun nouveau débit.')}/>) : <Text>Aucune dépense libre du même montant sur ce compte.</Text>}</View>)}</View>;
+}
 function Screen() {
   const repo = useRef<AlfredRepository | null>(null), busy = useRef(false);
   const [data,setData] = useState<AlfredData | null>(null), [saving,setSaving] = useState(false);
@@ -93,7 +109,7 @@ function Screen() {
   };
   return <SafeAreaView style={{flex:1,backgroundColor:'#f6f7fa'}}><StatusBar style="dark"/>
     <ScrollView contentContainerStyle={s.page} keyboardShouldPersistTaps="handled">
-      <Text style={s.kicker}>ALFRED  ·  JALON 3a</Text><Text accessibilityRole="header" style={s.title}>Mes comptes</Text>
+      <Text style={s.kicker}>ALFRED  ·  JALON 3b</Text><Text accessibilityRole="header" style={s.title}>Mes comptes</Text>
       <Text style={s.note}>Les pochettes restent sur leur compte. Aucun argent ne change de compte.</Text>
       {!data && !error && <Text>Ouverture…</Text>}
       {!!rows.length && portfolio && <><View style={s.card}><Text style={s.heading}>Total des comptes en euros</Text>
@@ -121,6 +137,7 @@ function Screen() {
         {data?.transactions.filter(t=>t.accountId===active.account.id && t.amountCents<0).map(t=>
           <Text key={t.id}>{t.date} · {t.label} · {formatEUR(t.amountCents)} · {t.pocketAssignments.length
             ? active.view.pockets.find(p=>p.id===t.pocketAssignments[0]?.pocketId)?.name ?? 'Pochette archivée' : 'Sans pochette'}</Text>)}</View></>}
+      {active && data && !adding && <Planned key={active.account.id} data={data} id={active.account.id} day={day} save={save} saving={saving}/>}
       {!!notice && <Text accessibilityLiveRegion="polite" style={s.note}>{notice}</Text>}
       {!!error && <Text accessibilityRole="alert" style={s.warn}>{error}</Text>}
     </ScrollView></SafeAreaView>;
