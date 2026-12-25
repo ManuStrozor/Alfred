@@ -1,5 +1,8 @@
 // Isolated GAS deployment. Only two public functions: alfredBank and doGet.
 // No old consent, Sheets, Tasks, account identifiers or token ever returned to the APK.
+// A closure, not just trailing underscores: neither RPC surface can name the
+// bearer accessor, arbitrary HTTP transport or other internal functions.
+const MB_PRIVATE_ = (() => {
 const MB_UUID_=/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i;
 function mbOk_(v,message){if(!v)throw new Error(message);}
 function mbOwner_(){
@@ -128,7 +131,7 @@ function mbRead_(c,key,from){
       const id=mbId_(key+'|'+t.entry_reference),counter=t.credit_debit_indicator==='DBIT'?t.creditor:t.debtor;
       const label=String((t.remittance_information||[])[0]||counter?.name||'Opération bancaire').slice(0,130);
       const entry={id,date,cents:amt*(t.credit_debit_indicator==='DBIT'?-1:1),label};
-      const prev=rows.get(id);mbOk_(!prev||(prev.cents===entry.cents&&prev.date===entry.date),'Deux opérations incompatibles portent la même référence.');
+      const prev=rows.get(id);mbOk_(!prev||(prev.cents===entry.cents&&prev.date===entry.date&&prev.label===entry.label),'Deux opérations incompatibles portent la même référence.');
       rows.set(id,entry);mbOk_(rows.size<=3000,'Relevé trop volumineux.');
     }
     cursor=page.continuation_key;if(!cursor)return {key,institution:s.bank,accountName:a.label,currency:'EUR',from:day,asOf:until,balance,entries:[...rows.values()]};
@@ -147,3 +150,9 @@ function alfredBank(action,arg){
     throw Error('Action non autorisée.');
   });
 }
+
+return Object.freeze({bank:alfredBank, receive:alfredReceiveSignature, callback:doGet});
+})();
+function alfredBank(action,arg){return MB_PRIVATE_.bank(action,arg);}
+function alfredReceiveSignature(ticket,value){return MB_PRIVATE_.receive(ticket,value);}
+function doGet(e){return MB_PRIVATE_.callback(e);}
