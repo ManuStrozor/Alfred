@@ -1,4 +1,5 @@
-import { DemoBankPanel } from './DemoBankPanel';
+import {LiveBankPanel} from './LiveBankPanel';
+import {LiveRepository,openLiveRepository} from './src/data/liveBank';
 import { bookOutlook, createBook, saveBookRate } from './src/data/savingsBook';
 import { isCivilDate } from './src/domain/dates';
 import { quinzaineStart } from './src/domain/interest';
@@ -7,7 +8,6 @@ import React, { useEffect, useRef, useState } from 'react';
 import { AppState, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
-import { openSqliteRepository } from './src/data/sqliteRepository';
 import type { AlfredRepository, AlfredData } from './src/data/repositories';
 import { planMonthly, legacyAvailable } from './src/data/monthly';
 import { protectedFuture, weeklyDates, annualOutlook,nextPay } from './src/data/provisions';
@@ -339,7 +339,7 @@ function SavingsBook({row,data,day,save,saving}:Shared){
  </View>;
 }
 function Screen() {
-  const repo = useRef<AlfredRepository | null>(null), busy = useRef(false);
+  const repo = useRef<LiveRepository | null>(null), busy = useRef(false);
   const [data,setData] = useState<AlfredData | null>(null), [saving,setSaving] = useState(false);
   const [selected,setSelected] = useState(''), [adding,setAdding] = useState(false);
   const [book,setBook]=useState(false),[rate,setRate]=useState('');
@@ -355,7 +355,7 @@ function Screen() {
   };
   useEffect(()=>{
     let mounted=true;
-    (async()=>{const instance=await openSqliteRepository('alfred-jalon1.db');if(mounted){repo.current=instance;await refresh();}})()
+    (async()=>{const instance=await openLiveRepository();if(mounted){repo.current=instance;await refresh();}})()
       .catch(()=>{if(mounted)setError('Impossible d’ouvrir le stockage local. Ferme et rouvre Alfred.');});
     const sub=AppState.addEventListener('change',state=>{if(state==='active')void refresh();});
     // A session left open across midnight is updated, even without background/foreground.
@@ -373,9 +373,9 @@ function Screen() {
   };
   return <SafeAreaView style={{flex:1,backgroundColor:'#f6f7fa'}}><StatusBar style="dark"/>
     <ScrollView contentContainerStyle={s.page} keyboardShouldPersistTaps="handled">
-      <Text style={s.kicker}>ALFRED  ·  JALON 5a</Text><Text accessibilityRole="header" style={s.title}>Mes comptes</Text>
+      <Text style={s.kicker}>ALFRED  ·  BANQUE</Text><Text accessibilityRole="header" style={s.title}>Mes comptes</Text>
       <Text style={s.note}>Tes pochettes répartissent ton budget. Elles ne déplacent pas ton argent.</Text>
-      {data&&<DemoBankPanel day={day}/>}
+      {data&&repo.current&&<LiveBankPanel repo={repo.current} commit={async statement=>{let n=0;const ok=await save(async()=>{n=await repo.current!.importStatement(statement);},'Relevé bancaire actualisé.');return ok?n:null;}} locked={saving}/>}
       {data&&<Link label="Actualiser les échéances" disabled={saving} run={()=>{void refresh()}}/>}
       {!data && !error && <Text>Ouverture…</Text>}
       {!!rows.length && portfolio && <>{rows.length>1&&<View style={s.card}><Text style={s.heading}>Total des comptes en euros</Text>

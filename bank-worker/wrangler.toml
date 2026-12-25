@@ -1,0 +1,16 @@
+name = "alfred-banque"
+main = "worker.mjs"
+compatibility_date = "2026-03-01"
+workers_dev = true
+preview_urls = false
+
+[observability]
+enabled = false
+[durable_objects]
+bindings = [{ name = "OWNER", class_name = "BankOwner" }]
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["BankOwner"]
+
+# Set PUBLIC_ORIGIN and EB_APP_ID as private project settings / vars in your OWN account.
+# Required secrets: OWNER_TOKEN_HASH, STATE_KEY, EB_PRIVATE_KEY. No production defaults.
