@@ -4,22 +4,19 @@
       "adaptiveIcon": {
         "backgroundColor": "#0d0d1a"
       },
-      "package": "fr.manu.alfred.jalon1",
-      "versionCode": 16
+      "package": "fr.manu.alfred.banque",
+      "versionCode": 17,
+      "allowBackup": false
     },
     "backgroundColor": "#0d0d1a",
-    "ios": {
-      "bundleIdentifier": "fr.manu.alfred",
-      "supportsTablet": false
-    },
-    "name": "Alfred J5b",
+    "name": "Alfred Banque",
     "orientation": "portrait",
     "plugins": [
       "expo-sqlite"
     ],
-    "scheme": "alfred-jalon1",
-    "slug": "alfred-mobile",
+    "scheme": "alfred-banque-prive",
+    "slug": "alfred-banque-prive",
     "userInterfaceStyle": "dark",
-    "version": "0.3.1"
+    "version": "0.4.0"
   }
 }

@@ -1,5 +1,5 @@
 # Alfred Android | Feuille de route
-**État actuel :** J0 à J5a validés par Manu. J5b interne : expiration simulée en cours de relevé, à valider sur téléphone. J5 externe reporté. J6 non démarré.
+**État :** J0–J5a validés. J5b interne sauté sur demande, non validé. Intégration Enable Banking réelle en lecture seule : [activation et test propriétaire](../../../../bank-live/README.md). Ni consentement bancaire réel ni import personnel vérifié par le développeur. J6 non démarré.
 
 ## Point de départ
 Référence documentaire : [dépôt à la révision f6e3204](https://github.com/ManuStrozor/Alfred/tree/f6e320471d9f60a32129acac29557dd1f5abbd73). Sources : README.md, mobile/README.md, mobile/package.json et mobile/tests/pockets-pay.test.ts. La version Android 0.2.0 déclare Expo/React Native et SQLite v3. Les commandes et exemples ci-dessous sont un protocole, pas un compte rendu de tests exécutés aujourd’hui.
