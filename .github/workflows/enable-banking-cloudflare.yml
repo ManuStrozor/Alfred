@@ -1,0 +1,78 @@
+name: Alfred Banque Cloudflare — build privé non signé
+on:
+  push:
+    branches: [android/enable-banking-cloudflare]
+    paths: ['mobile/**','bank-worker/**','.github/workflows/enable-banking-cloudflare.yml']
+permissions: {contents: write}
+concurrency: {group: alfred-cf-bank-build, cancel-in-progress: false}
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: {node-version: 24, cache: npm, cache-dependency-path: mobile/package-lock.json}
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: 17}
+      - name: Tests contrat serveur (aucun compte réel)
+        run: node --test bank-worker/tests/*.test.mjs sandbox/enable-banking/adapter.test.mjs
+      - name: Exécuter le Worker dans le runtime local Cloudflare, sans banque ni compte
+        working-directory: bank-worker
+        env: {WRANGLER_SEND_METRICS: 'false'}
+        run: |
+          set -euo pipefail
+          cli="$(mktemp -d)"
+          npm install --prefix "$cli" --no-audit --no-fund wrangler@4.177.0
+          "$cli/node_modules/.bin/wrangler" deploy --dry-run --outdir "$RUNNER_TEMP/alfred-worker-dry"
+          token="$(node -e "process.stdout.write('A'.repeat(43))")"
+          hash="$(node -e "process.stdout.write(require('crypto').createHash('sha256').update('A'.repeat(43)).digest('base64url'))")"
+          "$cli/node_modules/.bin/wrangler" dev --local --ip 127.0.0.1 --port 8789 --local-protocol https --var PUBLIC_ORIGIN:https://127.0.0.1:8789 --var OWNER_TOKEN_HASH:"$hash" >"$RUNNER_TEMP/alfred-dev.log" 2>&1 &
+          p=$!; trap 'kill "$p" 2>/dev/null || true' EXIT
+          for i in $(seq 1 80); do
+            curl -kfsS -X POST -H 'Content-Type: application/json' -H "Authorization: Bearer $token" -d '{}' https://127.0.0.1:8789/api/status >"$RUNNER_TEMP/alfred-status.json" 2>/dev/null && break
+            sleep .5
+          done
+          grep -q '"status":"none"' "$RUNNER_TEMP/alfred-status.json" || { cat "$RUNNER_TEMP/alfred-dev.log"; exit 1; }
+          test "$(curl -ksS -X POST -H 'Content-Type: application/json' -d '{}' -o /dev/null -w '%{http_code}' https://127.0.0.1:8789/api/status)" = 401
+      - name: Tests et typage mobile
+        working-directory: mobile
+        run: npm ci && npm run typecheck && npm test
+      - name: Compiler sans clé de démonstration ni secret
+        working-directory: mobile
+        env: {CI: '1'}
+        run: |
+          set -euo pipefail
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" "platform-tools" "platforms;android-36" "build-tools;36.0.0"
+          npx expo prebuild --platform android --no-install
+          python3 - <<'PY'
+          import pathlib,re
+          p=pathlib.Path('android/app/build.gradle')
+          s=p.read_text()
+          s,n=re.subn(r'(\brelease\s*\{[^}]*?)signingConfig\s+signingConfigs\.debug',r'\1// Propriétaire : signer après compilation.',s,count=1)
+          assert n==1, 'refus de compiler un APK signé avec la clé de test'
+          p.write_text(s)
+          PY
+          cd android
+          ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a
+      - name: Identité, absence de signature publique, intégrité, alignement
+        run: |
+          set -euo pipefail
+          A="$ANDROID_HOME/build-tools/36.0.0"
+          APK="Alfred-Banque-0.4.1-unsigned.apk"
+          cp mobile/android/app/build/outputs/apk/release/app-release-unsigned.apk "$APK"
+          "$A/aapt" dump badging "$APK" > package.txt
+          grep -q "^package: name='fr.manu.alfred.banque' versionCode='18' versionName='0.4.1'" package.txt
+          if grep -q '^application-debuggable' package.txt; then exit 1; fi
+          "$A/zipalign" -c -P 16 4 "$APK"
+          if "$A/apksigner" verify "$APK"; then echo "Signature inattendue"; exit 1; fi
+          sha256sum "$APK" > "$APK.sha256"
+      - name: Préversion non installable, à signer par le propriétaire
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="apk-banque-reelle-0.4.1-${GITHUB_RUN_NUMBER}"
+          gh release create "$tag" Alfred-Banque-0.4.1-unsigned.apk{,.sha256} --target "$GITHUB_SHA" --prerelease --latest=false \
+            --title "Alfred Banque 0.4.1 — non signé" --notes "Binaire arm64 non installable avant signature par le propriétaire. Pas une démonstration. Nécessite le service privé et le consentement personnel (bank-worker/README.md). Sans Google Apps Script. Aucun service Cloudflare n’a été déployé."
