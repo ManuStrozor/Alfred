@@ -10,6 +10,7 @@ import {
 import type { AlfredData, AlfredRepository } from './repositories.ts';
 import { validateAlfredData } from './repositories.ts';
 import { planMonthly, type MonthlyRenewal } from './monthly.ts';
+import { validateSalary, checkReceiver, checkRemoval, type Salary, type Removable } from './budgetTools.ts';
 import { MIGRATIONS } from './schema.ts';
 
 /**
@@ -53,7 +54,7 @@ export class SqliteAlfredRepository implements AlfredRepository {
   }
 
   async loadAll(): Promise<AlfredData> {
-    const [accounts, rules, pockets, allocations, transactions, assignments, transfers, recurring, periods] =
+    const [accounts, rules, pockets, allocations, transactions, assignments, transfers, recurring, periods, salary] =
       await Promise.all([
         this.db.getAllAsync<Row>('SELECT * FROM accounts ORDER BY name'),
         this.db.getAllAsync<Row>('SELECT * FROM savings_rules ORDER BY effective_from'),
@@ -64,6 +65,7 @@ export class SqliteAlfredRepository implements AlfredRepository {
         this.db.getAllAsync<Row>('SELECT * FROM transfers ORDER BY date, id'),
         this.db.getAllAsync<Row>('SELECT * FROM recurring_forecasts ORDER BY label'),
         this.db.getAllAsync<Row>('SELECT snapshot FROM envelope_periods ORDER BY month'),
+        this.db.getAllAsync<Row>('SELECT account_id,monthly_cents FROM salary_setup'),
       ]);
 
     const rulesByAccount = new Map<string, SavingsRule[]>();
@@ -89,6 +91,7 @@ export class SqliteAlfredRepository implements AlfredRepository {
     }
 
     const data: AlfredData = {
+      ...(salary[0]?{salary:{accountId:String(salary[0].account_id), monthlyCents:Number(salary[0].monthly_cents)}}:{}),
       renewals: periods.map(p=>JSON.parse(String(p.snapshot)) as MonthlyRenewal),
       accounts: accounts.map((r): Account => ({
         id: String(r.id), name: String(r.name),
@@ -179,6 +182,7 @@ export class SqliteAlfredRepository implements AlfredRepository {
       for (const tx of seed.transactions) await this.insertTransaction(tx);
       for (const tr of seed.transfers) await this.insertTransfer(tr);
       for (const f of seed.recurring) await this.insertRecurring(f);
+      if(seed.salary)await this.writeSalary(seed.salary);
       for (const e of seed.renewals??[]) await this.insertPeriod(e);
     });
     return true;
@@ -367,6 +371,32 @@ export class SqliteAlfredRepository implements AlfredRepository {
     );
   }
 
+  private async writeSalary(s:Salary) {
+    await this.db.runAsync('INSERT INTO salary_setup(singleton,account_id,monthly_cents) VALUES(1,?,?) ON CONFLICT(singleton) DO UPDATE SET account_id=excluded.account_id,monthly_cents=excluded.monthly_cents',[s.accountId,s.monthlyCents]);
+  }
+  async setSalary(s:Salary){
+    await this.db.withTransactionAsync(async()=>{validateSalary(await this.loadAll(),s);await this.writeSalary(s)});
+  }
+  async confirmSalaryPeriod(account:string,day:string,month:string){
+    await this.db.withTransactionAsync(async()=>{const d=await this.loadAll();checkReceiver(d,account);
+      const event=planMonthly(d,account,day,month);if(event)await this.insertPeriod(event);});
+  }
+  async removeCreated(kind:Removable,account:string,id:string){
+    await this.db.withTransactionAsync(async()=>{
+      checkRemoval(await this.loadAll(),kind,account,id);
+      const run=(s:string)=>this.db.runAsync(s,[id]);
+      if(kind==='expense'){
+        await run('DELETE FROM pocket_assignments WHERE transaction_id=?');await run('DELETE FROM transactions WHERE id=?');
+      }else if(kind==='plan')await run('DELETE FROM recurring_forecasts WHERE id=?');
+      else if(kind==='pocket'){
+        await run('DELETE FROM pocket_assignments WHERE pocket_id=?');await run('DELETE FROM pocket_allocations WHERE pocket_id=?');
+        await run('UPDATE recurring_forecasts SET pocket_id=NULL WHERE pocket_id=?');await run('DELETE FROM pockets WHERE id=?');
+      }else{
+        if((await this.db.getAllAsync('SELECT 1 FROM bank_account_links WHERE account_id=? LIMIT 1',[id])).length)throw Error('Un lien bancaire utilise ce compte.');
+        await run('DELETE FROM envelope_periods WHERE account_id=?');await run('DELETE FROM salary_setup WHERE account_id=?');await run('DELETE FROM accounts WHERE id=?');
+      }
+    });
+  }
   private async insertPeriod(e:MonthlyRenewal) {
     await this.db.runAsync('INSERT INTO envelope_periods(account_id,month,day,snapshot) VALUES(?,?,?,?)',
       [e.accountId,e.month,e.day,JSON.stringify(e)]);

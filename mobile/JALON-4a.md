@@ -1,0 +1,10 @@
+# J4a · Mes réglages de paie, ma projection et mes suppressions
+Android arm64, paquet de test uniquement. Installer par-dessus J3c, ne pas désinstaller : la base locale est conservée. Aucun compte bancaire réel n’est connecté. Utiliser des données fictives et garder la connexion Internet active.
+
+1. Crée un compte **Essai A** à 1 000 € et une pochette **Courses** mensuelle à 400 €. Dans **Ma paie**, configure Essai A et un salaire net moyen de 1 500 €. Ferme puis rouvre normalement : le réglage est conservé.
+2. **Voir le prévisionnel** : 600 € hors pochettes aujourd’hui. Avec 1 500 € − 400 € par mois : **1 700 €, 2 800 €, 3 900 €** à la fin des trois prochains mois complets. Passe à six mois ; la dernière valeur est 7 200 €. Le solde réel reste à **1 000 €**. Le calcul concerne le compte de paie ; il ne projette ni les autres fréquences ni les dépenses libres. Si la prochaine période a déjà été financée, la projection commence après celle-ci.
+3. Dépense 80 € sur Courses : 920 € réels, 320 € dans la pochette, 600 € disponibles. Dans les dépenses, annule une tentative de suppression : rien ne change. Confirme ensuite la suppression de cette saisie : 1 000 / 400 / 600 €. Aucun remboursement bancaire n’a lieu.
+4. Si tu as deux comptes, affiche l’autre. **Ma paie** indique toujours Essai A et renouvelle seulement ses pochettes mensuelles. Pour transférer le réglage, utilise **Modifier les réglages de paie**. La confirmation ne verse aucun salaire réel.
+5. Supprimer une pochette conserve ses dépenses, désormais sans pochette. Un compte contenant encore des éléments est protégé : supprime-les explicitement avant lui. Une fois le compte de paie supprimé, le réglage doit être refait, sans transfert automatique. Une ancienne prévision payée doit être dissociée avant suppression. Pour les périodes, seule la dernière confirmation peut être annulée.
+
+Tests techniques : mobile/tests/salary-budget.test.mjs (SQLite v5 → v6, cas avant/après la paie, indépendance des comptes, prévisions, réservation et réouverture normale). Jalon suivant bloqué jusqu’au retour de Manu.

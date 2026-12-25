@@ -1,0 +1,127 @@
+name: Alfred J4a — APK de test paie, suppressions et prévisionnel
+on:
+  push:
+    branches: [android/jalon-4a]
+    paths:
+      - "mobile/**"
+      - ".github/workflows/jalon4a-apk.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: jalon4a-apk-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-apk:
+    name: Build APK de test
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Android SDK (platform 36, build-tools, licences)
+        run: |
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" "platform-tools" "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Installer les dépendances mobile
+        working-directory: mobile
+        run: npm ci
+
+      - name: Tests du domaine
+        working-directory: mobile
+        run: npm test
+
+      - name: Typecheck
+        working-directory: mobile
+        run: npm run typecheck
+
+      - name: Générer le projet Android (expo prebuild)
+        working-directory: mobile
+        env:
+          CI: "1"
+        run: npx expo prebuild --platform android --no-install
+
+      - name: Compiler l'APK release (signé debug, arm64-v8a)
+        working-directory: mobile/android
+        run: ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a --stacktrace
+
+      - name: Renommer l'APK et calculer le sha256
+        id: apk
+        run: |
+          VERSION="$(node -p "require('./mobile/package.json').version")"
+          SRC="mobile/android/app/build/outputs/apk/release/app-release.apk"
+          test -f "$SRC"
+          NAME="Alfred-J4a-${VERSION}-${GITHUB_RUN_NUMBER}.apk"
+          cp "$SRC" "$NAME"
+          SHA256="$(sha256sum "$NAME" | cut -d' ' -f1)"
+          echo "$SHA256  $NAME" > "$NAME.sha256"
+          ls -lh "$NAME"
+          {
+            echo "name=$NAME"
+            echo "version=$VERSION"
+            echo "sha256=$SHA256"
+          } >> "$GITHUB_OUTPUT"
+          {
+            echo "## APK Alfred Mobile de test"
+            echo ""
+            echo "- Fichier : \`$NAME\`"
+            echo "- Version : $VERSION (run $GITHUB_RUN_NUMBER)"
+            echo "- SHA-256 : \`$SHA256\`"
+            echo "- Signature : clé debug (test uniquement, pas Play Store)"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Vérifier signature et identité de mise à jour de J3c avant toute publication
+        env:
+          NEW: ${{ steps.apk.outputs.name }}
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 'https://github.com/ManuStrozor/Alfred/releases/download/apk-jalon3c-0.2.5-1/Alfred-J3c-0.2.5-1.apk' -o reference.apk
+          echo "e5761ec804379a0a31e54e8dd0cf6b80b54b48078b8f7cf999c0f6ecd3dbc15c  reference.apk" | sha256sum -c -
+          TOOL="$ANDROID_HOME/build-tools/36.0.0"
+          for file in reference.apk "$NEW"; do
+            "$TOOL/apksigner" verify --print-certs "$file" > "$file.cert"
+            "$TOOL/aapt" dump badging "$file" > "$file.info"
+            grep -q "^package: name='fr.manu.alfred.jalon1'" "$file.info"
+          done
+          grep -q "versionCode='7'" reference.apk.info
+          grep -q "versionCode='8' versionName='0.2.6'" "$NEW.info"
+          grep '^Signer #[0-9]* certificate SHA-256 digest:' reference.apk.cert > old-signers
+          grep '^Signer #[0-9]* certificate SHA-256 digest:' "$NEW.cert" > new-signers
+          diff -u old-signers new-signers
+
+      - name: Uploader l'APK en artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.apk.outputs.name }}
+          path: |
+            ${{ steps.apk.outputs.name }}
+            ${{ steps.apk.outputs.name }}.sha256
+          if-no-files-found: error
+          retention-days: 30
+
+
+      - name: Publier uniquement la pré-release du jalon 4a
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APK: ${{ steps.apk.outputs.name }}
+        run: |
+          tag="apk-jalon4a-0.2.6-${GITHUB_RUN_NUMBER}"
+          gh release create "$tag" "$APK" "$APK.sha256" --target "$GITHUB_SHA" --prerelease --latest=false \
+            --title "Alfred J4a — paie, suppressions et prévisionnel (0.2.6, build ${GITHUB_RUN_NUMBER})" \
+            --notes "Test uniquement, arm64, aucune connexion bancaire. Même identifiant, même certificat de test que J3c ; installer par-dessus sans désinstaller. Le compte et les pochettes de test restent locaux."

@@ -194,4 +194,5 @@ CREATE TABLE envelope_periods (
   account_id TEXT NOT NULL REFERENCES accounts(id), month TEXT NOT NULL, day TEXT NOT NULL,
   snapshot TEXT NOT NULL, PRIMARY KEY(account_id,month), UNIQUE(account_id,day)
 );` },
+  {version:6,sql:`CREATE TABLE salary_setup(singleton INTEGER PRIMARY KEY CHECK(singleton=1), account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE, monthly_cents INTEGER NOT NULL CHECK(monthly_cents>=0));`},
 ];

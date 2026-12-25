@@ -15,10 +15,12 @@ import type { ForecastInput } from '../domain/forecast.ts';
  * Le domaine reste pur : aucun import UI/DB dans src/domain.
  */
 
+import { validateSalary, checkReceiver, checkRemoval, type Salary, type Removable } from './budgetTools.ts';
 import { planMonthly } from './monthly.ts';
 import type { MonthlyRenewal } from './monthly.ts';
 
 export interface AlfredData {
+  salary?: Salary;
   renewals?: MonthlyRenewal[];
   accounts: Account[];
   pockets: Pocket[];
@@ -43,6 +45,9 @@ export function toForecastInput(data: AlfredData): ForecastInput {
 }
 
 export interface AlfredRepository {
+  setSalary(s:Salary):Promise<void>;
+  removeCreated(kind:Removable,account:string,id:string):Promise<void>;
+  confirmSalaryPeriod(account:string,day:string,month:string):Promise<void>;
   /** Charge tout le jeu de données local (volume personnel : petit). */
   loadAll(): Promise<AlfredData>;
   /** Insère le seed si la base est vide. Retourne true si seed appliqué. */
@@ -138,6 +143,7 @@ export function validateAlfredData(data: AlfredData): AlfredData {
     }
     external.add(key);
   }
+  if(data.salary)validateSalary(data,data.salary);
   return data;
 }
 
@@ -162,6 +168,25 @@ export class MemoryAlfredRepository implements AlfredRepository {
     return true;
   }
 
+  async setSalary(s:Salary){ this.mutate(()=>{validateSalary(this.data,s);this.data.salary={...s}}); }
+  async confirmSalaryPeriod(account:string,day:string,month:string){checkReceiver(this.data,account);await this.confirmMonthly(account,day,month);}
+  async removeCreated(kind:Removable,account:string,id:string) {
+    this.mutate(()=>{
+      const d=this.data;checkRemoval(d,kind,account,id);
+      if(kind==='expense')d.transactions=d.transactions.filter(t=>t.id!==id);
+      else if(kind==='plan')d.recurring=d.recurring.filter(f=>f.id!==id);
+      else if(kind==='pocket'){
+        for(const t of d.transactions)t.pocketAssignments=t.pocketAssignments.filter(x=>x.pocketId!==id);
+        d.allocations=d.allocations.filter(x=>x.pocketId!==id);
+        for(const f of d.recurring)if(f.pocketId===id)delete f.pocketId;
+        d.pockets=d.pockets.filter(p=>p.id!==id);
+      }else{
+        d.renewals=(d.renewals??[]).filter(e=>e.accountId!==id);
+        if(d.salary?.accountId===id)delete d.salary;
+        d.accounts=d.accounts.filter(a=>a.id!==id);
+      }
+    });
+  }
   private mutate(fn: () => void): void {
     const before = clone(this.data);
     try {
