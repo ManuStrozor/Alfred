@@ -47,3 +47,11 @@ test('migration/reprise de la base J4b v8 : cibles historiques intactes, pas de 
  db=new DatabaseSync(file);r=adapt(db);await r.migrate();assert.deepEqual(await r.loadAll(),snapshot);assert.equal(euroPortfolio(snapshot,day).real,100000);
  }finally{db.close();rmSync(dir,{recursive:true,force:true});}
 });
+
+test('une annulation après dépense ne crée pas de dette fictive sur la paie suivante',async()=>{
+ const r=new MemoryAlfredRepository(),a=await createTestAccount(r,'A',100000,day);
+ await r.setSalary({accountId:a,monthlyCents:10000});await saveGoal(r,a,form,day,true);
+ await r.confirmSalaryPeriod(a,day,'2026-12','2027-01-25');await recordExpense(r,a,'g',2000,'billet',day,'billet');
+ await r.cancelMonthly(a,'2026-12');assert.deepEqual(vals(await r.loadAll(),a),[98000,0,98000]);
+ await r.confirmSalaryPeriod(a,'2027-01-25','2027-01','2027-02-25');assert.deepEqual(vals(await r.loadAll(),a,'2027-01-25'),[98000,15000,83000]);
+});

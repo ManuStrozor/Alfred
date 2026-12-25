@@ -8,6 +8,7 @@ import { assertCivilDate, addMonths, monthKeyOf, monthEnd } from '../domain/date
 export interface MonthlyRenewal {
   until?: string;
   provisionedOn?:string;
+  previousAllocations?:string[];
   goals?: {id:string; amount:number}[];
   annual?: {id:string; due:string; amount:number}[];
   accountId: string;
@@ -24,11 +25,23 @@ export function rawFunding(d: AlfredData, pocketId: string, day: string) {
 export function envelopeFigures(d: AlfredData, p: Pocket, day: string) {
   const funded = rawFunding(d,p.id,day);
   if(p.budgetFrequency==='goal'){
-    const credits=(d.renewals??[]).filter(e=>e.accountId===p.accountId&&e.day<=day)
-      .reduce((n,e)=>assertCents(n+(e.goals??[]).reduce((s,c)=>c.id===p.id?assertCents(s+c.amount):s,0)),0);
-    const spent=d.transactions.filter(t=>t.amountCents<0&&t.accountId===p.accountId&&t.date<=day)
-      .reduce((n,t)=>t.pocketAssignments.reduce((s,a)=>a.pocketId===p.id?assertCents(s+a.amountCents):s,n),0);
-    return {funded:p.targetCents!,spent,left:assertCents(assertCents(funded+credits)-spent)};
+    // Replay by civil day: cancelling a payday after spending may exhaust a
+    // goal, but an old shortfall must never consume the next month's saving.
+    const delta=new Map<string,number>(),add=(at:string,n:number)=>delta.set(at,assertCents((delta.get(at)??0)+n));
+    const pay=(d.renewals??[]).filter(e=>e.accountId===p.accountId&&e.day<=day&&e.goals?.some(c=>c.id===p.id));
+    const events=new Map(pay.map(e=>[e.day,e]));
+    for(const a of d.allocations.filter(a=>a.pocketId===p.id&&a.date<=day)){
+      const e=events.get(a.date);add(a.date+(e&&!e.previousAllocations?.includes(a.id)?'2':'0'),a.amountCents);
+    }
+    for(const e of pay)for(const credit of e.goals??[])if(credit.id===p.id)add(e.day+'1',credit.amount);
+    let spent=0;
+    for(const t of d.transactions.filter(t=>t.amountCents<0&&t.accountId===p.accountId&&t.date<=day)){
+      const e=events.get(t.date);for(const a of t.pocketAssignments)if(a.pocketId===p.id){
+        spent=assertCents(spent+a.amountCents);add(t.date+(e&&!e.previousToday.includes(t.id)?'2':'0'),-a.amountCents);
+      }
+    }
+    let left=0;for(const at of [...delta.keys()].sort())left=Math.max(0,assertCents(left+delta.get(at)!));
+    return {funded:p.targetCents!,spent,left};
   }
   const event = (d.renewals ?? []).filter(e => e.day <= day && e.pockets.some(x => x.id === p.id))
     .sort((a,b) => b.month.localeCompare(a.month))[0];
@@ -78,5 +91,5 @@ export function planMonthly(d: AlfredData, accountId: string, day: string, month
     return {id:p.id,due,amount:Math.min(room,annualInstalment(target,month))};
   });
   if(existing)return {...existing,until,annual,provisionedOn:day};
-  return {accountId,month,day,until,annual,goals,pockets,previousToday:d.transactions.filter(t=>t.accountId===accountId && t.date===day && t.amountCents<0).map(t=>t.id)};
+  return {accountId,month,day,until,annual,goals,pockets,previousAllocations:goals.length?d.allocations.filter(a=>a.date===day&&eligible.some(p=>p.id===a.pocketId)).map(a=>a.id):undefined,previousToday:d.transactions.filter(t=>t.accountId===accountId && t.date===day && t.amountCents<0).map(t=>t.id)};
 }

@@ -100,7 +100,7 @@ jobs:
             grep -q "^package: name='fr.manu.alfred.jalon1'" "$file.info"
           done
           grep -q "versionCode='10'" reference.apk.info
-          grep -q "versionCode='11' versionName='0.2.8'" "$NEW.info"
+          grep -q "versionCode='12' versionName='0.2.8'" "$NEW.info"
           grep '^Signer #[0-9]* certificate SHA-256 digest:' reference.apk.cert > old-signers
           grep '^Signer #[0-9]* certificate SHA-256 digest:' "$NEW.cert" > new-signers
           diff -u old-signers new-signers
