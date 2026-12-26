@@ -155,3 +155,9 @@ export function dailyBudget(data:AlfredData,accountId:string,day:string,goalCent
  return {available:v.unallocatedCents,days,payday:cycle?.payday??null,estimated:cycle?.estimated??false,cycleKind:cycle?.kind??null,cycleStart:cycle?.start??null,cycleEnd:cycle?.end??null,cycleDays,margin,runway,goalCents,goalMet:days!==null&&runway!==null?runway>=days:null,
   initial:base?.initial??null,initialPace:pace,initialSource:base?.source??null,planned:base?.planned??null,extra:base?.extra??null,suggestedCreditId:cycle?.suggested?.id??null,weather};
 }
+
+export function budgetMonthLabel(day:string,payday:string|null):string{
+ const month=monthKeyOf(payday??day);
+ const names=['Janvier','Février','Mars','Avril','Mai','Juin','Juillet','Août','Septembre','Octobre','Novembre','Décembre'];
+ return names[Number(month.slice(5))-1]+' '+month.slice(0,4);
+}

@@ -32,8 +32,8 @@
     "android": "expo start --android",
     "ios": "expo start --ios",
     "start": "expo start",
-    "test": "node --test tests/domain.test.ts tests/repositories.test.ts tests/period.test.ts tests/pockets-pay.test.ts tests/ui.test.ts tests/reservation.test.mjs tests/portfolio.test.mjs tests/expense.test.mjs tests/match.test.mjs tests/envelopes.test.mjs tests/monthly.test.mjs tests/salary-budget.test.mjs tests/calendar.test.mjs tests/provisions.test.mjs tests/goals.test.mjs tests/booked-transfers.test.mjs tests/savings-book.test.mjs tests/demo-bank.test.mjs tests/live-bank.test.mjs tests/test-copies.test.mjs tests/bank-movements.test.mjs tests/operation-list.test.mjs tests/expense-estimate.test.mjs tests/daily-budget.test.mjs tests/parity.test.mjs tests/budget-distribution.test.mjs",
+    "test": "node --test tests/domain.test.ts tests/repositories.test.ts tests/period.test.ts tests/pockets-pay.test.ts tests/ui.test.ts tests/reservation.test.mjs tests/portfolio.test.mjs tests/expense.test.mjs tests/match.test.mjs tests/envelopes.test.mjs tests/monthly.test.mjs tests/salary-budget.test.mjs tests/calendar.test.mjs tests/provisions.test.mjs tests/goals.test.mjs tests/booked-transfers.test.mjs tests/savings-book.test.mjs tests/demo-bank.test.mjs tests/live-bank.test.mjs tests/test-copies.test.mjs tests/bank-movements.test.mjs tests/operation-list.test.mjs tests/expense-estimate.test.mjs tests/daily-budget.test.mjs tests/parity.test.mjs tests/budget-distribution.test.mjs tests/interface-070.test.mjs",
     "typecheck": "tsc --noEmit"
   },
-  "version": "0.6.1"
+  "version": "0.7.0"
 }

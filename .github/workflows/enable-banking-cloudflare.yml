@@ -1,7 +1,7 @@
 name: Alfred Cloudflare — build privé non signé
 on:
   push:
-    branches: [android/alfred-budget-refresh]
+    branches: [android/alfred-interface-070]
     paths: ['mobile/**','bank-worker/**','.github/workflows/enable-banking-cloudflare.yml']
 permissions: {contents: write}
 concurrency: {group: alfred-cf-bank-build, cancel-in-progress: false}
@@ -71,10 +71,10 @@ jobs:
         run: |
           set -euo pipefail
           A="$ANDROID_HOME/build-tools/36.0.0"
-          APK="Alfred-0.6.1-unsigned.apk"
+          APK="Alfred-0.7.0-unsigned.apk"
           cp mobile/android/app/build/outputs/apk/release/app-release-unsigned.apk "$APK"
           "$A/aapt" dump badging "$APK" > package.txt
-          grep -q "^package: name='fr.manu.alfred.banque' versionCode='31' versionName='0.6.1'" package.txt
+          grep -q "^package: name='fr.manu.alfred.banque' versionCode='32' versionName='0.7.0'" package.txt
           grep -Fxq "application-label:'Alfred'" package.txt
           grep -Eq "^application-icon-[0-9]+:'res/" package.txt
           grep '^application-icon-' package.txt
@@ -108,6 +108,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tag="apk-alfred-0.6.1-${GITHUB_RUN_NUMBER}"
-          gh release create "$tag" Alfred-0.6.1-unsigned.apk{,.sha256} --target "$GITHUB_SHA" --prerelease --latest=false \
-            --title "Alfred 0.6.1 — non signé" --notes "Binaire arm64 non installable avant signature par le propriétaire. Pas une démonstration. Nécessite le service privé et le consentement personnel (bank-worker/README.md). Sans Google Apps Script. Aucun service Cloudflare n’a été déployé."
+          tag="apk-alfred-0.7.0-${GITHUB_RUN_NUMBER}"
+          gh release create "$tag" Alfred-0.7.0-unsigned.apk{,.sha256} --target "$GITHUB_SHA" --prerelease --latest=false \
+            --title "Alfred 0.7.0 — non signé" --notes "Binaire arm64 non installable avant signature par le propriétaire. Pas une démonstration. Nécessite le service privé et le consentement personnel (bank-worker/README.md). Sans Google Apps Script. Aucun service Cloudflare n’a été déployé."

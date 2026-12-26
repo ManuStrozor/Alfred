@@ -1,4 +1,5 @@
 import type { BudgetFrequency, Pocket, Transaction } from '../domain/types.ts';
+import {validSymbol,validColor} from '../design/pocketAppearance.ts';
 import { validRule } from '../domain/calendar.ts';
 import { normalizeMerchant, pocketMatches } from '../domain/pockets.ts';
 import { assertCents } from '../domain/money.ts';
@@ -16,20 +17,22 @@ export function suggestions(name:string):string[] {
 }
 export { envelopeFigures } from './monthly.ts';
 import { envelopeFigures } from './monthly.ts';
-export type EnvelopeForm={id:string;name:string;budget:number;frequency:BudgetFrequency;words:string[];calendarRule?:string};
+export type EnvelopeForm={id:string;name:string;budget:number;frequency:BudgetFrequency;words:string[];calendarRule?:string;icon?:string;color?:string};
 export async function saveEnvelope(r:AlfredRepository,accountId:string,form:EnvelopeForm,day:string,isNew:boolean) {
   if(!form.name.trim()||!form.id||assertCents(form.budget)<0||!Object.hasOwn(rhythm,form.frequency))throw Error('Vérifie le nom, le budget et la fréquence.');
   if(form.calendarRule!==undefined&&!validRule(form.calendarRule,form.frequency))throw Error('Choisis un jour de renouvellement valide.');
+  if(form.icon!==undefined&&!validSymbol(form.icon)||form.color!==undefined&&!validColor(form.color))throw Error('Apparence de la pochette invalide.');
   await r.refreshCalendar(day);
   const d=await r.loadAll(), view=reservationView(d,accountId,day), old=view.pockets.find(p=>p.id===form.id);
   if(!isNew&&!old)throw Error('Pochette introuvable sur ce compte.');
   if(form.frequency==='goal'||old?.budgetFrequency==='goal')throw Error('Utilise le formulaire objectif.');
   const p:Pocket={...(old??{id:form.id,color:'#146047'}),accountId,name:form.name.trim(),budgetFrequency:form.frequency,budgetCents:form.budget,
+    ...(form.icon!==undefined?{icon:form.icon}:{}),...(form.color!==undefined?{color:form.color}:{}),
     merchantPatterns:[...new Map(form.words.map(w=>[normalizeMerchant(w),w.trim()])).entries()].filter(([key])=>key).map(([,value])=>value)};
   const rule=form.calendarRule??(old?.budgetFrequency===form.frequency?old?.schedule?.rule:undefined);
   p.schedule=rule?(old?.schedule?.rule===rule?old.schedule:{rule,since:day}):undefined;
   if(isNew && old) {
-    if(old.name===p.name && old.schedule?.rule===p.schedule?.rule && envelopeFigures(d,old,day).funded===form.budget && old.budgetFrequency===form.frequency &&
+    if(old.name===p.name && old.schedule?.rule===p.schedule?.rule && envelopeFigures(d,old,day).funded===form.budget && old.budgetFrequency===form.frequency && old.icon===p.icon && old.color===p.color &&
        JSON.stringify(old.merchantPatterns??[])===JSON.stringify(p.merchantPatterns)) return;
     throw Error('Cette pochette existe déjà.');
   }

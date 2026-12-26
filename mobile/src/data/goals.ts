@@ -1,3 +1,4 @@
+import {validSymbol,validColor} from '../design/pocketAppearance.ts';
 import type { AlfredData, AlfredRepository } from './repositories.ts';
 import { newId } from './repositories.ts';
 import type { Pocket } from '../domain/types.ts';
@@ -17,15 +18,16 @@ export function goalProgress(d:AlfredData,p:Pocket,day:string){
   return {saved,target,remaining,step,periods,estimate};
 }
 
-export type GoalInput={id:string;name:string;target:number;step:number;saved:number;words:string[]};
+export type GoalInput={id:string;name:string;target:number;step:number;saved:number;words:string[];icon?:string;color?:string};
 export async function saveGoal(r:AlfredRepository,accountId:string,input:GoalInput,day:string,isNew:boolean){
   if(!input.id||!input.name.trim()||assertCents(input.target)<=0||assertCents(input.step)<0||assertCents(input.saved)<0)throw Error('Vérifie le nom, la cible et les montants.');
+  if(input.icon!==undefined&&!validSymbol(input.icon)||input.color!==undefined&&!validColor(input.color))throw Error('Apparence de la pochette invalide.');
   const d=await r.loadAll(),view=reservationView(d,accountId,day),old=view.pockets.find(p=>p.id===input.id);
   if(isNew?d.pockets.some(p=>p.id===input.id):!old||old.budgetFrequency!=='goal')throw Error('Objectif absent ou déjà enregistré.');
   if(input.step>0 && d.salary?.accountId!==accountId)throw Error('L’alimentation à la paie est réservée au compte qui la reçoit.');
   const prior=old?envelopeFigures(d,old,day).left:0;
   if(input.saved>input.target&&input.saved!==prior)throw Error('La mise de côté ne peut pas dépasser la cible.');
-  const p:Pocket={...old,id:input.id,accountId,name:input.name.trim(),color:old?.color??'#146047',
+  const p:Pocket={...old,id:input.id,accountId,name:input.name.trim(),color:input.color??old?.color??'#146047',...(input.icon!==undefined?{icon:input.icon}:{}),
     budgetFrequency:'goal',targetCents:input.target,paydayFundingCents:input.step,
     merchantPatterns:[...new Set(input.words.map(x=>x.trim()).filter(Boolean))]};
   const delta=assertCents(input.saved-prior);
