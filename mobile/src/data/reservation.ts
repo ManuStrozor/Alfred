@@ -14,7 +14,10 @@ export function reservationView(data: AlfredData, accountId: string, today: Civi
   const account = active.find(a => a.id === accountId);
   if (!account || account.currency !== 'EUR') throw new Error('Compte en euros indisponible.');
   const pockets = data.pockets.filter(p => !p.archivedAt && (p.accountId ?? primary?.id) === accountId);
-  const real = balanceAt(toForecastInput(data), accountId, today);
+  // Available snapshot includes current bank holds; BOOK history must not debit it again.
+  const bankReference=data.bankBalanceReferences?.[accountId];
+  if(bankReference&&today<bankReference.asOf)throw Error('Le solde disponible bancaire n’est pas un solde historique.');
+  const real = bankReference ? assertCents(bankReference.amountCents) : balanceAt(toForecastInput(data), accountId, today);
   const balances=pockets.map(p=>({pocketId:p.id,balanceCents:envelopeFigures(data,p,today).left}));
   const totalReservedCents=balances.reduce((n,b,i)=>assertCents(n+Math.max(0,b.balanceCents)+protectedFuture(data,pockets[i]!,today)),0);
   return {real,pockets,balances,totalReservedCents,unallocatedCents:assertCents(real-totalReservedCents)};
@@ -76,6 +79,7 @@ export async function recordExpense(repo: AlfredRepository, accountId: string, p
   amount: number, label: string, day: CivilDate, id: string, category?:string) {
   if (!id || !label.trim() || assertCents(amount) <= 0) throw new Error('Libellé et montant positif requis.');
   const data = await repo.loadAll(), view = reservationView(data, accountId, day);
+  if(data.bankBalanceReferences?.[accountId])throw Error('Compte synchronisé : attends la confirmation bancaire pour enregistrer cette dépense.');
   if (pocketId !== null && !view.pockets.some(p => p.id === pocketId))
     throw new Error('Pochette indisponible sur ce compte.');
   // Only money actually saved is taken from a goal; any excess is a free expense.

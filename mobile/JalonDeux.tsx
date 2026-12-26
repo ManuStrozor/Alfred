@@ -38,8 +38,8 @@ function Button({ label, onPress, disabled }: { label: string; onPress: () => vo
 }
 type Row = ReturnType<typeof euroPortfolio>['rows'][number];
 type Save = (fn: (r: AlfredRepository) => Promise<void>, message: string) => Promise<boolean>;
-function Figures({ real, reserved, available }: { real: number; reserved: number; available: number }) {
-  return <>{([['Sur le compte', real], ['Dont argent en pochettes', reserved], ['Disponible hors pochettes', available]] as const).map(([label, amount]) =>
+function Figures({ real, reserved, available, bankAvailable=false }: { real: number; reserved: number; available: number; bankAvailable?:boolean }) {
+  return <>{([[bankAvailable?'Solde disponible bancaire':'Sur le compte', real], ['Dont argent en pochettes', reserved], ['Disponible hors pochettes', available]] as const).map(([label, amount]) =>
     <View key={label} style={s.row}><Text>{label}</Text><Text style={s.amount}>{formatEUR(amount)}</Text></View>)}</>;
 }
 const euroInput=(n:number)=>(n/100).toFixed(2).replace('.',',');
@@ -282,7 +282,7 @@ function SalaryPanel({data,rows,day,save,saving}:{data:AlfredData;rows:Row[];day
 }
 
 function Transfers({row,data,day,save,saving,rows}:Shared&{rows:Row[]}) {
-  const source=row.account, options=rows.filter(x=>x.account.id!==source.id);
+  const source=row.account, options=rows.filter(x=>x.account.id!==source.id&&!data.bankBalanceReferences?.[x.account.id]);
   const [form,setForm]=useState(false),[dest,setDest]=useState(''),[amount,setAmount]=useState(''),[label,setLabel]=useState('');
   const key=useRef(''),v=readCents(amount),other=options.find(x=>x.account.id===dest);
   const t={id:key.current,fromAccountId:source.id,toAccountId:dest,amountCents:v??0,date:day,label:label.trim()||'Virement entre mes comptes'};
@@ -379,7 +379,7 @@ function Screen() {
       {data&&<Link label="Actualiser les échéances" disabled={saving} run={()=>{void refresh()}}/>}
       {!data && !error && <Text>Ouverture…</Text>}
       {!!rows.length && portfolio && <>{rows.length>1&&<View style={s.card}><Text style={s.heading}>Total des comptes en euros</Text>
-        <Figures real={portfolio.real} reserved={portfolio.reserved} available={portfolio.available}/></View>}
+        <Figures real={portfolio.real} reserved={portfolio.reserved} available={portfolio.available}/>{Object.keys(data?.bankBalanceReferences??{}).length>0&&<Text style={s.note}>Total basé notamment sur les derniers soldes disponibles bancaires.</Text>}</View>}
         <View style={s.card}><Text style={s.heading}>Choisir un compte</Text>
           {rows.map(({account}) => <Pressable key={account.id} accessibilityRole="button"
             accessibilityState={{selected:active?.account.id===account.id,disabled:saving}} disabled={saving}
@@ -399,14 +399,15 @@ function Screen() {
           }
         }}/></View>}
       {active&&data&&!adding&&<>
-        <View style={s.card}><Text style={s.heading}>{active.account.name}</Text><Figures real={active.view.real} reserved={active.view.totalReservedCents} available={active.view.unallocatedCents}/>
+        <View style={s.card}><Text style={s.heading}>{active.account.name}</Text><Figures real={active.view.real} reserved={active.view.totalReservedCents} available={active.view.unallocatedCents} bankAvailable={!!data.bankBalanceReferences?.[active.account.id]}/>
+          {data.bankBalanceReferences?.[active.account.id]&&<Text style={s.note}>Dernier relevé : {frenchDate(data.bankBalanceReferences[active.account.id]!.asOf)}. La banque peut déjà tenir compte d’opérations en attente ; Alfred ne les déduit pas une deuxième fois. Les pochettes sont débitées seulement après confirmation.</Text>}
           {active.view.unallocatedCents<0&&<Text accessibilityRole="alert" style={s.warn}>Le disponible hors pochettes est négatif.</Text>}
           <Remove key={active.account.id} label={'Supprimer le compte '+active.account.name}
             detail="Le compte doit être vide de dépenses, virements, pochettes et prévisions. Son solde de départ, ses taux, ses confirmations de période et son éventuel réglage de paie seront effacés d’Alfred. Les autres comptes ne changent pas." disabled={saving}
             remove={()=>save(r=>r.removeCreated('account',active.account.id,active.account.id),'Compte supprimé.')}/></View>
         {active.account.type==='regulated_savings'&&<SavingsBook key={'book:'+active.account.id} row={active} data={data} day={day} save={save} saving={saving}/>}
-        <Transfers key={'transfers:'+active.account.id} row={active} rows={rows} data={data} day={day} save={save} saving={saving}/>
-        <Expense key={'expense:'+active.account.id} row={active} data={data} day={day} save={save} saving={saving}/>
+        {data.bankBalanceReferences?.[active.account.id]?<Text style={s.note}>Les dépenses et virements de ce compte sont importés par la banque ; pas de saisie en double. Tu peux toujours corriger leur pochette.</Text>:<><Transfers key={'transfers:'+active.account.id} row={active} rows={rows} data={data} day={day} save={save} saving={saving}/>
+        <Expense key={'expense:'+active.account.id} row={active} data={data} day={day} save={save} saving={saving}/></>}
         <PocketList key={'pockets:'+active.account.id} row={active} data={data} day={day} save={save} saving={saving}/>
         <SalaryPanel rows={rows} data={data} day={day} save={save} saving={saving}/>
         <History key={'history:'+active.account.id} row={active} data={data} day={day} save={save} saving={saving}/>

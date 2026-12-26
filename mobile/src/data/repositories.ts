@@ -21,7 +21,9 @@ import { dueOpenings, type CalendarOpening } from './calendarPeriods.ts';
 import { planMonthly } from './monthly.ts';
 import type { MonthlyRenewal } from './monthly.ts';
 
+export type BankBalanceReference={amountCents:number;asOf:string;observedAt:string;balanceType:'ITAV'|'CLAV'};
 export interface AlfredData {
+  bankBalanceReferences?:Record<string,BankBalanceReference>;
   salary?: Salary;
   calendarOpenings?: CalendarOpening[];
   renewals?: MonthlyRenewal[];

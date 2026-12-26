@@ -1,0 +1,20 @@
+# Alfred 0.4.3 — solde disponible bancaire et opérations confirmées
+
+Le 26 décembre, le consentement réel était réussi et le catalogue/compte sélectionné, mais le relevé ne présentait pas un solde comptabilisé non ambigu. Un HTTP 200 ne garantit pas la présence d’un type de solde. Revolut documente un `InterimAvailable`; Enable Banking appelle ce type `ITAV`. L’ancienne version Apps Script utilisait une règle de repli sur le premier solde ; celle-ci ne doit pas être reproduite.
+
+## Contrat et protection
+
+- L’APK 0.4.3 demande explicitement `balanceMode: available`. Le Worker préfère ITAV/CLAV (disponible courant) et ne se replie sur ITBD/CLBD (comptabilisé) que s’il n’y a aucun disponible en EUR. Les types informatifs, attendus, d’ouverture et les autres devises ne sont jamais assimilés au solde courant.
+- Montants identiques et doublons autorisés ; si deux dates explicites diffèrent, prendre la référence la plus récente ; en cas de divergence le même jour, utiliser un horodatage de changement non ambigu s’il est fourni pour tous les candidats concernés. Une date inconnue ne tranche pas des valeurs contradictoires. Si ambiguïté persistante, refuse et préserve le dernier état. Aucun choix selon le libellé libre ou l’ordre de retour.
+- Les anciens APK qui n’envoient pas `balanceMode` ne reçoivent **jamais** un solde disponible ; ils continuent le mode comptabilisé strict. Le nouveau contrat inclut `balanceKind`, `balanceType`, `observedAt` pour provenance. Le nouvel APK refuse un ancien serveur sans ces métadonnées pour ne pas afficher le mauvais type.
+- Aucun appel de paiement ; seules les transactions `BOOK` confirmées, identifiées par référence stable, sont importées, et toutes les pages doivent être reçues. Les opérations PDNG ne sont ni fabriquées ni déduites localement.
+- Pour un compte en mode disponible, la référence est le dernier instantané bancaire réussi en centimes, conservé dans une table locale séparée. Le budget disponible hors pochettes est ce solde moins les réserves. Les opérations BOOK sont historisées et rapprochées des pochettes, jamais déduites une seconde fois de l’instantané. Le solde d’ouverture comptabilisé peut être inconnu : pas de création d’une fausse transaction d’ajustement. Relecture, échec, conflit, révocation, instantané périmé ou changement silencieux vers un autre mode ne modifient pas le dernier état valide. Les comptes manuels et le mode comptabilisé conservent leurs calculs historiques.
+- Pour éviter une double comptabilisation, aucune dépense ou virement manuel n’est ajouté aux comptes appuyés sur l’instantané disponible ; on conserve les comptes manuels distincts et on peut toujours corriger la pochette d’une opération confirmée. Un compte ancien déjà provisionné peut migrer au disponible sans effacer l’historique ; si des écritures manuelles existent dessus, il faut les examiner avant de passer à ce mode.
+
+## Exemple synthétique
+
+Départ : disponible bancaire 1000 €, Courses 200 €, hors pochettes 800 €. Une carte en attente de 50 € est déjà prise en compte par la banque : disponible 950 €, Courses restent 200 €, hors pochettes 750 € (prudence temporaire). Dès comptabilisation : la banque affiche toujours 950 €, Alfred rattache la ligne BOOK à Courses une seule fois : Courses 150 €, hors pochettes 800 €. Une seconde lecture identique ne déduit rien de plus. **Alfred ne prétend pas attribuer une opération non confirmée.** Un débit en attente peut donc temporairement diminuer l'argent libre si sa future pochette est encore intégralement réservée; le rapprochement se corrige à sa confirmation.
+
+Sources : [types de soldes et statuts Enable Banking](https://enablebanking.com/docs/api/reference), [exemples Open Banking Revolut](https://developer.revolut.com/docs/api/open-banking).
+
+Tests synthétiques : `node --test bank-worker/tests/*.test.mjs sandbox/enable-banking/adapter.test.mjs`, `cd bank-worker && npx --yes --package workerd@1.20261223.1 workerd test tests/workerd-compat.capnp`, `cd mobile && npm run typecheck && npm test`. Tous les appels au fournisseur sont simulés. Le test réel reste à faire par le propriétaire sur son téléphone.

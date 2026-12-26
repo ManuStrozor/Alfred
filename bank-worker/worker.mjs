@@ -34,9 +34,36 @@ async function finish(c){const p=await load(c,'pending');if(!p||!p.code||p.deadl
 async function status(c){const s=await load(c,'session');return s?{status:s.until>Date.now()?'active':'expired',institution:s.bank,until:s.until,accounts:s.accounts.map(({key,label,currency})=>({key,label,currency}))}:{status:'none',accounts:[]};}
 function cents(b){valid(b?.currency==='EUR'&&typeof b.amount==='string'&&/^-?\d{1,12}(?:\.\d{1,2})?$/.test(b.amount),'AMOUNT');const [w,f='']=b.amount.replace('-','').split('.');return (b.amount.startsWith('-')?-1:1)*(Number(w)*100+Number(f.padEnd(2,'0')));}
 const dateRe=/^\d{4}-\d{2}-\d{2}$/;
-async function sync(c,arg){const s=await load(c,'session'),a=s?.accounts.find(x=>x.key===arg.key);valid(a&&s.until>Date.now(),'NO_SESSION');const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Paris'}).format(new Date()),day=arg.from||new Date(Date.parse(today)-29*864e5).toISOString().slice(0,10);valid(dateRe.test(day)&&day<=today&&Date.parse(day)>=Date.parse(today)-89*864e5,'RANGE');const path='/accounts/'+a.uid;const b=(await api(c,path+'/balances')).balances.filter(b=>b.balance_amount?.currency==='EUR'),type=['ITBD','CLBD'].find(t=>b.some(x=>x.balance_type===t)),hits=b.filter(x=>type&&x.balance_type===type);valid(hits.length===1,'BALANCE');const asOf=hits[0].reference_date||today;valid(dateRe.test(asOf)&&asOf>=day&&asOf<=today,'RANGE');const balance=cents(hits[0].balance_amount),rows=new Map(),seen=new Set();let cursor='';
- for(let i=0;i<35;i++){const q='?transaction_status=BOOK&date_from='+day+'&date_to='+asOf+(cursor?'&continuation_key='+encodeURIComponent(cursor):'');const p=await api(c,path+'/transactions'+q);valid(Array.isArray(p.transactions),'PAGE');for(const t of p.transactions){if(t.status&&t.status!=='BOOK')continue;valid(typeof t.entry_reference==='string'&&t.entry_reference.length&&t.entry_reference.length<=512,'REFERENCE');const date=t.booking_date,amt=cents(t.transaction_amount);valid(dateRe.test(date)&&date>=day&&date<=asOf&&amt>=0&&['CRDT','DBIT'].includes(t.credit_debit_indicator),'ENTRY');const id=await hash(a.key+'|'+t.entry_reference),counter=t.credit_debit_indicator==='DBIT'?t.creditor:t.debtor;const row={id,date,cents:amt*(t.credit_debit_indicator==='DBIT'?-1:1),label:String(t.remittance_information?.[0]||counter?.name||'Opération bancaire').slice(0,130)};valid(!rows.has(id)||JSON.stringify(rows.get(id))===JSON.stringify(row),'REFERENCE');rows.set(id,row);valid(rows.size<=3000,'VOLUME');}
- cursor=p.continuation_key;if(!cursor)return {key:a.key,institution:s.bank,accountName:a.label,currency:'EUR',from:day,asOf,balance,entries:[...rows.values()]};valid(typeof cursor==='string'&&cursor.length<4096&&!seen.has(cursor),'PAGE');seen.add(cursor);}throw Error('PAGE');}
+const aliases={ITAV:'ITAV',CLAV:'CLAV',ITBD:'ITBD',CLBD:'CLBD',InterimAvailable:'ITAV',interimAvailable:'ITAV',ClosingAvailable:'CLAV',closingAvailable:'CLAV',InterimBooked:'ITBD',interimBooked:'ITBD',ClosingBooked:'CLBD',closingBooked:'CLBD'};
+const civil=d=>typeof d==='string'&&dateRe.test(d)&&!Number.isNaN(Date.parse(d))&&new Date(Date.parse(d)).toISOString().slice(0,10)===d;
+const time=t=>typeof t==='string'&&/^\d{4}-\d{2}-\d{2}T/.test(t)&&!Number.isNaN(Date.parse(t))?Date.parse(t):null;
+// Available is deliberately not accounting balance. Never choose by the order of the provider response.
+export function selectBankBalance(raw,today,preferAvailable){
+ valid(Array.isArray(raw)&&raw.length<=128,'BALANCE');
+ const eur=raw.filter(b=>b?.balance_amount?.currency==='EUR').map(b=>({...b,type:Object.hasOwn(aliases,b.balance_type)?aliases[b.balance_type]:null}));
+ const available=eur.filter(b=>b.type==='ITAV'||b.type==='CLAV');
+ const kind=preferAvailable&&available.length?'available':'booked';
+ const candidates=kind==='available'?available:eur.filter(b=>b.type==='ITBD'||b.type==='CLBD');
+ valid(candidates.length>0,'BALANCE');
+ const rows=candidates.map(b=>{const date=b.reference_date??null;valid(date===null||(civil(date)&&date<=today),'BALANCE');let value;try{value=cents(b.balance_amount);}catch{throw Error('BALANCE');}return {type:b.type,date,stamp:time(b.last_change_date_time),value};});
+ // A missing date cannot establish that a conflicting balance is newer. If all dates are missing,
+ // the endpoint is a current snapshot; identical amounts may be coalesced.
+ if(rows.some(x=>x.date===null)&&rows.some(x=>x.date!==null))valid(new Set(rows.map(x=>x.value)).size===1,'BALANCE');
+ const asOf=rows.some(x=>x.date===null)?today:rows.map(x=>x.date).sort().at(-1);
+ let selected=rows.filter(x=>x.date===null||x.date===asOf);
+ if(new Set(selected.map(x=>x.value)).size>1){
+   valid(selected.every(x=>x.stamp!==null),'BALANCE');const latest=Math.max(...selected.map(x=>x.stamp));selected=selected.filter(x=>x.stamp===latest);
+ }
+ valid(selected.length&&new Set(selected.map(x=>x.value)).size===1,'BALANCE');
+ // Only choose a label when values are equivalent, never choose an amount by label priority alone.
+ const priority=kind==='available'?['ITAV','CLAV']:['ITBD','CLBD'];
+ const type=priority.find(t=>selected.some(x=>x.type===t));
+ return {kind,type,asOf,balance:selected[0].value};
+}
+
+async function sync(c,arg){const s=await load(c,'session'),a=s?.accounts.find(x=>x.key===arg.key);valid(a&&s.until>Date.now(),'NO_SESSION');const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Paris'}).format(new Date()),day=arg.from||new Date(Date.parse(today)-29*864e5).toISOString().slice(0,10);valid(dateRe.test(day)&&day<=today&&Date.parse(day)>=Date.parse(today)-89*864e5,'RANGE');const path='/accounts/'+a.uid;valid(arg.balanceMode===undefined||arg.balanceMode==='available','BALANCE');const selected=selectBankBalance((await api(c,path+'/balances')).balances,today,arg.balanceMode==='available'),observedAt=new Date().toISOString();const {asOf,balance}=selected;valid(civil(asOf)&&asOf>=day&&asOf<=today,'RANGE');const rows=new Map(),seen=new Set();let cursor='';
+ for(let i=0;i<35;i++){const q='?transaction_status=BOOK&date_from='+day+'&date_to='+asOf+(cursor?'&continuation_key='+encodeURIComponent(cursor):'');const p=await api(c,path+'/transactions'+q);valid(Array.isArray(p.transactions),'PAGE');for(const t of p.transactions){valid(typeof t.status==='string','ENTRY');if(t.status!=='BOOK')continue;valid(typeof t.entry_reference==='string'&&t.entry_reference.length&&t.entry_reference.length<=512,'REFERENCE');const date=t.booking_date,amt=cents(t.transaction_amount);valid(dateRe.test(date)&&date>=day&&date<=asOf&&amt>=0&&['CRDT','DBIT'].includes(t.credit_debit_indicator),'ENTRY');const id=await hash(a.key+'|'+t.entry_reference),counter=t.credit_debit_indicator==='DBIT'?t.creditor:t.debtor;const row={id,date,cents:amt*(t.credit_debit_indicator==='DBIT'?-1:1),label:String(t.remittance_information?.[0]||counter?.name||'Opération bancaire').slice(0,130)};valid(!rows.has(id)||JSON.stringify(rows.get(id))===JSON.stringify(row),'REFERENCE');rows.set(id,row);valid(rows.size<=3000,'VOLUME');}
+ cursor=p.continuation_key;if(!cursor)return {key:a.key,institution:s.bank,accountName:a.label,currency:'EUR',from:day,asOf,balance,entries:[...rows.values()],...(arg.balanceMode==='available'?{balanceKind:selected.kind,balanceType:selected.type,observedAt}:{})};valid(typeof cursor==='string'&&cursor.length<4096&&!seen.has(cursor),'PAGE');seen.add(cursor);}throw Error('PAGE');}
 export class BankOwner {
  constructor(ctx,env){this.ctx=ctx;this.env=env;this.queue=Promise.resolve();}
  serialized(fn){const run=this.queue.then(fn,fn);this.queue=run.catch(()=>{});return run;}

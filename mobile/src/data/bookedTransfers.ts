@@ -14,6 +14,7 @@ export function previewTransfer(d:AlfredData,t:Transfer,day:string) {
   const rows=[t.fromAccountId,t.toAccountId].map(id=>{
     const a=d.accounts.find(x=>x.id===id&&!x.archivedAt&&x.currency==='EUR'&&x.openingDate<=day);
     if(!a)throw Error('Choisis deux comptes ouverts en euros.');
+    if(d.bankBalanceReferences?.[id])throw Error('Compte synchronisé : ce mouvement sera importé par la banque, pas saisi deux fois.');
     return reservationView(d,id,day);
   });
   const a=rows[0]!,b=rows[1]!,v=t.amountCents;
