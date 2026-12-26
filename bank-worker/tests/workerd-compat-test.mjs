@@ -34,6 +34,15 @@ export default {async test(controller,env){
  await env.STUB.fetch('https://probe.invalid/ambiguous');
  const ambiguous=await call('sync',token,{key:k,balanceMode:'available'});check(ambiguous.status===422&&(await ambiguous.json()).error==='BALANCE','solde contradictoire non renvoyé');
  console.log('Flux Worker : ancien APK strict, disponible opt-in, BOOK seul, disponibilité unique, refus pagination incomplète et ambiguïté.');
+ await env.STUB.fetch('https://probe.invalid/zero-pending');
+ const prezero=await (await call('sync',token,{key:k,balanceMode:'available'})).json();check(prezero.entries.length===1,'zero pending écarté');
+ await env.STUB.fetch('https://probe.invalid/zero-booked');
+ const bookzero=await (await call('sync',token,{key:k,balanceMode:'available'})).json();
+ check(bookzero.entries.length===3&&bookzero.entries.filter(x=>x.cents===0).length===2&&new Set(bookzero.entries.map(x=>x.id)).size===3&&bookzero.entries.some(x=>x.label==='Opération bancaire'&&x.cents===0),'deux lignes neutres citées et distinctes, libellé absent normalisé');
+ const reread=await (await call('sync',token,{key:k,balanceMode:'available'})).json();check(JSON.stringify(reread.entries)===JSON.stringify(bookzero.entries),'identité stable du relevé neutre');
+ await env.STUB.fetch('https://probe.invalid/zero-invalid');
+ check((await call('sync',token,{key:k,balanceMode:'available'})).status===422,'fraction de centime refusée');
+ console.log('Runtime réel : pending zéro ignoré, BOOK zéro crédit et débit transmis, références stables, fraction invalide refusée.');
  const beforeRedirect=await metrics();
  await env.STUB.fetch('https://probe.invalid/redirect');
  const rr=await call('banks'),jj=await rr.json(),nn=await metrics();

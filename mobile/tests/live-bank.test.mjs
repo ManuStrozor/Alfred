@@ -31,3 +31,47 @@ test('pas de débit manuel sur l’instantané, compte manuel et historique book
  await assert.rejects(r.addTransfer({id:'t',fromAccountId:id,toAccountId:manual,label:'local',date:day,amountCents:100}),/synchronisé/);
  assert.deepEqual(await r.loadAll(),d);
 });
+
+const zero=(char='Z',cents=0)=>({id:char.repeat(43),date:day,label:'CARREFOUR',cents});
+test('opérations bancaires neutres BOOK, débit et crédit : import, relecture SQLite, doublons et budget inchangé',async()=>{
+ for(const mode of ['available','booked']){
+  const r=await setup();const manual=await createTestAccount(r,'Manuel',72000,day);
+  const statement=(balance,entries=[],observedAt='2026-12-25T10:00:00.000Z')=>mode==='available'?avail(balance,entries,observedAt):{...s,balance,entries};
+  await r.importStatement(statement(100000));
+  await saveEnvelope(r,id,{id:'courses',name:'Courses',budget:20000,frequency:'once',words:['Carrefour']},day,true);
+  // Zéro pending absent du relevé BOOK. Sa confirmation, débit et crédit à 0, ne touchent pas la poche.
+  const neutral=[zero(),zero('Y',-0)];
+  assert.equal(await r.importStatement(statement(100000,neutral,'2026-12-25T11:00:00.000Z')),2);
+  let d=await r.loadAll();let v=reservationView(d,id,day);
+  assert.deepEqual([v.real,v.totalReservedCents,v.unallocatedCents],[100000,20000,80000]);
+  assert.equal(d.transactions.length,2);
+  assert.ok(d.transactions.every(t=>t.amountCents===0&&t.source==='bank'&&t.pocketAssignments.length===0&&!t.payConfirmed&&!t.forecastOccurrenceId));
+  const later=statement(98000,[...neutral,e(-4000),{...zero('C',2000),label:'Opération bancaire'}],'2026-12-25T12:00:00.000Z');
+  assert.equal(await r.importStatement(later),2);assert.equal(await r.importStatement(later),0);
+  d=await r.loadAll();v=reservationView(d,id,day);
+  assert.deepEqual([v.real,v.totalReservedCents,v.unallocatedCents,d.transactions.length],[98000,16000,82000,4]);
+  assert.equal(reservationView(d,manual,day).real,72000);
+  for(const bad of [
+   {...later,entries:[...later.entries,zero('Q',0.001)]},
+   {...later,entries:[...later.entries,zero('Q',NaN)]},
+   {...later,entries:[...later.entries,zero('Q','0')]},
+   {...later,entries:[...later.entries,{...zero('Q'),date:'2026-12-32'}]},
+   {...later,entries:[...later.entries,{...zero('Q'),id:''}]},
+   {...later,entries:[...later.entries,zero()]},
+   {...later,entries:later.entries.filter(t=>t.id!==neutral[0].id)},
+  ])await assert.rejects(r.importStatement(bad));
+  await assert.rejects(r.addTransaction({id:'m0',accountId:manual,label:'saisie',date:day,amountCents:0,source:'manual',status:'booked',pocketAssignments:[]}),/0 centime/);
+  const tx=d.transactions.find(t=>t.amountCents===0);
+  for(const invalid of [{...tx,externalId:undefined},{...tx,status:'pending'},{...tx,payConfirmed:true},{...tx,forecastOccurrenceId:'prevue'},{...tx,pocketAssignments:[{pocketId:'courses',amountCents:0}]}])await assert.rejects(r.updateTransaction(invalid),/0 centime/);
+  assert.deepEqual(await r.loadAll(),d);
+ }
+});
+test('un relevé initial avec ligne neutre et 3 000 références distinctes est lisible; limites et intégrité conservées',async()=>{
+ const r=await setup(); const rows=Array.from({length:3000},(_,i)=>({...zero(),id:String(i).padStart(43,'X'),label:i===0?'':('L'.repeat(130)),cents:i===1?-100:i===2?100:0}));
+ const x=avail(100000,rows);
+ assert.equal(await r.importStatement(x),3000);
+ const d=await r.loadAll();assert.equal(d.transactions.length,3000);assert.equal(reservationView(d,id,day).real,100000);
+ assert.equal(await r.importStatement(x),0);
+ await assert.rejects(r.importStatement({...x,entries:[...rows,zero()]}));
+ assert.deepEqual(await r.loadAll(),d);
+});

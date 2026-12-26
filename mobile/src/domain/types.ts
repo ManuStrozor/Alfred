@@ -245,7 +245,17 @@ export function validateAccount(a: Account): Account {
 export function validateTransaction(tx: Transaction): Transaction {
   assertCivilDate(tx.date, 'date de transaction');
   assertCents(tx.amountCents, 'montant de transaction');
-  if (tx.amountCents === 0) throw new Error('Transaction à 0 centime : probablement une erreur de saisie.');
+  if (tx.amountCents === 0) {
+    // Une ligne bancaire comptabilisée peut être à zéro (contrôle, mouvement neutre).
+    // Conservée avec sa référence pour la continuité et la déduplication du relevé,
+    // elle ne peut réaliser ni dépense, ni prévision, ni paie.
+    if (tx.source !== 'bank' || tx.status !== 'booked' ||
+        typeof tx.externalId !== 'string' || !tx.externalId.trim() ||
+        tx.pocketAssignments.length !== 0 || tx.forecastOccurrenceId || tx.payConfirmed) {
+      throw new Error('Transaction à 0 centime : probablement une erreur de saisie.');
+    }
+    return tx;
+  }
   const assigned = tx.pocketAssignments.reduce((s, p) => s + p.amountCents, 0);
   if (assigned < 0 || assigned > Math.abs(tx.amountCents)) {
     throw new Error('Affectations aux pochettes supérieures au montant de la transaction.');
