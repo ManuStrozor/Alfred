@@ -5,6 +5,7 @@ import {
   validateAccount, validatePocket, validatePocketAllocation,
   validateRecurringForecast, validateTransaction, validateTransfer,
 } from '../domain/types.ts';
+import type { BankMovementRule } from './bankMovements.ts';
 import type { ForecastInput } from '../domain/forecast.ts';
 
 /**
@@ -24,6 +25,10 @@ import type { MonthlyRenewal } from './monthly.ts';
 export type BankBalanceReference={amountCents:number;asOf:string;observedAt:string;balanceType:'ITAV'|'CLAV'};
 export interface AlfredData {
   bankBalanceReferences?:Record<string,BankBalanceReference>;
+  /** Confirmed internal bank movements kept for continuity and actual balance only. */
+  bankInternalMovements?:Transaction[];
+  bankMovementRules?:BankMovementRule[];
+  bankMovementIncludedIds?:string[];
   salary?: Salary;
   calendarOpenings?: CalendarOpening[];
   renewals?: MonthlyRenewal[];
@@ -43,7 +48,8 @@ export const emptyData = (): AlfredData => ({
 export function toForecastInput(data: AlfredData): ForecastInput {
   return {
     accounts: data.accounts,
-    transactions: data.transactions,
+    // Internal pocket movements still move actual account money, but never satisfy forecasts.
+    transactions: [...data.transactions,...(data.bankInternalMovements??[]).map(t=>({...t,pocketAssignments:[],forecastOccurrenceId:undefined,payConfirmed:false}))],
     transfers: data.transfers,
     recurring: data.recurring,
   };

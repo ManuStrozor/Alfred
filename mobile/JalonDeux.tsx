@@ -1,6 +1,7 @@
 import {LiveBankPanel} from './LiveBankPanel';
 import {LiveRepository,openLiveRepository} from './src/data/liveBank';
 import {testCopyScenario,testCopyAmbiguous,type TestCopy} from './src/data/testCopies';
+import {canClassifyPocketMovement,specificMovementLabel,bankMovementDirection,toEurCandidates} from './src/data/bankMovements';
 import { bookOutlook, createBook, saveBookRate } from './src/data/savingsBook';
 import { isCivilDate } from './src/domain/dates';
 import { quinzaineStart } from './src/domain/interest';
@@ -178,6 +179,56 @@ function Expense(props:Shared){
       if(amount&&await save(r=>recordMatched(r,row.account.id,label,category,amount,day,id.current,choice),'Dépense enregistrée.'))setOpen(false)
     }}/><Link label="Annuler" disabled={saving} run={()=>setOpen(false)}/></View>;
 }
+function ConfirmMovementAction({label,detail,saving,act}:{label:string;detail:string;saving:boolean;act:()=>Promise<boolean>}){
+  const [confirm,setConfirm]=useState(false);
+  return confirm?<View style={s.entry}><Text>{detail}</Text>
+    <Button label="Confirmer" disabled={saving} onPress={async()=>{if(await act())setConfirm(false)}}/>
+    <Link label="Annuler" disabled={saving} run={()=>setConfirm(false)}/></View>:
+    <Link label={label} disabled={saving} run={()=>setConfirm(true)}/>;
+}
+function MarkMovementButton({tx,data,save,saving}:{tx:Transaction}&Shared){
+  if(!canClassifyPocketMovement(data,tx))return null;
+  return <ConfirmMovementAction label="Ignorer : déplacement de pochette" saving={saving}
+    detail="Confirme que c’est seulement un mouvement entre ton compte Revolut et ta propre pochette, pas une dépense, un prélèvement ou un virement externe. L’opération sera retirée du budget, pas du solde bancaire."
+    act={()=>save(r=>r.setPocketMovementExcluded(tx.id,true),'Déplacement ignoré. Solde bancaire inchangé.')}/>;
+}
+function ToEurRule({row,data,save,saving}:Shared){
+  const [preview,setPreview]=useState(false);
+  if(row.account.institution?.trim().toLowerCase()!=='revolut')return null;
+  const active=data.bankMovementRules?.some(r=>r.accountId===row.account.id&&r.kind==='to-eur-prefix');
+  if(active)return <Text style={s.note}>Filtre To EUR actif sur les débits de ce compte Revolut. Désactivation possible dans Déplacements ignorés.</Text>;
+  const candidates=toEurCandidates(data,row.account.id).slice().reverse();
+  return <View style={s.entry}>
+    {!preview?<Link label="Ignorer les débits commençant par To EUR…" disabled={saving} run={()=>setPreview(true)}/>:<>
+       <Text style={s.label}>Aperçu : {candidates.length} opération(s) actuellement concernée(s)</Text>
+       <Text style={s.warn}>Le libellé To EUR peut aussi correspondre à un change ou à une vraie opération. Vérifie les lignes avant d’activer ce filtre. Les crédits et les libellés différents seront conservés. Une exception restaurée restera visible.</Text>
+       {candidates.map(t=><Text key={t.id}>{frenchDate(t.date)} · {t.label} · {formatEUR(t.amountCents)}</Text>)}
+       <Button label="Confirmer le filtre To EUR (ce compte seulement)" disabled={saving} onPress={async()=>{
+         if(await save(r=>r.enableToEurRule(row.account.id,candidates.map(t=>t.id)),'Filtre To EUR activé. Solde bancaire inchangé.'))setPreview(false);
+       }}/><Link label="Annuler" disabled={saving} run={()=>setPreview(false)}/></>}
+  </View>;
+}
+function IgnoredMovements({row,data,save,saving}:Shared){
+  const [open,setOpen]=useState(false);
+  const items=(data.bankInternalMovements??[]).filter(t=>t.accountId===row.account.id).slice().reverse();
+  const rules=(data.bankMovementRules??[]).filter(r=>r.accountId===row.account.id);
+  if(!items.length&&!rules.length)return null;
+  return <View style={s.entry}>
+    <Link label={(open?'Masquer':'Voir')+' les déplacements ignorés ('+items.length+')'} disabled={saving} run={()=>setOpen(!open)}/>
+    {open&&<><Text style={s.note}>Ces mouvements ne comptent ni comme dépense ni comme revenu et ne sont pas affectés aux pochettes d’Alfred. Les références sont conservées uniquement pour le contrôle du relevé et du solde.</Text>
+      {!!rules.length&&<Text style={s.label}>Règles actives (libellé exact)</Text>}
+      {rules.map(r=><View key={r.id} style={s.entry}><Text>{r.kind==='to-eur-prefix'?'To EUR… (préfixe)':r.label} · {r.direction==='out'?'Vers la pochette':'Retour au compte'}</Text>
+        <ConfirmMovementAction label="Désactiver cette règle" detail="Les futurs mouvements seront de nouveau visibles ; les exclusions automatiques dues à cette règle seront restaurées. Les choix manuels resteront conservés." saving={saving}
+          act={()=>save(x=>x.removePocketMovementRule(r.id),'Règle désactivée. Les choix manuels sont conservés.')}/></View>)}
+      {items.map(t=><View key={t.id} style={s.entry}><Text style={s.label}>{t.label} · {formatEUR(t.amountCents)}</Text><Text>{frenchDate(t.date)} · déplacement ignoré</Text>
+        <ConfirmMovementAction label="Restaurer cette opération" detail="Elle redeviendra une opération visible et pourra être classée dans le budget. Le solde bancaire ne changera pas." saving={saving}
+          act={()=>save(r=>r.setPocketMovementExcluded(t.id,false),'Opération restaurée. Solde bancaire inchangé.')}/>
+        {specificMovementLabel(t.label)&&!rules.some(r=>r.kind==='exact'&&r.label===t.label&&r.direction===bankMovementDirection(t.amountCents))&&
+          <ConfirmMovementAction label="Ignorer les futurs mouvements de ce libellé exact" detail="Règle réservée à ce compte Revolut, au même libellé exact et au même sens. Ne la crée que si ce texte désigne exclusivement des mouvements de pochette, jamais un vrai paiement. Tu pourras restaurer une exception ou désactiver la règle." saving={saving}
+            act={()=>save(r=>r.addPocketMovementRule(t.id),'Règle enregistrée pour les futurs imports.')}/>}
+      </View>)}</>}
+  </View>;
+}
 function CopyButton({tx,row,day,save,saving}:{tx:Transaction}&Shared){
   const [open,setOpen]=useState(false),[date,setDate]=useState(day);
   return open?<View style={s.entry}><Text style={s.note}>Même libellé et montant, uniquement une simulation locale. Aucun mouvement bancaire.</Text>
@@ -234,6 +285,7 @@ function HistoryRow({tx,row,day,save,saving,...rest}:{tx:Transaction}&Shared){
     {tx.source==='manual'&&<Remove label={'Supprimer la dépense '+tx.label} detail="Son débit sera retiré du solde Alfred. Si elle appartient à la période en cours, son montant sera rendu à la pochette. Aucun remboursement bancaire."
       disabled={saving} remove={()=>save(r=>r.removeCreated('expense',row.account.id,tx.id),'Dépense supprimée.')}/>}
     {tx.status==='booked'&&<CopyButton tx={tx} row={row} day={day} save={save} saving={saving} {...rest}/>}
+    <MarkMovementButton tx={tx} row={row} day={day} save={save} saving={saving} {...rest}/>
     </View>;
 }
 function History(props:Shared){
@@ -243,7 +295,9 @@ function History(props:Shared){
   return <View style={s.card}><Link label={(open?'Masquer':'Voir')+' les dépenses ('+txs.length+')'} disabled={saving} run={()=>setOpen(!open)}/>
     {open&&txs.map(t=><HistoryRow {...props} key={t.id} tx={t}/>)}
     {!!others.length&&<Link label={(other?'Masquer':'Voir')+' les autres transactions ('+others.length+')'} disabled={saving} run={()=>setOther(!other)}/>}
-    {other&&others.map(t=><View key={t.id} style={s.entry}><Text style={s.label}>{t.label||'Sans libellé'} · {formatEUR(t.amountCents)}</Text><Text>{frenchDate(t.date)}</Text><CopyButton tx={t} {...props}/></View>)}
+    {other&&others.map(t=><View key={t.id} style={s.entry}><Text style={s.label}>{t.label||'Sans libellé'} · {formatEUR(t.amountCents)}</Text><Text>{frenchDate(t.date)}</Text><CopyButton tx={t} {...props}/><MarkMovementButton tx={t} {...props}/></View>)}
+    <ToEurRule {...props}/>
+    <IgnoredMovements {...props}/>
     {!!old.length&&<Link label={(legacy?'Masquer':'Voir')+' les prévisions de l’ancienne version ('+old.length+')'} run={()=>setLegacy(!legacy)} disabled={saving}/>}
     {legacy&&old.map(({f,paid,choices})=><View key={f.id} style={s.entry}><Text>{f.label} · {formatEUR(-f.amountCents)} · {paid?'Payée':'À payer'}</Text>
       {paid?<Link label="Dissocier sans supprimer le paiement" disabled={saving} run={()=>{void save(r=>matchCharge(r,row.account.id,f.id,paid.id,true),'Lien retiré, paiement conservé.')}}/>:
@@ -424,7 +478,7 @@ function Screen() {
     <ScrollView contentContainerStyle={s.page} keyboardShouldPersistTaps="handled">
       <Text style={s.kicker}>ALFRED  ·  BANQUE</Text><Text accessibilityRole="header" style={s.title}>Mes comptes</Text>
       <Text style={s.note}>Tes pochettes répartissent ton budget. Elles ne déplacent pas ton argent.</Text>
-      {data&&repo.current&&<LiveBankPanel repo={repo.current} commit={async statement=>{let n=0;const ok=await save(async()=>{n=await repo.current!.importStatement(statement);},'Relevé bancaire actualisé.');return ok?n:null;}} locked={saving}/>}
+      {data&&repo.current&&<LiveBankPanel repo={repo.current} hiddenReferences={(data.bankInternalMovements??[]).map(t=>t.externalId??'')} commit={async statement=>{let n=0;const ok=await save(async()=>{n=await repo.current!.importStatement(statement);},'Relevé bancaire actualisé.');return ok?n:null;}} locked={saving}/>}
       {data&&<Link label="Actualiser les échéances" disabled={saving} run={()=>{void refresh()}}/>}
       {!data && !error && <Text>Ouverture…</Text>}
       {!!rows.length && portfolio && <>{rows.length>1&&<View style={s.card}><Text style={s.heading}>Total des comptes en euros</Text>

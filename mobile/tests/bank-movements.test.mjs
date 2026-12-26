@@ -1,0 +1,114 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {DatabaseSync} from 'node:sqlite';
+import {LiveRepository} from '../src/data/liveBank.ts';
+import {saveEnvelope} from '../src/data/envelopes.ts';
+import {reservationView} from '../src/data/reservation.ts';
+import {toEurCandidate,toEurCandidates} from '../src/data/bankMovements.ts';
+import {toForecastInput} from '../src/data/repositories.ts';
+
+const today='2026-12-26',key='A'.repeat(43), id='eb:'+key;
+const line=(ch,cents,label)=>({id:ch.repeat(43),cents,date:today,label});
+const base={key,currency:'EUR',institution:'Revolut',accountName:'Compte exemple',from:'2026-12-01',asOf:today,balance:100000,entries:[]};
+function statement(mode,entries=[],extras={}){
+ return {...base,balance:100000+entries.reduce((n,t)=>n+t.cents,0),entries,...(mode==='available'?{balanceKind:'available',balanceType:'ITAV',observedAt:'2026-12-26T10:00:00Z'}:{}),...extras};
+}
+function dbAdapter(db){return {execAsync:async s=>db.exec(s),runAsync:async(s,a=[])=>db.prepare(s).run(...a),getAllAsync:async(s,a=[])=>db.prepare(s).all(...a),withTransactionAsync:async f=>{db.exec('BEGIN');try{await f();db.exec('COMMIT')}catch(e){db.exec('ROLLBACK');throw e}}}}
+async function setup(mode='available'){
+ const db=new DatabaseSync(':memory:'),r=new LiveRepository(dbAdapter(db));await r.enableLive();
+ await r.importStatement(statement(mode));
+ await saveEnvelope(r,id,{id:'enveloppe',name:'Pochette exemple',budget:20000,frequency:'monthly',words:['To EUR']},today,true);
+ return {r,db};
+}
+function actual(d,account=id){const v=reservationView(d,account,today);return [v.real,v.totalReservedCents,v.unallocatedCents]}
+const confirmed=(d,ch)=>d.transactions.find(t=>t.externalId===ch.repeat(43));
+const ignored=(d,ch)=>d.bankInternalMovements?.find(t=>t.externalId===ch.repeat(43));
+const snap=(mode,entries,t='11',more={})=>statement(mode,entries,{...(mode==='available'?{observedAt:'2026-12-26T'+t+':00:00Z'}:{}),...more});
+
+test('migration additive 0.4.5 : aucun mouvement masqué par défaut, copie fictive et solde préservés',async()=>{
+ const {r,db}=await setup();
+ await r.importStatement(snap('available',[line('X',-1000,'To EUR Exemple')]));
+ const previous=await r.loadAll(),source=confirmed(previous,'X');
+ await r.addTestCopy(source.id,today,today,'test-copy-migration');
+ const copies=await r.listTestCopies(),since=await r.since(key);
+ db.exec('DROP TABLE mb_pocket_movements; DROP TABLE mb_pocket_movement_rules;');
+ const migrated=new LiveRepository(dbAdapter(db));await migrated.enableLive();
+ assert.deepEqual(await migrated.loadAll(),previous);
+ assert.deepEqual(await migrated.listTestCopies(),copies);
+ assert.equal(await migrated.since(key),since);
+ assert.equal(toEurCandidates(previous,id).length,1);
+});
+test('exclusion manuelle du débit ou crédit : restauration, solde réel fixe, budget et rapprochement corrigés',async()=>{
+ for(const mode of ['available','booked']){
+  const {r}=await setup(mode);
+  const rows=[line('X',-2000,'To EUR Exemple'),line('Y',1000,'From EUR Exemple'),line('Z',-1000,'VIREMENT EXTERNE')];
+  const s=snap(mode,rows);
+  assert.equal(await r.importStatement(s),3);
+  const before=await r.loadAll(),out=confirmed(before,'X'),back=confirmed(before,'Y');
+  assert.deepEqual(actual(before),[98000,18000,80000]);
+  await r.setPocketMovementExcluded(out.id,true);await r.setPocketMovementExcluded(back.id,true);
+  let d=await r.loadAll();assert.equal(d.transactions.length,1);assert.equal(d.bankInternalMovements.length,2);
+  assert.deepEqual(actual(d),[98000,20000,78000]);assert.equal(toForecastInput(d).transactions.length,3);
+  assert.ok(toForecastInput(d).transactions.filter(t=>[out.id,back.id].includes(t.id)).every(t=>!t.pocketAssignments.length&&!t.payConfirmed&&!t.forecastOccurrenceId));
+  assert.equal(await r.importStatement(s),0);
+  assert.deepEqual(await r.loadAll(),d);
+  await r.setPocketMovementExcluded(out.id,false);await r.setPocketMovementExcluded(back.id,false);
+  d=await r.loadAll();assert.deepEqual(actual(d),[98000,18000,80000]);assert.equal(d.transactions.length,3);
+  assert.equal(d.bankInternalMovements,undefined);assert.deepEqual(d.transactions,before.transactions);
+ }
+});
+test('préfixe candidat strict et choix utilisateur, preview atomique, débit seulement, restauration et absence de doublons',async()=>{
+ for(const mode of ['available','booked']){
+  const {r}=await setup(mode);
+  const rows=[line('A',-2000,'To EUR Pochette exemple'),line('B',-200,'To EUR-exemple'),line('C',-100,'To EURO marchand'),line('D',-150,'To EURUSD'),line('E',100,'To EUR Retour'),line('F',100,'From EUR exemple'),line('G',-300,'VIREMENT EXTERNE'),line('H',-40,'To EUR'),line('I',-50,'Carte To EUR')];
+  const s=snap(mode,rows);
+  assert.equal(await r.importStatement(s),rows.length);
+  const before=await r.loadAll(),count=toEurCandidates(before,id);
+  assert.deepEqual(count.map(t=>t.externalId[0]).sort(),['A','B','H']);
+  assert.ok(before.transactions.every(t=>!ignored(before,t.externalId[0])));
+  await assert.rejects(r.enableToEurRule(id,[]),/changé/);assert.deepEqual(await r.loadAll(),before);
+  await r.enableToEurRule(id,count.map(t=>t.id));
+  let d=await r.loadAll();assert.deepEqual(d.bankInternalMovements.map(t=>t.externalId[0]).sort(),['A','B','H']);
+  assert.equal(d.bankMovementRules[0].kind,'to-eur-prefix');assert.equal(d.bankMovementRules[0].direction,'out');
+  assert.equal(actual(before)[0],actual(d)[0]);
+  assert.ok(['C','D','E','F','G','I'].every(ch=>confirmed(d,ch)));
+  await r.setPocketMovementExcluded(ignored(d,'A').id,false);
+  assert.equal((await r.loadAll()).bankMovementIncludedIds.length,1);
+  assert.equal(await r.importStatement(s),0);
+  d=await r.loadAll();assert.ok(confirmed(d,'A'));
+  const newRows=[...rows,line('J',-3000,'To EUR · Autre pochette'),line('K',-500,'To EURpochette'),line('L',-1,'To EUR:exemple'),line('M',-200,'Virement ordinaire')];
+  assert.equal(await r.importStatement(snap(mode,newRows,'12')),2);
+  assert.equal(await r.importStatement(snap(mode,newRows,'12')),0);
+  d=await r.loadAll();assert.ok(ignored(d,'J')&&ignored(d,'L'));assert.ok(confirmed(d,'A')&&confirmed(d,'K')&&confirmed(d,'M'));
+  assert.equal(actual(d)[0],statement(mode,newRows).balance);
+  const beforeBad=await r.loadAll();await assert.rejects(r.importStatement(snap(mode,newRows.filter(t=>t.id!=='J'.repeat(43)),'13')),/manque/);assert.deepEqual(await r.loadAll(),beforeBad);
+  await assert.rejects(r.importStatement(snap(mode,newRows.map(t=>t.id==='J'.repeat(43)?{...t,cents:t.cents-100}:t),'13')),/changé/);assert.deepEqual(await r.loadAll(),beforeBad);
+  const rule=d.bankMovementRules[0];await r.removePocketMovementRule(rule.id);
+  d=await r.loadAll();assert.equal(d.bankInternalMovements,undefined);assert.equal(d.transactions.length,newRows.length);assert.equal(actual(d)[0],statement(mode,newRows).balance);
+ }
+});
+test('règle future exacte : confirmation explicite, sens et compte isolés, libellé générique interdit',async()=>{
+ const {r}=await setup();
+ const rows=[line('A',-1000,'Déplacement pochette Exemple'),line('B',-100,'TRANSFER'),line('C',100,'Déplacement pochette Exemple')];
+ await r.importStatement(snap('available',rows));let d=await r.loadAll();await r.setPocketMovementExcluded(confirmed(d,'A').id,true);
+ await r.addPocketMovementRule(confirmed(d,'A').id);
+ await r.setPocketMovementExcluded(confirmed(d,'B').id,true);await assert.rejects(r.addPocketMovementRule(confirmed(d,'B').id),/générique/);
+ const secondKey='S'.repeat(43),secondId='eb:'+secondKey,secondRows=[line('T',-1000,'Déplacement pochette Exemple'),line('U',-100,'To EUR Exemple')];
+ await r.importStatement(snap('available',secondRows,'11',{key:secondKey,institution:'Revolut',accountName:'Autre compte'}));
+ const otherKey='O'.repeat(43),otherRows=[line('V',-1000,'To EUR Exemple')];
+ await r.importStatement(snap('available',otherRows,'11',{key:otherKey,institution:'Autre banque',accountName:'Autre banque'}));
+ d=await r.loadAll();assert.ok(confirmed(d,'T')&&confirmed(d,'U')&&confirmed(d,'V'));
+ await assert.rejects(r.setPocketMovementExcluded(confirmed(d,'V').id,true));await assert.rejects(r.enableToEurRule('eb:'+otherKey,[confirmed(d,'V').id]));
+ const later=[...rows,line('D',-1000,'Déplacement pochette Exemple'),line('E',1000,'Déplacement pochette Exemple'),line('F',-1000,'Déplacement pochette Exemple 2'),line('G',-1000,'DÉPLACEMENT POCHETTE EXEMPLE')];
+ assert.equal(await r.importStatement(snap('available',later,'12')),3);
+ d=await r.loadAll();assert.ok(ignored(d,'D')&&confirmed(d,'C')&&confirmed(d,'E')&&confirmed(d,'F')&&confirmed(d,'G'));
+ assert.equal(actual(d,secondId)[0],statement('available',secondRows).balance);
+ await r.removePocketMovementRule(d.bankMovementRules.find(x=>x.kind==='exact').id);
+ d=await r.loadAll();assert.ok(confirmed(d,'D')&&ignored(d,'A')&&ignored(d,'B'));
+});
+test('pas de suppression d’un compte dont les mouvements réels sont tous masqués',async()=>{
+ const {r}=await setup('booked');const s=snap('booked',[line('X',-900,'To EUR Exemple')]);await r.importStatement(s);
+ let d=await r.loadAll();await r.setPocketMovementExcluded(confirmed(d,'X').id,true);
+ await r.removeCreated('pocket',id,'enveloppe');d=await r.loadAll();assert.equal(d.transactions.length,0);
+ await assert.rejects(r.removeCreated('account',id,id));assert.equal((await r.loadAll()).accounts.length,1);
+});

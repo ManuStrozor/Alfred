@@ -4,6 +4,7 @@ import { assertCivilDate } from '../domain/dates.ts';
 import { resolveEnvelope, type Choice } from './envelopes.ts';
 import { newId } from './repositories.ts';
 import { makeTestCopy, chooseTestCopy, testCopyScenario, type TestCopy } from './testCopies.ts';
+import { canClassifyPocketMovement, specificMovementLabel, bankMovementDirection, matchingMovementRule, toEurCandidates } from './bankMovements.ts';
 import { reservationView } from './reservation.ts';
 import type { AlfredData,BankBalanceReference } from './repositories.ts';
 import type { Transaction,Transfer } from '../domain/types.ts';
@@ -22,8 +23,63 @@ export class LiveRepository extends SqliteAlfredRepository{
  constructor(io:SqliteDb){super(io);this.io=io;}
  async enableLive(){await this.migrate();await this.io.execAsync(`CREATE TABLE IF NOT EXISTS mb_watermark(account_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE, since_day TEXT NOT NULL, latest_day TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS mb_available_balance(account_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE, amount_cents INTEGER NOT NULL, as_of TEXT NOT NULL, observed_at TEXT NOT NULL, balance_type TEXT NOT NULL CHECK(balance_type IN ('ITAV','CLAV')));
- CREATE TABLE IF NOT EXISTS mb_test_copies(id TEXT PRIMARY KEY,account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,pocket_id TEXT REFERENCES pockets(id) ON DELETE SET NULL, payload TEXT NOT NULL)`);}
- async loadAll():Promise<AlfredData>{const d=await super.loadAll();const rows=await this.io.getAllAsync<{account_id:string;amount_cents:number;as_of:string;observed_at:string;balance_type:'ITAV'|'CLAV'}>('SELECT * FROM mb_available_balance');if(!rows.length)return d;const refs:Record<string,BankBalanceReference>={};for(const r of rows){assertCents(r.amount_cents);assertCivilDate(r.as_of);if(!['ITAV','CLAV'].includes(r.balance_type)||!Number.isFinite(Date.parse(r.observed_at)))throw Error('Référence bancaire locale incompatible.');refs[r.account_id]={amountCents:r.amount_cents,asOf:r.as_of,observedAt:r.observed_at,balanceType:r.balance_type};}return {...d,bankBalanceReferences:refs};}
+ CREATE TABLE IF NOT EXISTS mb_test_copies(id TEXT PRIMARY KEY,account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,pocket_id TEXT REFERENCES pockets(id) ON DELETE SET NULL, payload TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS mb_pocket_movement_rules(id TEXT PRIMARY KEY,account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,label TEXT NOT NULL,direction TEXT NOT NULL CHECK(direction IN ('in','out')),kind TEXT NOT NULL CHECK(kind IN ('exact','to-eur-prefix')),UNIQUE(account_id,label,direction,kind));
+ CREATE TABLE IF NOT EXISTS mb_pocket_movements(transaction_id TEXT PRIMARY KEY REFERENCES transactions(id) ON DELETE CASCADE, decision TEXT NOT NULL CHECK(decision IN ('exclude','include')), rule_id TEXT REFERENCES mb_pocket_movement_rules(id) ON DELETE SET NULL)`);}
+ async loadAll():Promise<AlfredData>{
+   const d=await super.loadAll();
+   const rules=await this.io.getAllAsync<{id:string;account_id:string;label:string;direction:'in'|'out';kind:'exact'|'to-eur-prefix'}>('SELECT * FROM mb_pocket_movement_rules ORDER BY label,direction');
+   if(rules.length)d.bankMovementRules=rules.map(r=>({id:r.id,accountId:r.account_id,label:r.label,direction:r.direction,kind:r.kind}));
+   const marks=await this.io.getAllAsync<{transaction_id:string;decision:'exclude'|'include'}>('SELECT transaction_id,decision FROM mb_pocket_movements');
+   const included=marks.filter(r=>r.decision==='include').map(r=>r.transaction_id);if(included.length)d.bankMovementIncludedIds=included;
+   if(marks.length){
+     const filtered=new Set(marks.filter(r=>r.decision==='exclude').map(r=>r.transaction_id));
+     const hidden=d.transactions.filter(t=>filtered.has(t.id));
+     if(hidden.length){
+       d.bankInternalMovements=hidden;
+       d.transactions=d.transactions.filter(t=>!filtered.has(t.id));
+     }
+   }
+   const rows=await this.io.getAllAsync<{account_id:string;amount_cents:number;observed_at:string;as_of:string;balance_type:'ITAV'|'CLAV'}>('SELECT * FROM mb_available_balance');
+   if(!rows.length)return d;
+   const refs:Record<string,BankBalanceReference>={};
+   for(const r of rows){assertCents(r.amount_cents);assertCivilDate(r.as_of);if(!['ITAV','CLAV'].includes(r.balance_type)||!Number.isFinite(Date.parse(r.observed_at)))throw Error('Référence bancaire locale incompatible.');refs[r.account_id]={amountCents:r.amount_cents,asOf:r.as_of,observedAt:r.observed_at,balanceType:r.balance_type};}
+   return {...d,bankBalanceReferences:refs};
+ }
+ async setPocketMovementExcluded(id:string,excluded:boolean){
+   await this.io.withTransactionAsync(async()=>{
+     const d=await this.loadAll(),t=[...d.transactions,...(d.bankInternalMovements??[])].find(t=>t.id===id);
+     if(!t||!canClassifyPocketMovement(d,t))throw Error('Cette opération ne peut pas être classée comme déplacement de pochette Revolut.');
+     await this.io.runAsync('INSERT INTO mb_pocket_movements(transaction_id,decision,rule_id) VALUES(?,?,NULL) ON CONFLICT(transaction_id) DO UPDATE SET decision=excluded.decision,rule_id=NULL',[id,excluded?'exclude':'include']);
+   });
+ }
+ async addPocketMovementRule(id:string){
+   await this.io.withTransactionAsync(async()=>{
+     const d=await this.loadAll(),t=d.bankInternalMovements?.find(t=>t.id===id);
+     if(!t||!canClassifyPocketMovement(d,t)||!specificMovementLabel(t.label))throw Error('Libellé trop générique ou déplacement non confirmé. Aucune règle créée.');
+     const direction=bankMovementDirection(t.amountCents);
+     await this.io.runAsync("INSERT INTO mb_pocket_movement_rules(id,account_id,label,direction,kind) VALUES(?,?,?,?,'exact') ON CONFLICT(account_id,label,direction,kind) DO NOTHING",[newId('mov-rule'),t.accountId,t.label,direction]);
+   });
+ }
+ async enableToEurRule(accountId:string,expectedIds:string[]){
+   await this.io.withTransactionAsync(async()=>{
+     const d=await this.loadAll();
+     if(!d.accounts.some(a=>a.id===accountId&&!a.archivedAt&&a.institution?.trim().toLowerCase()==='revolut'))throw Error('Règle réservée à Revolut.');
+     if(d.bankMovementRules?.some(r=>r.accountId===accountId&&r.kind==='to-eur-prefix'))return;
+     const candidates=toEurCandidates(d,accountId),ids=candidates.map(t=>t.id).sort();
+     if(JSON.stringify(ids)!==JSON.stringify([...expectedIds].sort()))throw Error('Les correspondances ont changé. Vérifie le nouvel aperçu.');
+     const ruleId=newId('mov-rule');
+     await this.io.runAsync("INSERT INTO mb_pocket_movement_rules(id,account_id,label,direction,kind) VALUES(?,?,'To EUR','out','to-eur-prefix')",[ruleId,accountId]);
+     for(const t of candidates)await this.io.runAsync("INSERT INTO mb_pocket_movements(transaction_id,decision,rule_id) VALUES(?,'exclude',?)",[t.id,ruleId]);
+   });
+ }
+ async removePocketMovementRule(id:string){
+   await this.io.withTransactionAsync(async()=>{
+     // Restore only the automatically excluded rows from this rule, not explicit manual choices.
+     await this.io.runAsync("DELETE FROM mb_pocket_movements WHERE rule_id=? AND decision='exclude'",[id]);
+     await this.io.runAsync('DELETE FROM mb_pocket_movement_rules WHERE id=?',[id]);
+   });
+ }
  async addTransaction(tx:Transaction){if((await this.loadAll()).bankBalanceReferences?.[tx.accountId])throw Error('Compte synchronisé : les paiements seront importés par la banque.');return super.addTransaction(tx);}
  async addTransfer(t:Transfer){const d=await this.loadAll();if(d.bankBalanceReferences?.[t.fromAccountId]||d.bankBalanceReferences?.[t.toAccountId])throw Error('Compte synchronisé : ce mouvement doit être importé, pas déduit deux fois.');return super.addTransfer(t);}
 
@@ -65,7 +121,7 @@ export class LiveRepository extends SqliteAlfredRepository{
     const d=await this.loadAll(), existing=d.accounts.find(a=>a.id===id);
     const watermark=(await this.io.getAllAsync<{since_day:string;latest_day:string}>('SELECT since_day,latest_day FROM mb_watermark WHERE account_id=?',[id]))[0];
     if(existing && (!watermark||watermark.latest_day>x.asOf||x.from>watermark.latest_day||existing.archivedAt))throw Error('Compte archivé ou relevé sans continuité. Ancien solde conservé.');
-    const known=d.transactions.filter(t=>t.accountId===id),priorReference=d.bankBalanceReferences?.[id],available=x.balanceKind==='available';
+    const known=[...d.transactions,...(d.bankInternalMovements??[])].filter(t=>t.accountId===id),priorReference=d.bankBalanceReferences?.[id],available=x.balanceKind==='available';
     if(priorReference&&!available)throw Error('Le solde disponible n’est plus fourni. Dernier état conservé.');
     if(available){
       if(known.some(t=>t.source!=='bank')||d.transfers.some(t=>t.fromAccountId===id||t.toAccountId===id))throw Error('Des écritures manuelles existent sur ce compte synchronisé. Vérifie-les avant de changer son mode de solde.');
@@ -85,7 +141,13 @@ export class LiveRepository extends SqliteAlfredRepository{
       if(known.some(t=>t.source!=='bank' && t.date===entry.date && t.amountCents===entry.cents))throw Error('Dépense manuelle potentiellement identique : vérifier avant import.');
       const pocket=entry.cents<0?resolveEnvelope(d.pockets,id,entry.label,'','auto').id:null;
       const t={id:'eb:'+x.key+':'+entry.id,accountId:id,date:entry.date,label:entry.label,amountCents:entry.cents,status:'booked' as const,source:'bank' as const,externalId:entry.id,pocketAssignments:pocket?[{pocketId:pocket,amountCents:-entry.cents}]:[]};
-      await this.insertTransaction(t);d.transactions.push(t);count++;
+      await this.insertTransaction(t);
+      const rule=matchingMovementRule(d,t);
+      if(rule){
+        // Keep the genuine posting and match information for the complete ledger and future restoration.
+        await this.io.runAsync("INSERT INTO mb_pocket_movements(transaction_id,decision,rule_id) VALUES(?,'exclude',?)",[t.id,rule.id]);
+        d.bankInternalMovements=[...(d.bankInternalMovements??[]),t];
+      }else{d.transactions.push(t);count++;}
     }
     if(available){d.bankBalanceReferences={...d.bankBalanceReferences,[id]:{amountCents:x.balance,asOf:x.asOf,observedAt:x.observedAt!,balanceType:x.balanceType as 'ITAV'|'CLAV'}};reservationView(d,id,x.asOf);await this.io.runAsync('INSERT INTO mb_available_balance(account_id,amount_cents,as_of,observed_at,balance_type) VALUES(?,?,?,?,?) ON CONFLICT(account_id) DO UPDATE SET amount_cents=excluded.amount_cents,as_of=excluded.as_of,observed_at=excluded.observed_at,balance_type=excluded.balance_type',[id,x.balance,x.asOf,x.observedAt!,x.balanceType!]);}
     else if(reservationView(d,id,x.asOf).real!==x.balance)throw Error('Les opérations n’expliquent pas le solde de la banque. Dernier relevé conservé.');

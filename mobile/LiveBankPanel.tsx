@@ -4,7 +4,7 @@ import {savedPair,savePair,forget,rpc,type Pair,originOK} from './src/data/priva
 import {type LiveRepository,type Statement} from './src/data/liveBank';
 type Acct={key:string;label:string;currency:string};
 const button=(name:string,run:()=>void,disabled=false)=><Pressable key={name} accessibilityRole="button" disabled={disabled} onPress={run} style={{padding:11,opacity:disabled?.5:1}}><Text style={{fontWeight:'700',color:'#164e44'}}>{name}</Text></Pressable>;
-export function LiveBankPanel({repo,commit,locked}:{repo:LiveRepository;commit:(s:Statement)=>Promise<number|null>;locked:boolean}){
+export function LiveBankPanel({repo,commit,locked,hiddenReferences=[]}:{repo:LiveRepository;commit:(s:Statement)=>Promise<number|null>;locked:boolean;hiddenReferences?:string[]}){
  const [pair,pairing]=useState<Pair|null>(null),[url,setUrl]=useState(''),[token,secret]=useState(''),[busy,wait]=useState(false),latch=useRef(false);
  const [banks,setBanks]=useState<string[]>([]),[query,search]=useState(''),[accts,accounts]=useState<Acct[]>([]),[status,mark]=useState('none'),[msg,note]=useState(''),[entries,show]=useState<Statement|null>(null);
  useEffect(()=>{savedPair().then(x=>{if(x)pairing(x);}).catch(()=>note('Impossible de lire le coffre du téléphone.'));},[]);
@@ -24,6 +24,6 @@ export function LiveBankPanel({repo,commit,locked}:{repo:LiveRepository;commit:(
  {status==='expired'&&<Text>Le consentement a expiré. Révoque-le avant d’en démarrer un nouveau.</Text>}
  {status!=='none'&&button('Révoquer la lecture bancaire',()=>Alert.alert('Retirer l’autorisation mobile ?','Le budget et les opérations importées resteront sur le téléphone.',[{text:'Annuler'},{text:'Révoquer',onPress:()=>run(async()=>{await rpc(pair,'revoke');await refresh(pair);show(null);note('Autorisation révoquée. Les données locales sont conservées.');})}]),busy||locked)}
  {button('Oublier l’appairage de ce téléphone',()=>Alert.alert('Oublier la clé locale ?','Cela ne révoque pas le consentement auprès de la banque.',[{text:'Annuler'},{text:'Oublier',onPress:()=>run(async()=>{await forget();pairing(null);mark('none');accounts([]);setBanks([]);show(null);note('Clé locale effacée.');})}]),busy||locked)}
- {entries&&<><Text style={{fontWeight:'700'}}>{entries.balanceKind==='available'?'Solde disponible bancaire':'Solde comptabilisé'} : {(entries.balance/100).toFixed(2)} € au {entries.asOf}</Text>{entries.entries.slice().sort((a,b)=>b.date.localeCompare(a.date)).slice(0,10).map(t=><Text key={t.id}>{t.date} · {t.label} · {(t.cents/100).toFixed(2)} €</Text>)}</>}</>}
+ {entries&&<><Text style={{fontWeight:'700'}}>{entries.balanceKind==='available'?'Solde disponible bancaire':'Solde comptabilisé'} : {(entries.balance/100).toFixed(2)} € au {entries.asOf}</Text>{entries.entries.filter(t=>!hiddenReferences.includes(t.id)).sort((a,b)=>b.date.localeCompare(a.date)).slice(0,10).map(t=><Text key={t.id}>{t.date} · {t.label} · {(t.cents/100).toFixed(2)} €</Text>)}</>}</>}
  {!!msg&&<Text accessibilityLiveRegion="polite">{msg}</Text>}{busy&&<Text>En cours…</Text>}</View>;
 }
