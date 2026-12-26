@@ -73,17 +73,27 @@ jobs:
           grep -Fxq "application-label:'Alfred'" package.txt
           grep -Eq "^application-icon-[0-9]+:'res/" package.txt
           grep '^application-icon-' package.txt
+          # AAPT2 can shorten resource filenames (e.g. res/BW.xml).
+          # Resolve launcher XML through badging and compare actual raster bytes,
+          # not the resource filenames after optimization.
+          icon_xml="$(sed -n "s/^application-icon-[0-9]*:'\([^']*\.xml\)'$/\1/p" package.txt | head -n 1)"
+          test -n "$icon_xml"
+          "$A/aapt" dump xmltree "$APK" "$icon_xml" > launcher.txt
+          grep -q 'E: adaptive-icon' launcher.txt
+          grep -q 'E: foreground' launcher.txt
+          grep -q 'E: background' launcher.txt
+          cat launcher.txt
           python3 - "$APK" <<'PY'
-          import sys,zipfile,re
+          import sys,zipfile,hashlib,pathlib
+          native=pathlib.Path('mobile/android/app/src/main/res')
           with zipfile.ZipFile(sys.argv[1]) as apk:
-              names=apk.namelist()
-              icons=[n for n in names if re.search(r'/ic_launcher\.(png|webp)$',n)]
-              foregrounds=[n for n in names if re.search(r'/ic_launcher_foreground\.(png|webp)$',n)]
-              adaptive=[n for n in names if re.search(r'/ic_launcher\.xml$',n)]
-              assert icons and foregrounds and adaptive, (icons,foregrounds,adaptive)
-              print("Icônes standards:",*icons)
-              print("Premier plan adaptatif:",*foregrounds)
-              print("XML adaptatif:",*adaptive)
+              contents={hashlib.sha256(apk.read(n)).hexdigest():n for n in apk.namelist() if n.startswith('res/') and n.endswith(('.png','.webp'))}
+              for kind in ('ic_launcher.webp','ic_launcher_foreground.webp','ic_launcher_round.webp'):
+                  generated=sorted(native.glob('mipmap-*/'+kind))
+                  assert len(generated)==5, (kind,generated)
+                  matches=[contents.get(hashlib.sha256(p.read_bytes()).hexdigest()) for p in generated]
+                  assert all(matches), (kind,matches)
+                  print(kind, '5 densités vérifiées dans APK:',*matches)
           PY
           if grep -q '^application-debuggable' package.txt; then exit 1; fi
           "$A/zipalign" -c -P 16 4 "$APK"
