@@ -1,4 +1,4 @@
-import {dailyBudget,budgetPrefs,saveBudgetPrefs,type BudgetPrefs} from './src/data/dailyBudget';
+import {dailyBudget,budgetPrefs,saveBudgetPrefs,associateSalaryCredit,eligibleSalaryCredit,suggestedSalaryCredit,type BudgetPrefs,type PaydaySchedule} from './src/data/dailyBudget';
 import {weatherForRatio} from './src/domain/budget';
 import {estimatePurchase} from './src/data/expenseEstimate';
 import {sections,operationList,historyStart, type Section,type OperationMode} from './src/design/operationList';
@@ -12,8 +12,9 @@ import { isCivilDate } from './src/domain/dates';
 import { quinzaineStart } from './src/domain/interest';
 import { bookTransfer, eraseTransfer, previewTransfer } from './src/data/bookedTransfers';
 import React, { useEffect, useRef, useState } from 'react';
-import { AppState, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { AppState, ScrollView, StyleSheet } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import Svg,{Path,Rect,Line,Circle} from 'react-native-svg';
 import { StatusBar } from 'expo-status-bar';
 import type { AlfredRepository, AlfredData } from './src/data/repositories';
 import { planMonthly, legacyAvailable } from './src/data/monthly';
@@ -31,6 +32,13 @@ import { monthKeyOf, addMonths } from './src/domain/dates';
 import { annualRule, nextBoundary, frenchDate, ruleLabel, weekNames, validRule } from './src/domain/calendar';
 import { formatEUR } from './src/domain/money';
 
+import {Text,TextInput,View,Pressable,ThemeProvider} from './src/design/nativeTheme';
+type NavSection=Section|'estimate'|'menu';
+const tabs=[{id:'home',label:'Budget'},{id:'estimate',label:'Estimer'},{id:'forecast',label:'Prévisionnel'},{id:'menu',label:'Menu'}] as const;
+function NavIcon({id,color}:{id:string;color:string}){
+ const props={stroke:color,strokeWidth:2,fill:'none',strokeLinecap:'round' as const,strokeLinejoin:'round' as const};
+ return <Svg width={23} height={23} viewBox="0 0 24 24">{id==='home'?<><Path {...props} d="M20 12V8H6a2 2 0 0 1 0-4h12v4"/><Path {...props} d="M4 6v12a2 2 0 0 0 2 2h14v-4"/><Path {...props} d="M18 12a2 2 0 0 0 0 4h4v-4Z"/></>:id==='estimate'?<><Rect {...props} x={3} y={4} width={18} height={18} rx={2}/>{[10,14,18].map(y=><Line key={y} {...props} x1={4} x2={20} y1={y} y2={y}/>)}</>:id==='forecast'?<><Rect {...props} x={3} y={4} width={18} height={18} rx={2}/><Path {...props} d="M16 2v4 M8 2v4 M4 10h16"/></>:<Path {...props} d="M3 6h18 M3 12h18 M3 18h18"/>}</Svg>;
+}
 function today() {
   const d = new Date();
   return [String(d.getFullYear()), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-');
@@ -284,7 +292,7 @@ function TestCopies({copies,...props}:{copies:TestCopy[]}&Shared){
   if(!list.length)return null;
   let v:ReturnType<typeof testCopyScenario>|null=null;
   try{v=testCopyScenario(data,copies,row.account.id,day)}catch{}
-  return <View style={[s.card,{backgroundColor:'#fff1cf'}]}><Text style={s.heading}>Simulation · copies de test ({list.length})</Text>
+  return <View style={[s.card,{backgroundColor:'#403222'}]}><Text style={s.heading}>Simulation · copies de test ({list.length})</Text>
     <Text style={s.note}>Montants fictifs. L’historique bancaire, les paies et le budget réels ne changent pas.</Text>
     {v?<><Text>Variation fictive : {formatEUR(v.movement)}</Text>
       <Text style={s.amount}>Solde simulé : {formatEUR(v.simulated)}</Text>
@@ -311,9 +319,21 @@ function HistoryRow({tx,row,day,save,saving,...rest}:{tx:Transaction}&Shared){
     <MarkMovementButton tx={tx} row={row} day={day} save={save} saving={saving} {...rest}/>
     </View>;
 }
-function History(props:Shared&{copies:TestCopy[];rows:Row[]}){
+function SalaryCredit({tx,data,day,save,saving,prefs}:{tx:Transaction;prefs:BudgetPrefs}&Shared){
+ const [open,setOpen]=useState(false),[anchor,setAnchor]=useState('');
+ if(!eligibleSalaryCredit(data,tx.accountId,tx.id,day))return null;
+ const linked=prefs.paydaySchedule?.accountId===tx.accountId&&prefs.paydaySchedule.linkedCreditId===tx.id;
+ const v=Number(anchor),valid=/^\d{1,2}$/.test(anchor)&&v>=1&&v<=31;
+ return <View style={s.entry}>{linked&&<Text style={s.label}>✓ Paie associée à cette opération</Text>}
+ {open?<><Text>Confirme que ce crédit correspond bien à ton salaire. L’argent est déjà compté, aucune nouvelle entrée ni répartition de pochettes.</Text>
+ <Field label="Jour habituel de paie (1–31)" numeric value={anchor} set={setAnchor}/>
+ <Button label="Confirmer l’association à ma paie" disabled={saving||!valid} onPress={async()=>{if(await save(r=>associateSalaryCredit(r,tx.id,tx.accountId,day,v),'Paie associée ; solde et pochettes inchangés.'))setOpen(false)}}/>
+ <Link label="Annuler" run={()=>setOpen(false)}/></>:<Link label={linked?'Modifier le jour habituel':'Associer à ma paie'} run={()=>{setAnchor(String(prefs.paydaySchedule?.accountId===tx.accountId?prefs.paydaySchedule.dayOfMonth:Number(tx.date.slice(8))));setOpen(true)}}/>}
+ </View>;
+}
+function History(props:Shared&{copies:TestCopy[];rows:Row[];prefs:BudgetPrefs;initialTx:string|null}){
   const {row,data,save,saving,copies,rows}=props;
-  const [mode,setMode]=useState<OperationMode>('all'),[query,setQuery]=useState(''),[expanded,setExpanded]=useState<string|null>(null),[limit,setLimit]=useState(25);
+  const [mode,setMode]=useState<OperationMode>('all'),[query,setQuery]=useState(()=>props.initialTx?data.transactions.find(t=>t.id===props.initialTx)?.label??'':''),[expanded,setExpanded]=useState<string|null>(props.initialTx),[limit,setLimit]=useState(()=>props.initialTx?Math.max(25,operationList(data.transactions,null,'all','').findIndex(t=>t.id===props.initialTx)+1):25);
   const [scope,setScope]=useState<string|null>(null),[period,setPeriod]=useState<'all'|30|60|90>('all'),[scopesOpen,setScopesOpen]=useState(false);
   const included=rows.filter(x=>!scope||x.account.id===scope);
   const allowed=new Set(included.map(x=>x.account.id));
@@ -345,9 +365,9 @@ function History(props:Shared&{copies:TestCopy[];rows:Row[]}){
        <Pressable accessibilityRole="button" accessibilityState={{expanded:expanded===t.id}} onPress={()=>setExpanded(expanded===t.id?null:t.id)} disabled={saving} style={s.txLine}>
         <View style={{flex:1,minWidth:0,gap:3}}><Text numberOfLines={2} style={s.label}>{t.label||'Sans libellé'}</Text>
           <Text style={s.muted}>{frenchDate(t.date)} · {account.account.name}{(t.date<account.account.openingDate||data.bankHistoryOnlyIds?.includes(t.id))?' · historique':''}{t.pocketAssignments[0]?' · '+(names[t.pocketAssignments[0].pocketId]??'Pochette archivée'):''}</Text></View>
-        <Text style={[s.amount,t.amountCents<0?{color:'#1e293b'}:{color:'#047857'}]}>{formatEUR(t.amountCents)}</Text><Text style={s.muted}>{expanded===t.id?'▴':'▾'}</Text>
+        <Text style={[s.amount,t.amountCents<0?{color:'#ebebf4'}:{color:'#34d399'}]}>{formatEUR(t.amountCents)}</Text><Text style={s.muted}>{expanded===t.id?'▴':'▾'}</Text>
        </Pressable>
-       {expanded===t.id&&(t.amountCents<0?<HistoryRow {...props} row={account} tx={t}/>:<View style={s.entry}><CopyButton tx={t} {...props} row={account}/><MarkMovementButton tx={t} {...props} row={account}/></View>)}
+       {expanded===t.id&&(t.amountCents<0?<HistoryRow {...props} row={account} tx={t}/> :<View style={s.entry}><SalaryCredit tx={t} {...props} row={account}/><CopyButton tx={t} {...props} row={account}/><MarkMovementButton tx={t} {...props} row={account}/></View>)}
       </View>})}
       {txs.length>limit&&<Button label={'Afficher '+Math.min(25,txs.length-limit)+' autres opérations'} disabled={saving} onPress={()=>setLimit(limit+25)}/>}
     </>}
@@ -401,13 +421,13 @@ function PayPeriod({row,data,day,save,saving}:Shared) {
     </>:null}</View>;
 }
 
-function ExpenseEstimator({data,rows,day,initialAccount,saving,goal}:{data:AlfredData;rows:Row[];day:string;initialAccount:string;saving:boolean;goal:number}){
+function ExpenseEstimator({data,rows,day,initialAccount,saving,goal,schedule}:{data:AlfredData;rows:Row[];day:string;initialAccount:string;saving:boolean;goal:number;schedule?:PaydaySchedule}){
   const [accountId,chooseAccount]=useState(initialAccount),[pocketId,choosePocket]=useState<string|null>(null),[amount,setAmount]=useState(''),[choose,setChoose]=useState(false);
   const target=rows.find(x=>x.account.id===accountId)??rows.find(x=>x.account.id===initialAccount)??rows[0];
   const selected=target?.view.pockets.find(p=>p.id===pocketId);
   const value=readCents(amount);
   let result:ReturnType<typeof estimatePurchase>|null=null,error='';
-  if(target&&value!==null&&value>0)try{result=estimatePurchase(data,target.account.id,selected?.id??null,value,day)}catch(e){error=e instanceof Error?e.message:'Estimation indisponible.'}
+  if(target&&value!==null&&value>0)try{result=estimatePurchase(data,target.account.id,selected?.id??null,value,day,schedule)}catch(e){error=e instanceof Error?e.message:'Estimation indisponible.'}
   if(!target)return null;
   return <View style={s.card}><Text accessibilityRole="header" style={s.heading}>Estimer une dépense</Text>
     <Text style={s.note}>Essai immédiat, sans mouvement bancaire, sans enregistrement ni copie fictive.</Text>
@@ -420,47 +440,47 @@ function ExpenseEstimator({data,rows,day,initialAccount,saving,goal}:{data:Alfre
     {!!amount&&value===null&&<Text style={s.warn}>Indique un montant en euros valide.</Text>}
     {!!error&&<Text style={s.warn}>{error}</Text>}
     {result&&<View style={s.entry}><Text style={s.label}>Avant → Après la dépense simulée</Text>
-      {([[data.bankBalanceReferences?.[target.account.id]?'Solde disponible bancaire':'Sur le compte','real'],['Réservé en pochettes','reserved'],['Disponible hors pochettes','available']] as const).map(([label,key])=><View key={key} style={s.row}><Text>{label}</Text><Text style={[s.amount,key==='available'&&result!.after[key]<0?{color:'#784000'}:{}]}>{formatEUR(result!.before[key])} → {formatEUR(result!.after[key])}</Text></View>)}
+      {([[data.bankBalanceReferences?.[target.account.id]?'Solde disponible bancaire':'Sur le compte','real'],['Réservé en pochettes','reserved'],['Disponible hors pochettes','available']] as const).map(([label,key])=><View key={key} style={s.row}><Text>{label}</Text><Text style={[s.amount,key==='available'&&result!.after[key]<0?{color:'#ffe1a0'}:{}]}>{formatEUR(result!.before[key])} → {formatEUR(result!.after[key])}</Text></View>)}
       {result.pocket&&<><Text style={s.label}>{result.pocket.name} : {formatEUR(result.pocket.before)} → {formatEUR(result.pocket.after)} utilisables</Text>
         {result.pocket.protected>0&&<Text style={s.note}>{formatEUR(result.pocket.protected)} de provisions futures restent protégées.</Text>}
         {result.pocket.overflow>0&&<Text style={s.warn}>Dépassement du montant utilisable : {formatEUR(result.pocket.overflow)} ; ce surplus réduit le disponible hors pochettes.</Text>}</>}
       {result.after.real<0&&<Text style={s.warn}>Le solde simulé devient négatif.</Text>}
       {result.after.available<0&&<Text style={s.warn}>Le disponible hors pochettes simulé devient négatif. Aucun budget réel n’est modifié.</Text>}
       {result.daily?<><Text style={s.label}>Marge quotidienne hors pochettes</Text><Text>{result.daily.days} jour(s) d’aujourd’hui à la veille de la paie prévue le {frenchDate(result.daily.payday)}.</Text>
-        <Text style={s.amount}>{formatEUR(result.daily.before)}/j → {formatEUR(result.daily.after)}/j</Text>{goal>0&&<Text>{weatherForRatio(result.daily.before/(goal*100),result.daily.before).icon} {weatherForRatio(result.daily.before/(goal*100),result.daily.before).label} → {weatherForRatio(result.daily.after/(goal*100),result.daily.after).icon} {weatherForRatio(result.daily.after/(goal*100),result.daily.after).label} (objectif {goal} €/j)</Text>}<Text style={s.note}>Disponible hors pochettes réparti sur ces jours, sans projeter de nouvelle entrée d’argent ni autre dépense.</Text></>:<Text style={s.note}>Pas de prochaine paie confirmée pour ce compte : aucune marge quotidienne inventée.</Text>}
+        <Text style={s.amount}>{formatEUR(result.daily.before)}/j → {formatEUR(result.daily.after)}/j</Text>{goal>0&&<Text>{weatherForRatio(result.daily.before/(goal*100),result.daily.before).icon} {weatherForRatio(result.daily.before/(goal*100),result.daily.before).label} → {weatherForRatio(result.daily.after/(goal*100),result.daily.after).icon} {weatherForRatio(result.daily.after/(goal*100),result.daily.after).label} (objectif {goal} €/j)</Text>}<Text style={s.note}>Disponible hors pochettes réparti sur ces jours, sans projeter de nouvelle entrée d’argent ni autre dépense.</Text></>:<Text style={s.note}>Pas de date estimée pour ce compte : configure le jour de paie.</Text>}
       <Link label="Effacer l’estimation" run={()=>setAmount('')}/>
     </View>}
   </View>;
 }
 function DailyBudgetCard({row,data,day,prefs,save,saving,onPay}:Shared&{prefs:BudgetPrefs;onPay:()=>void}){
  const [edit,setEdit]=useState(false),[goal,setGoal]=useState(String(prefs.dailyGoalEuros));
- const v=dailyBudget(data,row.account.id,day,prefs.dailyGoalEuros*100);
+ const v=dailyBudget(data,row.account.id,day,prefs.dailyGoalEuros*100,prefs.paydaySchedule);
  const value=Number(goal),valid=/^\d+$/.test(goal.trim())&&Number.isSafeInteger(value)&&Number.isSafeInteger(value*100);
- return <View style={s.card}><Text style={s.heading}>Météo budgétaire</Text><Text style={s.muted}>{row.account.name} · disponible hors pochettes</Text>
-   {v.margin!==null?<><View style={s.row}><Text style={s.amount}>{formatEUR(v.margin)} / jour</Text>{v.weather&&<Text style={[s.weatherBadge,{color:v.weather.label==='Tempête'||v.weather.label==='Orage'?'#9f1239':'#3730a3'}]}>{v.weather.icon} {v.weather.label}</Text>}</View>
-    <Text style={s.note}>{v.days} jour(s) d’aujourd’hui à la veille de la prochaine paie prévue le {frenchDate(v.payday!)}.</Text>
+ return <View style={s.meteo}><Text style={s.cardTitle}>Météo budgétaire</Text><Text style={s.muted}>{row.account.name} · disponible hors pochettes</Text>
+   {v.margin!==null?<><View style={s.row}>{v.weather?<Text style={[s.weatherBadge,{color:v.weather.color}]}>{v.weather.icon} {v.weather.label}</Text>:<Text style={s.muted}>Marge quotidienne</Text>}<Text style={[s.amount,v.margin<0&&{color:"#f87171"}]}>{formatEUR(v.margin)} / j</Text></View>
+    <Text style={s.muted}>{v.days} jour(s) restant(s) · paie {v.estimated?"estimée":"prévue"} le {frenchDate(v.payday!)}.</Text>
     {v.goalMet!==null&&<Text style={v.goalMet?s.note:s.warn}>{v.goalMet?'🎯 Objectif de '+prefs.dailyGoalEuros+' €/j tenable jusqu’à la paie.':'🎯 À '+prefs.dailyGoalEuros+' €/j, autonomie estimée : '+v.runway+' jour(s).'}</Text>}
-    {v.weather&&<Text style={s.note}>Météo = marge quotidienne comparée à l’objectif choisi ({Math.round((v.weather.ratio??0)*100)} %). Aucun revenu futur n’est pris en compte.</Text>}
-   </>:<><Text style={s.note}>Aucune prochaine paie renseignée pour ce compte : la marge et la météo ne peuvent pas être calculées.</Text><Link label="Configurer ma paie" run={onPay}/></>}
+    {v.weather?.ratio!==null&&v.weather&&<Text style={s.note}>Marge comparée à l’objectif ({Math.round(v.weather.ratio*100)} %). Aucun revenu futur n’est pris en compte.</Text>}{!prefs.dailyGoalEuros&&<Text style={s.muted}>Sans objectif : marge calculée, météo comparative non définie.</Text>}
+   </>:<><Text style={s.note}>Choisis le jour habituel de paie (ou associe un crédit importé). Le montant moyen seul ne donne pas une date.</Text><Link label="Configurer ma paie" run={onPay}/></>}
    {edit?<><Field label="Objectif quotidien (€ entiers, 0 = désactivé)" numeric value={goal} set={setGoal}/>
     <Button label="Enregistrer l’objectif" disabled={saving||!valid} onPress={async()=>{if(await save(r=>saveBudgetPrefs(r,{dailyGoalEuros:value}),'Objectif journalier enregistré.'))setEdit(false)}}/><Link label="Annuler" run={()=>setEdit(false)}/></>:<Link label={prefs.dailyGoalEuros?'Modifier l’objectif ('+prefs.dailyGoalEuros+' €/j)':'Définir un objectif de dépense / jour'} run={()=>{setGoal(String(prefs.dailyGoalEuros));setEdit(true)}}/>}
  </View>;
 }
 function SalaryPanel({data,rows,day,save,saving,prefs}:{data:AlfredData;rows:Row[];day:string;save:Save;saving:boolean;prefs:BudgetPrefs}){
-  const salary=data.salary,[edit,setEdit]=useState(false),[id,setId]=useState(''),[amount,setAmount]=useState('');
+  const salary=data.salary,[edit,setEdit]=useState(false),[id,setId]=useState(''),[amount,setAmount]=useState(''),[payDay,setPayDay]=useState('');
   const [show,setShow]=useState(false),[horizon,setHorizon]=useState(String(prefs.forecastHorizonMonths)),[horizonEdit,setHorizonEdit]=useState(false);
   const count=prefs.forecastHorizonMonths,hValue=Number(horizon),hValid=/^\d+$/.test(horizon.trim())&&Number.isInteger(hValue)&&hValue>=1&&hValue<=24;
-  const receiver=rows.find(x=>x.account.id===salary?.accountId),v=readCents(amount);
+  const receiver=rows.find(x=>x.account.id===salary?.accountId),v=readCents(amount),nDay=Number(payDay),dayValid=/^\d{1,2}$/.test(payDay)&&nDay>=1&&nDay<=31;
   let f:ReturnType<typeof forecastMonths>=null, err='';
   if(show&&salary)try{f=forecastMonths(data,day,count)}catch{err='Montants trop élevés pour calculer la projection.'}
   return <View style={s.card}><Text style={s.heading}>Ma paie</Text>
-    <Text>{receiver&&salary?receiver.account.name+' · '+formatEUR(salary.monthlyCents)+' nets en moyenne par mois.':'Choisis une fois le compte qui reçoit ta paie.'}</Text>
-    {edit?<><Text style={s.label}>Compte qui reçoit la paie</Text>{rows.map(x=><Radio key={x.account.id} label={x.account.name} selected={id===x.account.id} disabled={saving} run={()=>setId(x.account.id)}/>)}
-      <Field label="Salaire net mensuel moyen (€)" value={amount} numeric set={setAmount}/>
+    <Text>{receiver&&salary?receiver.account.name+' · '+formatEUR(salary.monthlyCents)+' nets en moyenne par mois.'+(prefs.paydaySchedule?.accountId===salary.accountId?' · le '+prefs.paydaySchedule.dayOfMonth:' · jour de paie à définir.'):'Choisis une fois le compte qui reçoit ta paie.'}</Text>
+    {edit?<><Text style={s.label}>Compte qui reçoit la paie</Text>{rows.map(x=><Radio key={x.account.id} label={x.account.name} selected={id===x.account.id} disabled={saving} run={()=>{setId(x.account.id);setPayDay(prefs.paydaySchedule?.accountId===x.account.id?String(prefs.paydaySchedule.dayOfMonth):'')}}/>)}
+      <Field label="Salaire net mensuel moyen (€)" value={amount} numeric set={setAmount}/><Field label="Jour habituel de paie (1–31)" value={payDay} numeric set={setPayDay}/><Text style={s.note}>Le jour 31 devient le dernier jour des mois plus courts. Il sert à estimer la prochaine paie. Pour lier un salaire réel, ouvre le crédit dans les opérations.</Text>
       <Text style={s.note}>Ce montant sert uniquement aux estimations. Il ne crédite pas le compte.</Text>
-      <Button label="Enregistrer ma paie" disabled={saving||v===null||!id} onPress={async()=>{if(v!==null&&await save(r=>r.setSalary({accountId:id,monthlyCents:v}),'Réglages de paie enregistrés.'))setEdit(false)}}/>
+      <Button label="Enregistrer ma paie" disabled={saving||v===null||!id||!dayValid} onPress={async()=>{if(v!==null&&await save(async r=>{await r.setSalary({accountId:id,monthlyCents:v});await saveBudgetPrefs(r,{paydaySchedule:{accountId:id,dayOfMonth:nDay,...(prefs.paydaySchedule?.accountId===id&&prefs.paydaySchedule.linkedCreditId?{linkedCreditId:prefs.paydaySchedule.linkedCreditId}:{})}})},'Réglages de paie enregistrés.'))setEdit(false)}}/>
       <Link label="Annuler" disabled={saving} run={()=>setEdit(false)}/></>:
-      <Link label={salary?'Modifier les réglages de paie':'Configurer ma paie'} disabled={saving} run={()=>{setId(salary?.accountId??(rows.length===1?rows[0]!.account.id:''));setAmount(salary?euroInput(salary.monthlyCents):'');setEdit(true)}}/>}
+      <Link label={salary?'Modifier les réglages de paie':'Configurer ma paie'} disabled={saving} run={()=>{setId(salary?.accountId??(rows.length===1?rows[0]!.account.id:''));setAmount(salary?euroInput(salary.monthlyCents):'');setPayDay(prefs.paydaySchedule&&prefs.paydaySchedule.accountId===salary?.accountId?String(prefs.paydaySchedule.dayOfMonth):'');setEdit(true)}}/>}
     {receiver&&salary&&!edit&&<>
       <PayPeriod key={receiver.account.id} row={receiver} data={data} day={day} save={save} saving={saving}/>
       <Link label={show?'Masquer le prévisionnel':'Voir le prévisionnel'} run={()=>setShow(!show)}/>
@@ -541,9 +561,9 @@ function Screen() {
   const [copies,setCopies]=useState<TestCopy[]>([]);
   const [prefs,setPrefs]=useState<BudgetPrefs>(()=>budgetPrefs(null));
   const [selected,setSelected] = useState(''), [adding,setAdding] = useState(false);
-  const [section,setSection]=useState<Section>('home'),[chooseAccount,setChooseAccount]=useState(false),[manualActions,setManualActions]=useState(false);
-  const scroll=useRef<ScrollView>(null);
-  const navigate=(next:Section)=>{setSection(next);setChooseAccount(false);scroll.current?.scrollTo({y:0,animated:false});};
+  const [section,setSection]=useState<NavSection>('home'),[chooseAccount,setChooseAccount]=useState(false),[manualActions,setManualActions]=useState(false);
+  const scroll=useRef<ScrollView>(null);const [initialTx,setInitialTx]=useState<string|null>(null);
+  const navigate=(next:NavSection)=>{setInitialTx(null);setSection(next);setChooseAccount(false);scroll.current?.scrollTo({y:0,animated:false});};
   const [book,setBook]=useState(false),[rate,setRate]=useState('');
   const [name,setName] = useState(''), [opening,setOpening] = useState('');
   const [error,setError] = useState(''), [notice,setNotice] = useState('');
@@ -577,33 +597,43 @@ function Screen() {
   const openNew=()=>{setAdding(true);navigate('accounts')};
   const shared=active&&data?{row:active,data,day,save,saving}:null;
   const dailyRow=rows.find(x=>x.account.id===data?.salary?.accountId)??active;
-  const currentTitle=sections.find(x=>x.id===section)?.label??'Accueil';
-  return <SafeAreaView style={{flex:1,backgroundColor:'#f8fafc'}}><StatusBar style="dark"/>
-    <View style={s.header}><View style={{flex:1}}><Text style={s.kicker}>ALFRED</Text><Text accessibilityRole="header" style={s.title}>{currentTitle}</Text></View>
+  const suggested=data?suggestedSalaryCredit(data,day,prefs.paydaySchedule):null;
+  const currentTitle=tabs.find(x=>x.id===section)?.label??sections.find(x=>x.id===section)?.label??'Budget';
+  return <ThemeProvider value={!!prefs.lightTheme}><SafeAreaView style={{flex:1,backgroundColor:prefs.lightTheme?'#f8fafc':'#0d0d1a'}}><StatusBar style={prefs.lightTheme?'dark':'light'}/>
+    {section!=='home'&&<View style={s.header}><View style={{flex:1}}><Text style={s.kicker}>ALFRED</Text><Text accessibilityRole="header" style={s.title}>{currentTitle}</Text></View>
       <Pressable accessibilityRole="button" accessibilityLabel="Actualiser les échéances" disabled={saving} onPress={()=>{void refresh()}} style={s.refresh}><Text style={s.link}>↻</Text></Pressable>
-    </View>
-    {active&&section!=='home'&&section!=='forecast'&&<View style={s.accountBar}>
+    </View>}
+    {active&&section!=='home'&&section!=='forecast'&&section!=='estimate'&&section!=='menu'&&<View style={s.accountBar}>
       <Pressable accessibilityRole="button" accessibilityState={{expanded:chooseAccount}} disabled={saving} onPress={()=>setChooseAccount(!chooseAccount)} style={s.accountPicker}><View style={{flex:1}}><Text style={s.muted}>{section==='operations'?'Compte pour la saisie manuelle':'Compte sélectionné'}</Text><Text style={s.label} numberOfLines={1}>{active.account.name}</Text></View><Text style={s.amount}>{formatEUR(active.view.unallocatedCents)}</Text><Text>{chooseAccount?'▴':'▾'}</Text></Pressable>
       {chooseAccount&&<ScrollView style={{maxHeight:215}} keyboardShouldPersistTaps="handled">{rows.map(x=><Pressable key={x.account.id} accessibilityRole="radio" accessibilityState={{checked:x.account.id===active.account.id}} onPress={()=>pick(x.account.id)} style={[s.accountPicker,x.account.id===active.account.id&&s.active]}><Text style={{flex:1}}>{x.account.name}</Text><Text>{formatEUR(x.view.unallocatedCents)}{x.account.id===active.account.id?' ✓':''}</Text></Pressable>)}</ScrollView>}
     </View>}
-    {(error||notice||saving)&&<View accessibilityLiveRegion="polite" style={[s.banner,error?{backgroundColor:'#fff1cf'}:{}]}><Text accessibilityRole={error?'alert':undefined} style={{flex:1,color:error?'#784000':'#1e1b4b'}}>{error||notice||'Actualisation…'}</Text>
+    {(error||notice||saving)&&<View accessibilityLiveRegion="polite" style={[s.banner,error?{backgroundColor:'#403222'}:{}]}><Text accessibilityRole={error?'alert':undefined} style={{flex:1,color:error?'#ffe1a0':'#ebebf4'}}>{error||notice||'Actualisation…'}</Text>
       {!saving&&<Pressable accessibilityRole="button" accessibilityLabel="Fermer le message" onPress={()=>{setError('');setNotice('')}} style={{padding:8}}><Text>×</Text></Pressable>}</View>}
     <ScrollView ref={scroll} contentContainerStyle={s.page} keyboardShouldPersistTaps="handled">
       {!data&&!error&&<Text>Ouverture…</Text>}
       {section==='home'&&data&&portfolio&&<>
-        <View style={s.hero}><Text style={{color:'#e0e7ff',fontWeight:'600'}}>Disponible hors pochettes</Text><Text style={s.heroAmount}>{formatEUR(portfolio.available)}</Text>
+        <View style={s.card}><View style={s.row}><Text style={s.cardTitle}>Budget disponible</Text><Pressable accessibilityRole="button" accessibilityLabel="Actualiser les échéances" disabled={saving} onPress={()=>{void refresh()}} style={{flexDirection:"row",alignItems:"center",gap:10,minHeight:44}}><Text style={s.muted}>{day.slice(5,7)}/{day.slice(0,4)}</Text><Text style={s.link}>↻</Text></Pressable></View>
+         <Text style={[s.heroAmount,portfolio.available<0&&{color:'#f87171'}]}>{formatEUR(portfolio.available)}</Text>
+         <Text style={s.muted}>Disponible hors pochettes · tous les comptes</Text>
          <View style={s.row}><Text style={s.heroSub}>Sur les comptes · {formatEUR(portfolio.real)}</Text><Text style={s.heroSub}>Réservé · {formatEUR(portfolio.reserved)}</Text></View>
-         {!!Object.keys(data.bankBalanceReferences??{}).length&&<Text style={s.heroSub}>Derniers soldes connus de la banque</Text>}</View>
-        {dailyRow&&<DailyBudgetCard key={dailyRow.account.id} row={dailyRow} data={data} day={day} save={save} saving={saving} prefs={prefs} onPay={()=>navigate('forecast')}/>}
-        <View style={s.card}><Text style={s.heading}>Mes comptes</Text>
+         {!!Object.keys(data.bankBalanceReferences??{}).length&&<Text style={s.muted}>Derniers soldes connus de la banque</Text>}
+         {suggested&&<Link label={'Paie possible à confirmer · '+frenchDate(suggested.date)} run={()=>{navigate('operations');setInitialTx(suggested.id)}}/>}
+         {dailyRow&&<DailyBudgetCard key={dailyRow.account.id} row={dailyRow} data={data} day={day} save={save} saving={saving} prefs={prefs} onPay={()=>navigate('forecast')}/>}
+        </View>
+        <View style={s.card}><Text style={s.cardTitle}>Mes comptes</Text>
           {!rows.length&&<Text style={s.note}>Ajoute un compte ou connecte ta banque pour commencer.</Text>}
           {rows.map(x=><Pressable key={x.account.id} accessibilityRole="button" onPress={()=>{pick(x.account.id);navigate('accounts')}} style={s.txLine}><View style={{flex:1,minWidth:0}}><Text style={s.label}>{x.account.name}</Text><Text style={s.muted}>Disponible hors pochettes</Text></View><Text style={s.amount}>{formatEUR(x.view.unallocatedCents)}</Text><Text>›</Text></Pressable>)}
-          <Button label="Gérer mes comptes et synchroniser" disabled={saving} onPress={()=>navigate('accounts')}/>
-          <Link label="Ajouter un compte manuel" disabled={saving} run={openNew}/>
+          <Link label="Gérer mes comptes et synchroniser" disabled={saving} run={()=>navigate('accounts')}/>
         </View>
-        <View style={s.card}><Text style={s.heading}>Accès rapide</Text>
-         {active&&<Text style={s.note}>Pour {active.account.name}</Text>}
-         <View style={s.grid}>{([['pockets','Mes pochettes'],['operations','Mes opérations'],['forecast','Estimer une dépense'],['accounts','Connexion bancaire']] as [Section,string][]).map(([id,label])=><Pressable key={label} accessibilityRole="button" onPress={()=>navigate(id)} style={s.shortcut}><Text style={s.label}>{label}</Text><Text style={s.muted}>›</Text></Pressable>)}</View>
+        <View style={s.card}><Text style={s.cardTitle}>Transactions récentes</Text>
+         {operationList(data.transactions.filter(t=>rows.some(r=>r.account.id===t.accountId)),null,'all','').slice(0,5).map(t=><Pressable key={t.id} accessibilityRole="button" onPress={()=>{navigate('operations');setInitialTx(t.id)}} style={[s.txLine,s.listItem]}><Text style={s.muted}>{t.date.slice(8)}/{t.date.slice(5,7)}</Text><View style={{flex:1,minWidth:0}}><Text style={s.label} numberOfLines={1}>{t.label}</Text><Text style={s.muted}>{rows.find(r=>r.account.id===t.accountId)?.account.name}</Text></View><Text style={[s.amount,t.amountCents>0&&{color:'#34d399'}]}>{formatEUR(t.amountCents)}</Text></Pressable>)}
+         {!data.transactions.length&&<Text style={s.note}>Aucune transaction.</Text>}
+         <Link label="Tout afficher" run={()=>navigate('operations')}/>
+        </View>
+        <View style={s.card}><Text style={s.cardTitle}>Répartition du solde</Text>
+         {portfolio.real>0&&portfolio.available>=0&&portfolio.reserved>=0?<View style={{alignItems:'center',gap:12}}><Svg width={200} height={200} viewBox="0 0 200 200"><Circle cx={100} cy={100} r={70} stroke="#343447" strokeWidth={23} fill="none"/><Circle cx={100} cy={100} r={70} stroke="#818cf8" strokeWidth={23} fill="none"/>{portfolio.reserved>0&&<Circle cx={100} cy={100} r={70} stroke="#22d3ee" strokeWidth={23} fill="none" strokeDasharray={[440*portfolio.reserved/portfolio.real,440]} transform="rotate(-90 100 100)"/>}</Svg><View style={{position:'absolute',top:77,alignItems:'center'}}><Text style={s.amount}>{formatEUR(portfolio.real)}</Text><Text style={s.muted}>Solde total</Text></View>
+         <View style={s.row}><Text><Text style={{color:'#818cf8'}}>●</Text> Hors pochettes {formatEUR(portfolio.available)}</Text><Text><Text style={{color:'#22d3ee'}}>●</Text> Réservé {formatEUR(portfolio.reserved)}</Text></View></View>:<Text style={s.note}>Répartition graphique indisponible lorsque le solde ou le disponible est négatif ou nul.</Text>}
+         <Link label="Voir les pochettes →" run={()=>navigate('pockets')}/>
         </View>
       </>}
       {section==='accounts'&&data&&<>
@@ -625,40 +655,43 @@ function Screen() {
       </>}
       {/* Keep the same banking component mounted across navigation, including a consent round-trip. */}
       {data&&repo.current&&<View style={{display:section==='accounts'?'flex':'none'}}><LiveBankPanel repo={repo.current} hiddenReferences={(data.bankInternalMovements??[]).map(t=>t.externalId??'')} commit={async statement=>{let n=0;const ok=await save(async()=>{n=await repo.current!.importStatement(statement);},'Relevé bancaire actualisé.');return ok?n:null;}} commitHistory={async statement=>{let n=0;const ok=await save(async()=>{n=await repo.current!.importHistorical(statement);},'Historique importé. Solde et budget actuels inchangés.');return ok?n:null;}} locked={saving}/></View>}
-      {data&&section!=='home'&&section!=='accounts'&&!active&&<View style={s.card}><Text>Aucun compte pour le moment.</Text><Button label="Ajouter ou connecter un compte" disabled={saving} onPress={()=>navigate('accounts')}/></View>}
+      {data&&section!=='home'&&section!=='accounts'&&section!=='menu'&&!active&&<View style={s.card}><Text>Aucun compte pour le moment.</Text><Button label="Ajouter ou connecter un compte" disabled={saving} onPress={()=>navigate('accounts')}/></View>}
       {section==='pockets'&&shared&&<><View style={s.card}><Figures real={active!.view.real} reserved={active!.view.totalReservedCents} available={active!.view.unallocatedCents} bankAvailable={!!data?.bankBalanceReferences?.[active!.account.id]}/></View>
         <PocketList key={'pockets:'+active!.account.id} {...shared}/><Link label="Gérer ma paie et les renouvellements" run={()=>navigate('forecast')}/></>}
       {section==='operations'&&shared&&<>
         {data!.bankBalanceReferences?.[active!.account.id]?<View style={s.card}><Text style={s.note}>Les dépenses et virements sont importés par la banque ; pas de saisie en double.</Text><Link label="Synchroniser ma banque" run={()=>navigate('accounts')}/></View>:<View style={s.card}><Link label={manualActions?'Masquer la saisie manuelle':'Saisir une dépense ou un virement'} run={()=>setManualActions(!manualActions)}/>{manualActions&&<><Expense key={'expense:'+active!.account.id} {...shared}/><Transfers key={'transfers:'+active!.account.id} rows={rows} {...shared}/></>}</View>}
-        <History {...shared} copies={copies} rows={rows}/>
+        <History {...shared} copies={copies} rows={rows} prefs={prefs} initialTx={initialTx}/>
       </>}
-      {section==='forecast'&&shared&&<><ExpenseEstimator data={data!} rows={rows} day={day} initialAccount={active!.account.id} saving={saving} goal={prefs.dailyGoalEuros}/><SalaryPanel rows={rows} data={data!} day={day} save={save} saving={saving} prefs={prefs}/>
+      {section==='estimate'&&shared&&<ExpenseEstimator data={data!} rows={rows} day={day} initialAccount={active!.account.id} saving={saving} goal={prefs.dailyGoalEuros} schedule={prefs.paydaySchedule}/>}
+      {section==='menu'&&<View style={s.card}><Text style={s.cardTitle}>Menu</Text><Link label={prefs.lightTheme?"Passer au thème sombre":"Passer au thème clair"} run={()=>{void save(r=>saveBudgetPrefs(r,{lightTheme:!prefs.lightTheme}),"Thème enregistré.")}}/>{([['accounts','Comptes · connexion bancaire'],['pockets','Pochettes · budgets et épargne'],['operations','Opérations · historique et filtres'],['forecast','Ma paie · prévisionnel'],['estimate','Estimer une dépense']] as [NavSection,string][]).map(([id,label])=><Pressable key={id} accessibilityRole="button" onPress={()=>navigate(id)} style={[s.txLine,s.listItem]}><Text style={[s.label,{flex:1}]}>{label}</Text><Text>›</Text></Pressable>)}</View>}
+      {section==='forecast'&&shared&&<><SalaryPanel rows={rows} data={data!} day={day} save={save} saving={saving} prefs={prefs}/>
         {rows.filter(x=>x.account.type==='regulated_savings').map(x=><SavingsBook key={'book:'+x.account.id} row={x} data={data!} day={day} save={save} saving={saving}/>)}</>}
     </ScrollView>
-    <View style={s.nav}>{sections.map(x=><Pressable key={x.id} accessibilityRole="tab" accessibilityState={{selected:section===x.id}} onPress={()=>navigate(x.id)} style={[s.navTab,section===x.id&&s.navActive]}><Text style={[s.navIcon,section===x.id&&s.navSelected]}>{x.icon}</Text><Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={.8} style={[s.navLabel,section===x.id&&s.navSelected]}>{x.label}</Text></Pressable>)}</View>
-  </SafeAreaView>;
+    <View style={s.nav}>{tabs.map(x=>{const selected=section===x.id||(x.id==='menu'&&['accounts','pockets','operations'].includes(section));return <Pressable key={x.id} accessibilityRole="tab" accessibilityState={{selected}} onPress={()=>navigate(x.id)} style={s.navTab}><NavIcon id={x.id} color={prefs.lightTheme?(selected?'#6366f1':'#64748b'):(selected?'#818cf8':'#aaaabd')}/><Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={.8} style={[s.navLabel,selected&&s.navSelected]}>{x.label}</Text></Pressable>})}</View>
+  </SafeAreaView></ThemeProvider>;
 
 }
 export default function App() { return <SafeAreaProvider><Screen /></SafeAreaProvider>; }
 const s = StyleSheet.create({
-  entry:{gap:6,borderTopWidth:1,borderColor:'#dbe1ef',paddingTop:10},chips:{flexDirection:'row',flexWrap:'wrap',gap:6},
-  link:{color:'#4338ca',fontWeight:'600',textDecorationLine:'underline'},
-  choice:{borderWidth:1,borderColor:'#a5b4ce',padding:12,borderRadius:6}, active:{backgroundColor:'#e0e7ff'},
-  weatherBadge:{fontWeight:'700',backgroundColor:'#eef2ff',paddingHorizontal:10,paddingVertical:5,borderRadius:14},
-  header:{flexDirection:'row',alignItems:'center',paddingHorizontal:16,paddingTop:8,paddingBottom:8,backgroundColor:'#fff',borderBottomWidth:1,borderColor:'#dbe1ef'},
-  refresh:{minWidth:44,minHeight:44,alignItems:'center',justifyContent:'center',borderRadius:10,backgroundColor:'#eef2ff'},
-  accountBar:{backgroundColor:'#fff',paddingHorizontal:12,paddingBottom:5}, accountPicker:{flexDirection:'row',gap:10,alignItems:'center',padding:9,minHeight:44,backgroundColor:'#eef2ff',borderRadius:9},
-  banner:{flexDirection:'row',alignItems:'center',gap:5,backgroundColor:'#e0e7ff',paddingHorizontal:14,paddingVertical:5},
-  hero:{backgroundColor:'#3730a3',borderRadius:20,padding:16,gap:10},heroAmount:{color:'#fff',fontSize:35,fontWeight:'700',fontFamily:'monospace'},heroSub:{color:'#e0e7ff',fontSize:13},
-  grid:{flexDirection:'row',flexWrap:'wrap',gap:8},shortcut:{flexBasis:'47%',flexGrow:1,backgroundColor:'#eef2ff',borderRadius:10,padding:12,minHeight:60,flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:6},
-  muted:{color:'#475569',fontSize:12},listItem:{borderBottomWidth:1,borderColor:'#dbe1ef'},txLine:{flexDirection:'row',alignItems:'center',gap:8,paddingVertical:11,minHeight:48},
-  nav:{flexDirection:'row',borderTopWidth:1,borderColor:'#dbe1ef',backgroundColor:'#fff',paddingVertical:4,paddingHorizontal:3},
-  navTab:{flex:1,minWidth:0,alignItems:'center',justifyContent:'center',paddingVertical:5,minHeight:49,borderRadius:10},navActive:{backgroundColor:'#e0e7ff',borderRadius:20},navIcon:{fontSize:21,color:'#475569'},navLabel:{fontSize:11,color:'#475569'},navSelected:{color:'#4338ca',fontWeight:'700'},
-  page: { padding: 12, gap: 11, paddingBottom:24 }, kicker: { color: '#4f46e5', fontWeight: '700', letterSpacing: 1.1 },
-  title: { color: '#1e1b4b', fontSize: 25, fontWeight: '700' }, note: { color: '#475569', lineHeight: 21 },
-  heading: { fontSize: 18, fontWeight: '700', color: '#1e1b4b' }, card: { backgroundColor: '#fff', borderRadius: 20, borderWidth:1,borderColor:'#dbe1ef',padding: 13, gap: 10 },
-  field: { gap: 6 }, label: { fontWeight: '600' }, input: { borderWidth: 1, borderColor: '#94a3b8', color: '#0f172a', padding: 12, borderRadius: 7 },
+ cardTitle:{fontSize:12,fontWeight:'700',letterSpacing:1.2,textTransform:'uppercase',color:'#b0b0c2'},meteo:{gap:6,borderTopWidth:1,borderColor:'#3e3d50',paddingTop:12,marginTop:4},
+  entry:{gap:6,borderTopWidth:1,borderColor:'#3e3d50',paddingTop:10},chips:{flexDirection:'row',flexWrap:'wrap',gap:6},
+  link:{color:'#a5b4fc',fontWeight:'600',textDecorationLine:'underline'},
+  choice:{borderWidth:1,borderColor:'#4c4d69',padding:12,borderRadius:6}, active:{backgroundColor:'#292843'},
+  weatherBadge:{fontWeight:'700',backgroundColor:'#222238',paddingHorizontal:10,paddingVertical:5,borderRadius:14},
+  header:{flexDirection:'row',alignItems:'center',paddingHorizontal:16,paddingTop:5,paddingBottom:5,backgroundColor:'#0d0d1a'},
+  refresh:{minWidth:44,minHeight:44,alignItems:'center',justifyContent:'center',borderRadius:10,backgroundColor:'#222238'},
+  accountBar:{backgroundColor:'#20202f',paddingHorizontal:12,paddingBottom:5}, accountPicker:{flexDirection:'row',gap:10,alignItems:'center',padding:9,minHeight:44,backgroundColor:'#222238',borderRadius:9},
+  banner:{flexDirection:'row',alignItems:'center',gap:5,backgroundColor:'#292843',paddingHorizontal:14,paddingVertical:5},
+  hero:{backgroundColor:'#3730a3',borderRadius:20,padding:16,gap:10},heroAmount:{color:'#ebebf4',fontSize:40,fontWeight:'800',fontVariant:['tabular-nums']},heroSub:{color:'#b0b0c2',fontSize:13},
+  grid:{flexDirection:'row',flexWrap:'wrap',gap:8},shortcut:{flexBasis:'47%',flexGrow:1,backgroundColor:'#222238',borderRadius:10,padding:12,minHeight:60,flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:6},
+  muted:{color:'#b0b0c2',fontSize:12},listItem:{borderBottomWidth:1,borderColor:'#3e3d50'},txLine:{flexDirection:'row',alignItems:'center',gap:8,paddingVertical:11,minHeight:48},
+  nav:{flexDirection:'row',borderWidth:1,borderColor:'#3e3d50',backgroundColor:'#242435',marginHorizontal:15,marginBottom:10,borderRadius:50,paddingVertical:5,paddingHorizontal:8,elevation:7},
+  navTab:{flex:1,minWidth:0,alignItems:'center',justifyContent:'center',paddingVertical:5,minHeight:52,borderRadius:10,gap:3},navActive:{backgroundColor:'#292843',borderRadius:20},navIcon:{fontSize:21,color:'#b0b0c2'},navLabel:{fontSize:11,color:'#b0b0c2'},navSelected:{color:'#a5b4fc',fontWeight:'700'},
+  page: { padding: 16, gap: 16, paddingBottom:24 }, kicker: { color: '#6366f1', fontWeight: '700', letterSpacing: 1.1 },
+  title: { color: '#ebebf4', fontSize: 20, fontWeight: '700' }, note: { color: '#b0b0c2', lineHeight: 21 },
+  heading: { fontSize: 18, fontWeight: '700', color: '#ebebf4' }, card: { backgroundColor: '#20202f', borderRadius: 20, borderWidth:1,borderColor:'#3e3d50',padding: 15, gap: 10 },
+  field: { gap: 6 }, label: { fontWeight: '600' }, input: { borderWidth: 1, borderColor: '#64647d', color: '#ebebf4', padding: 12, borderRadius: 7 },
   row: { flexDirection: 'row', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }, amount: { fontWeight: '700',fontVariant:['tabular-nums'] },
-  button: { backgroundColor: '#4f46e5', alignItems: 'center', padding: 13, borderRadius: 8 },
-  warn: { color: '#784000', backgroundColor: '#fff1cf', padding: 10, borderRadius: 6 },
+  button: { backgroundColor: '#6366f1', alignItems: 'center', padding: 13, borderRadius: 8 },
+  warn: { color: '#ffe1a0', backgroundColor: '#403222', padding: 10, borderRadius: 6 },
 });

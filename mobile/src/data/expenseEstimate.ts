@@ -4,12 +4,13 @@ import {assertCents} from '../domain/money.ts';
 import {assertCivilDate,inclusiveDays,addDays} from '../domain/dates.ts';
 import {reservationView} from './reservation.ts';
 import {envelopeFigures} from './monthly.ts';
-import {lastPay,protectedFuture} from './provisions.ts';
+import {protectedFuture} from './provisions.ts';
 
 /** Immediate hypothetical expense: actual balances and virtual pocket reserves
  * are evaluated separately. No writes, no bank calls, no fictitious copies.
  * In particular an authoritative available-bank snapshot is never debited twice. */
-export function estimatePurchase(data:AlfredData,accountId:string,pocketId:string|null,amount:number,day:string){
+import {estimatedPayday,type PaydaySchedule} from './dailyBudget.ts';
+export function estimatePurchase(data:AlfredData,accountId:string,pocketId:string|null,amount:number,day:string,schedule?:PaydaySchedule){
  assertCivilDate(day);assertCents(amount);if(amount<=0)throw Error('Indique un montant positif.');
  const before=reservationView(data,accountId,day);
  const account=data.accounts.find(a=>a.id===accountId)!;
@@ -29,7 +30,7 @@ export function estimatePurchase(data:AlfredData,accountId:string,pocketId:strin
  const reservedAfter=provisional.totalReservedCents;
  const availableAfter=assertCents(realAfter-reservedAfter);
  const pocketAfter=pocket?envelopeFigures(scenario,pocket,day).left:null;
- const pay=lastPay(data,accountId,day)?.until;
+ const pay=estimatedPayday(data,accountId,day,schedule)?.date;
  const remainingDays=pay&&pay>day?inclusiveDays(day,addDays(pay,-1)):null;
  // No future salary or arbitrary date is invented. This is simply the free
  // amount divided over the confirmed remaining days, with current reservations.
