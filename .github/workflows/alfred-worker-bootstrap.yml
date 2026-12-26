@@ -1,0 +1,86 @@
+name: Initialisation privée du seul Worker Alfred
+on:
+  push:
+    branches: [android/alfred-worker-bootstrap]
+    paths: ['bank-worker/bootstrap/autorisation.txt']
+permissions:
+  contents: read
+concurrency:
+  group: alfred-cloudflare-bootstrap
+  cancel-in-progress: false
+jobs:
+  bootstrap:
+    if: github.event.deleted == false
+    environment: alfred-bootstrap
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Vérifier l'autorisation ponctuelle et préparer le code épinglé
+        uses: actions/checkout@v5
+      - name: Tests de la seule révision approuvée (sans secret)
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(cat bank-worker/bootstrap/autorisation.txt)" = 'DEPLOYER ALFRED UNIQUEMENT'
+          git clone --quiet --single-branch --branch android/enable-banking-cloudflare https://github.com/ManuStrozor/Alfred.git "$RUNNER_TEMP/alfred-reviewed"
+          git -C "$RUNNER_TEMP/alfred-reviewed" checkout --quiet --detach 73c15f1dbf9a99c61ab3a9f61b309ccefecb4f3b
+          test "$(git -C "$RUNNER_TEMP/alfred-reviewed" rev-parse HEAD)" = '73c15f1dbf9a99c61ab3a9f61b309ccefecb4f3b'
+          cd "$RUNNER_TEMP/alfred-reviewed"
+          grep -Fx 'name = "alfred"' bank-worker/wrangler.toml
+          grep -Fx 'preview_urls = false' bank-worker/wrangler.toml
+          node --test bank-worker/tests/*.test.mjs sandbox/enable-banking/adapter.test.mjs
+          python3 bank-worker/tests/activation_test.py
+          node --test bank-worker/migration/migration.test.mjs
+          npm install --prefix "$RUNNER_TEMP/alfred-wrangler" --no-audit --no-fund wrangler@4.177.0
+      - name: Confirmer la destination vide sans afficher de valeurs
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_ALFRED_DEPLOY_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CF_ALFRED_ACCOUNT_ID }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os, re, sys, urllib.request
+          token = os.environ.get('CLOUDFLARE_API_TOKEN','')
+          account = os.environ.get('CLOUDFLARE_ACCOUNT_ID','')
+          if not token or not re.fullmatch(r'[a-fA-F0-9]{32}',account):
+              sys.exit('Configuration temporaire de l’environnement GitHub manquante.')
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, *args, **kwargs): return None
+          try:
+              base = 'https://api.cloudflare.com/client/v4/accounts/' + account + '/workers/scripts/alfred'
+              opener = urllib.request.build_opener(NoRedirect())
+              for suffix in ['/secrets','/settings']:
+                  req=urllib.request.Request(base+suffix,headers={'Authorization':'Bearer '+token})
+                  with opener.open(req,timeout=15) as response:
+                      data=json.load(response)
+                  if not data.get('success'):
+                      raise ValueError()
+                  items=data['result'] if suffix=='/secrets' else data['result']['bindings']
+                  if not isinstance(items,list) or items:
+                      sys.exit('Destination non vide : aucune modification.')
+          except Exception:
+              sys.exit('Worker alfred vide non confirmé : aucune modification. Vérifie uniquement la portée du jeton et le compte.')
+          print('Worker alfred existant, sans liaison ni secret.')
+          PY
+      - name: Déployer seulement Alfred et son Durable Object (sans données bancaires)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_ALFRED_DEPLOY_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CF_ALFRED_ACCOUNT_ID }}
+          WRANGLER_SEND_METRICS: 'false'
+        shell: bash
+        working-directory: ${{ runner.temp }}/alfred-reviewed/bank-worker
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/alfred-wrangler/node_modules/.bin/wrangler" deploy --config wrangler.toml --var PUBLIC_ORIGIN:https://alfred.manustrozor.workers.dev
+      - name: Refus public avant tout appairage
+        shell: bash
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 12); do
+            status="$(curl --silent --show-error --max-time 10 -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' --data '{}' 'https://alfred.manustrozor.workers.dev/api/status')" || status=000
+            root="$(curl --silent --show-error --max-time 10 -o /dev/null -w '%{http_code}' 'https://alfred.manustrozor.workers.dev/')" || root=000
+            if [ "$status" = 401 ] && [ "$root" = 404 ]; then echo "Worker Alfred confirmé, sans appairage ni banque."; exit 0; fi
+            sleep 5
+          done
+          exit 1
