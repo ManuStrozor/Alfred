@@ -1,5 +1,6 @@
 import {LiveBankPanel} from './LiveBankPanel';
 import {LiveRepository,openLiveRepository} from './src/data/liveBank';
+import {testCopyScenario,testCopyAmbiguous,type TestCopy} from './src/data/testCopies';
 import { bookOutlook, createBook, saveBookRate } from './src/data/savingsBook';
 import { isCivilDate } from './src/domain/dates';
 import { quinzaineStart } from './src/domain/interest';
@@ -37,7 +38,7 @@ function Button({ label, onPress, disabled }: { label: string; onPress: () => vo
     <Text style={{ color: 'white', fontWeight: '700' }}>{label}</Text></Pressable>;
 }
 type Row = ReturnType<typeof euroPortfolio>['rows'][number];
-type Save = (fn: (r: AlfredRepository) => Promise<void>, message: string) => Promise<boolean>;
+type Save = (fn: (r: LiveRepository) => Promise<void>, message: string) => Promise<boolean>;
 function Figures({ real, reserved, available, bankAvailable=false }: { real: number; reserved: number; available: number; bankAvailable?:boolean }) {
   return <>{([[bankAvailable?'Solde disponible bancaire':'Sur le compte', real], ['Dont argent en pochettes', reserved], ['Disponible hors pochettes', available]] as const).map(([label, amount]) =>
     <View key={label} style={s.row}><Text>{label}</Text><Text style={s.amount}>{formatEUR(amount)}</Text></View>)}</>;
@@ -177,7 +178,50 @@ function Expense(props:Shared){
       if(amount&&await save(r=>recordMatched(r,row.account.id,label,category,amount,day,id.current,choice),'Dépense enregistrée.'))setOpen(false)
     }}/><Link label="Annuler" disabled={saving} run={()=>setOpen(false)}/></View>;
 }
-function HistoryRow({tx,row,day,save,saving}:{tx:Transaction}&Shared){
+function CopyButton({tx,row,day,save,saving}:{tx:Transaction}&Shared){
+  const [open,setOpen]=useState(false),[date,setDate]=useState(day);
+  return open?<View style={s.entry}><Text style={s.note}>Même libellé et montant, uniquement une simulation locale. Aucun mouvement bancaire.</Text>
+    <Field label="Date de la copie (AAAA-MM-JJ)" value={date} set={setDate}/>
+    <Button label="Créer la copie fictive" disabled={saving||!isCivilDate(date)||date<row.account.openingDate||date>day} onPress={async()=>{
+      if(await save(r=>r.addTestCopy(tx.id,date,day),'Copie de test créée. Le budget réel est inchangé.'))setOpen(false);
+    }}/><Link label="Annuler" disabled={saving} run={()=>setOpen(false)}/></View>:
+    <Link label="Copie de test" disabled={saving} run={()=>{setDate(day);setOpen(true)}}/>;
+}
+function TestCopyRow({copy,row,data,day,save,saving}:{copy:TestCopy}&Shared){
+  const [edit,setEdit]=useState(false),[choice,setChoice]=useState<Choice>('auto');
+  const match=row.view.pockets.find(p=>p.id===copy.pocketId);
+  return <View style={s.entry}>
+    <Text style={s.label}>FICTIVE · {copy.label||'Sans libellé'} · {formatEUR(copy.amountCents)}</Text>
+    <Text>{frenchDate(copy.date)} · {match?(copy.automatic?'Automatique : ':'Pochette : ')+match.name:
+      testCopyAmbiguous(data,copy)?'Plusieurs pochettes possibles : à choisir':copy.amountCents>=0?'Pas de débit de pochette':'Sans pochette'}</Text>
+    {copy.amountCents<0&&(edit?<><PocketSelect row={row} saving={saving} choice={choice} set={setChoice} includeAuto/>
+      <Button label="Appliquer au test" disabled={saving} onPress={async()=>{
+        if(await save(r=>r.reassignTestCopy(copy.id,choice,day),'Copie reclassée. Le budget réel est inchangé.'))setEdit(false);
+      }}/><Link label="Annuler" disabled={saving} run={()=>setEdit(false)}/></>:
+      <Link label="Corriger la pochette du test" disabled={saving} run={()=>{setChoice(copy.automatic?'auto':copy.pocketId);setEdit(true)}}/>)}
+    <Remove label="Supprimer la copie de test" detail="Seule cette copie fictive sera supprimée." disabled={saving}
+      remove={()=>save(r=>r.removeTestCopy(copy.id),'Copie de test supprimée. Le budget réel est inchangé.')}/>
+  </View>;
+}
+function TestCopies({copies,...props}:{copies:TestCopy[]}&Shared){
+  const {row,data,day}=props;
+  const list=copies.filter(c=>c.accountId===row.account.id).slice().reverse();
+  if(!list.length)return null;
+  let v:ReturnType<typeof testCopyScenario>|null=null;
+  try{v=testCopyScenario(data,copies,row.account.id,day)}catch{}
+  return <View style={[s.card,{backgroundColor:'#fff1cf'}]}><Text style={s.heading}>Simulation · copies de test ({list.length})</Text>
+    <Text style={s.note}>Montants fictifs. L’historique bancaire, les paies et le budget réels ne changent pas.</Text>
+    {v?<><Text>Variation fictive : {formatEUR(v.movement)}</Text>
+      <Text style={s.amount}>Solde simulé : {formatEUR(v.simulated)}</Text>
+      <Text>Réservé simulé : {formatEUR(v.reserved)}</Text>
+      <Text>Disponible hors pochettes simulé : {formatEUR(v.available)}</Text>
+      {v.pockets.filter(p=>p.real!==p.simulated).map(p=><Text key={p.id}>{p.name} : {formatEUR(p.real)} → {formatEUR(p.simulated)} (simulé)</Text>)}
+      {v.pockets.every(p=>p.real===p.simulated)&&<Text>Aucune pochette réelle n’est modifiée dans cette simulation.</Text>}</>:
+      <Text style={s.warn}>Simulation indisponible. Tu peux toujours retirer les copies.</Text>}
+    {list.map(copy=><TestCopyRow key={copy.id} copy={copy} {...props}/>)}
+  </View>;
+}
+function HistoryRow({tx,row,day,save,saving,...rest}:{tx:Transaction}&Shared){
   const [edit,setEdit]=useState(false),[which,setWhich]=useState<Choice>(null);
   const assignment=tx.pocketAssignments[0];
   return <View style={s.entry}><Text style={s.label}>{tx.label} · {formatEUR(-tx.amountCents)}</Text>
@@ -189,13 +233,17 @@ function HistoryRow({tx,row,day,save,saving}:{tx:Transaction}&Shared){
       tx.pocketAssignments.length<=1&&<Link label="Corriger la pochette" disabled={saving} run={()=>{setWhich(assignment?.pocketId??null);setEdit(true)}}/>}
     {tx.source==='manual'&&<Remove label={'Supprimer la dépense '+tx.label} detail="Son débit sera retiré du solde Alfred. Si elle appartient à la période en cours, son montant sera rendu à la pochette. Aucun remboursement bancaire."
       disabled={saving} remove={()=>save(r=>r.removeCreated('expense',row.account.id,tx.id),'Dépense supprimée.')}/>}
+    {tx.status==='booked'&&<CopyButton tx={tx} row={row} day={day} save={save} saving={saving} {...rest}/>}
     </View>;
 }
 function History(props:Shared){
-  const {row,data,save,saving}=props,[open,setOpen]=useState(false),[legacy,setLegacy]=useState(false);
+  const {row,data,save,saving}=props,[open,setOpen]=useState(false),[other,setOther]=useState(false),[legacy,setLegacy]=useState(false);
   const txs=data.transactions.filter(t=>t.accountId===row.account.id&&t.amountCents<0).reverse(), old=charges(data,row.account.id);
+  const others=data.transactions.filter(t=>t.accountId===row.account.id&&t.amountCents>=0&&t.status==='booked').reverse();
   return <View style={s.card}><Link label={(open?'Masquer':'Voir')+' les dépenses ('+txs.length+')'} disabled={saving} run={()=>setOpen(!open)}/>
     {open&&txs.map(t=><HistoryRow {...props} key={t.id} tx={t}/>)}
+    {!!others.length&&<Link label={(other?'Masquer':'Voir')+' les autres transactions ('+others.length+')'} disabled={saving} run={()=>setOther(!other)}/>}
+    {other&&others.map(t=><View key={t.id} style={s.entry}><Text style={s.label}>{t.label||'Sans libellé'} · {formatEUR(t.amountCents)}</Text><Text>{frenchDate(t.date)}</Text><CopyButton tx={t} {...props}/></View>)}
     {!!old.length&&<Link label={(legacy?'Masquer':'Voir')+' les prévisions de l’ancienne version ('+old.length+')'} run={()=>setLegacy(!legacy)} disabled={saving}/>}
     {legacy&&old.map(({f,paid,choices})=><View key={f.id} style={s.entry}><Text>{f.label} · {formatEUR(-f.amountCents)} · {paid?'Payée':'À payer'}</Text>
       {paid?<Link label="Dissocier sans supprimer le paiement" disabled={saving} run={()=>{void save(r=>matchCharge(r,row.account.id,f.id,paid.id,true),'Lien retiré, paiement conservé.')}}/>:
@@ -341,6 +389,7 @@ function SavingsBook({row,data,day,save,saving}:Shared){
 function Screen() {
   const repo = useRef<LiveRepository | null>(null), busy = useRef(false);
   const [data,setData] = useState<AlfredData | null>(null), [saving,setSaving] = useState(false);
+  const [copies,setCopies]=useState<TestCopy[]>([]);
   const [selected,setSelected] = useState(''), [adding,setAdding] = useState(false);
   const [book,setBook]=useState(false),[rate,setRate]=useState('');
   const [name,setName] = useState(''), [opening,setOpening] = useState('');
@@ -349,7 +398,7 @@ function Screen() {
   const refresh=async()=>{
     if(!repo.current||busy.current)return;
     busy.current=true;setSaving(true);
-    try{const current=today();await repo.current.refreshCalendar(current);const snapshot=await repo.current.loadAll();setData(snapshot);setDay(current);setError('');}
+    try{const current=today();await repo.current.refreshCalendar(current);const snapshot=await repo.current.loadAll();setData(snapshot);setCopies(await repo.current.listTestCopies());setDay(current);setError('');}
     catch(e){setError(e instanceof Error?e.message:'Impossible d’actualiser les pochettes.');}
     finally{busy.current=false;setSaving(false);}
   };
@@ -367,7 +416,7 @@ function Screen() {
   const save: Save = async (fn, message) => {
     if (!repo.current || busy.current) return false;
     busy.current = true; setSaving(true); setError(''); setNotice('');
-    try { if(today()!==day){const current=today();await repo.current.refreshCalendar(current);setData(await repo.current.loadAll());setDay(current);setNotice("Nouvelle journée : vérifie puis confirme à nouveau.");return false;} await fn(repo.current); setData(await repo.current.loadAll()); setNotice(message); return true; }
+    try { if(today()!==day){const current=today();await repo.current.refreshCalendar(current);setData(await repo.current.loadAll());setCopies(await repo.current.listTestCopies());setDay(current);setNotice("Nouvelle journée : vérifie puis confirme à nouveau.");return false;} await fn(repo.current); setData(await repo.current.loadAll());setCopies(await repo.current.listTestCopies()); setNotice(message); return true; }
     catch (e) { setError(e instanceof Error ? e.message : 'Échec de l’enregistrement.'); return false; }
     finally { busy.current = false; setSaving(false); }
   };
@@ -410,6 +459,7 @@ function Screen() {
         <Expense key={'expense:'+active.account.id} row={active} data={data} day={day} save={save} saving={saving}/></>}
         <PocketList key={'pockets:'+active.account.id} row={active} data={data} day={day} save={save} saving={saving}/>
         <SalaryPanel rows={rows} data={data} day={day} save={save} saving={saving}/>
+        <TestCopies key={'copies:'+active.account.id} copies={copies} row={active} data={data} day={day} save={save} saving={saving}/>
         <History key={'history:'+active.account.id} row={active} data={data} day={day} save={save} saving={saving}/>
       </>}
       {!!notice && <Text accessibilityLiveRegion="polite" style={s.note}>{notice}</Text>}

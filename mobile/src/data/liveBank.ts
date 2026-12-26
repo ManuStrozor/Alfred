@@ -1,7 +1,9 @@
 import { SqliteAlfredRepository, type SqliteDb } from './sqliteRepository.ts';
 import { assertCents } from '../domain/money.ts';
 import { assertCivilDate } from '../domain/dates.ts';
-import { resolveEnvelope } from './envelopes.ts';
+import { resolveEnvelope, type Choice } from './envelopes.ts';
+import { newId } from './repositories.ts';
+import { makeTestCopy, chooseTestCopy, testCopyScenario, type TestCopy } from './testCopies.ts';
 import { reservationView } from './reservation.ts';
 import type { AlfredData,BankBalanceReference } from './repositories.ts';
 import type { Transaction,Transfer } from '../domain/types.ts';
@@ -19,10 +21,37 @@ export class LiveRepository extends SqliteAlfredRepository{
  private io:SqliteDb;
  constructor(io:SqliteDb){super(io);this.io=io;}
  async enableLive(){await this.migrate();await this.io.execAsync(`CREATE TABLE IF NOT EXISTS mb_watermark(account_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE, since_day TEXT NOT NULL, latest_day TEXT NOT NULL);
- CREATE TABLE IF NOT EXISTS mb_available_balance(account_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE, amount_cents INTEGER NOT NULL, as_of TEXT NOT NULL, observed_at TEXT NOT NULL, balance_type TEXT NOT NULL CHECK(balance_type IN ('ITAV','CLAV')))`);}
+ CREATE TABLE IF NOT EXISTS mb_available_balance(account_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE, amount_cents INTEGER NOT NULL, as_of TEXT NOT NULL, observed_at TEXT NOT NULL, balance_type TEXT NOT NULL CHECK(balance_type IN ('ITAV','CLAV')));
+ CREATE TABLE IF NOT EXISTS mb_test_copies(id TEXT PRIMARY KEY,account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,pocket_id TEXT REFERENCES pockets(id) ON DELETE SET NULL, payload TEXT NOT NULL)`);}
  async loadAll():Promise<AlfredData>{const d=await super.loadAll();const rows=await this.io.getAllAsync<{account_id:string;amount_cents:number;as_of:string;observed_at:string;balance_type:'ITAV'|'CLAV'}>('SELECT * FROM mb_available_balance');if(!rows.length)return d;const refs:Record<string,BankBalanceReference>={};for(const r of rows){assertCents(r.amount_cents);assertCivilDate(r.as_of);if(!['ITAV','CLAV'].includes(r.balance_type)||!Number.isFinite(Date.parse(r.observed_at)))throw Error('Référence bancaire locale incompatible.');refs[r.account_id]={amountCents:r.amount_cents,asOf:r.as_of,observedAt:r.observed_at,balanceType:r.balance_type};}return {...d,bankBalanceReferences:refs};}
  async addTransaction(tx:Transaction){if((await this.loadAll()).bankBalanceReferences?.[tx.accountId])throw Error('Compte synchronisé : les paiements seront importés par la banque.');return super.addTransaction(tx);}
  async addTransfer(t:Transfer){const d=await this.loadAll();if(d.bankBalanceReferences?.[t.fromAccountId]||d.bankBalanceReferences?.[t.toAccountId])throw Error('Compte synchronisé : ce mouvement doit être importé, pas déduit deux fois.');return super.addTransfer(t);}
+
+ async listTestCopies():Promise<TestCopy[]>{
+   const rows=await this.io.getAllAsync<{id:string;account_id:string;pocket_id:string|null;payload:string}>('SELECT * FROM mb_test_copies');
+   return rows.map(r=>({...JSON.parse(r.payload),id:r.id,accountId:r.account_id,pocketId:r.pocket_id} as TestCopy)).sort((a,b)=>a.date.localeCompare(b.date)||a.id.localeCompare(b.id));
+ }
+ async addTestCopy(originalId:string,date:string,today:string,id=newId('test-copy')){
+   await this.io.withTransactionAsync(async()=>{
+     const d=await this.loadAll(),all=await this.listTestCopies();
+     const copy=makeTestCopy(d,originalId,date,today,id);
+     if(all.some(c=>c.id===id))throw Error('Cette copie existe déjà.');
+     testCopyScenario(d,[...all,copy],copy.accountId,today);
+     await this.io.runAsync('INSERT INTO mb_test_copies(id,account_id,pocket_id,payload) VALUES(?,?,?,?)',[copy.id,copy.accountId,copy.pocketId,JSON.stringify(copy)]);
+   });
+ }
+ async reassignTestCopy(id:string,choice:Choice,today:string){
+   await this.io.withTransactionAsync(async()=>{
+     const all=await this.listTestCopies(),old=all.find(c=>c.id===id);
+     if(!old)throw Error('Copie de test introuvable.');
+     const d=await this.loadAll(),next=chooseTestCopy(d,old,choice);
+     testCopyScenario(d,all.map(c=>c.id===id?next:c),next.accountId,today);
+     await this.io.runAsync('UPDATE mb_test_copies SET pocket_id=?,payload=? WHERE id=?',[next.pocketId,JSON.stringify(next),id]);
+   });
+ }
+ async removeTestCopy(id:string){
+   await this.io.runAsync('DELETE FROM mb_test_copies WHERE id=?',[id]);
+ }
 
  async since(key:string){
    if(!keyRE.test(key))throw Error('Compte invalide.');
