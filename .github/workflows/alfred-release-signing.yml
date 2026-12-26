@@ -1,0 +1,81 @@
+name: Alfred — signature de la version Android approuvée
+on:
+  push:
+    branches: [android/alfred-release-signing]
+    paths: ['signing/release-request.json']
+permissions:
+  contents: read
+concurrency: {group: alfred-release-signing, cancel-in-progress: false}
+jobs:
+  sign:
+    if: github.event.deleted == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: alfred-release-signing
+    outputs:
+      version: ${{ steps.request.outputs.version }}
+      source: ${{ steps.request.outputs.source }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with: {persist-credentials: false}
+      - name: Vérifier la version et la provenance approuvées
+        id: request
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          request=signing/release-request.json
+          version="$(jq -er .version "$request")"
+          tag="$(jq -er .tag "$request")"
+          source="$(jq -er .source "$request")"
+          sha="$(jq -er .sha256 "$request")"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$source" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$sha" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$tag" == "apk-alfred-$version-"* ]]
+          [[ "$tag" =~ ^apk-alfred-[0-9.]+-[0-9]+$ ]]
+          [[ "$(gh release view "$tag" --repo ManuStrozor/Alfred --json targetCommitish --jq .targetCommitish)" == "$source" ]]
+          mkdir -p "$RUNNER_TEMP/alfred-package"
+          gh release download "$tag" --repo ManuStrozor/Alfred --pattern "Alfred-$version-unsigned.apk" --dir "$RUNNER_TEMP/alfred-package"
+          cd "$RUNNER_TEMP/alfred-package"
+          printf '%s  %s\n' "$sha" "Alfred-$version-unsigned.apk" | sha256sum -c -
+          printf 'version=%s\nsource=%s\n' "$version" "$source" >> "$GITHUB_OUTPUT"
+      - name: Préparer Android SDK officiel et tester sans secret
+        run: |
+          set -euo pipefail
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" "build-tools;36.0.0"
+          python3 -B signing/sign_test.py
+      - name: Signer et vérifier APK Alfred (aucune clé dans l’artefact)
+        env:
+          ALFRED_ANDROID_SIGNING_JSON: ${{ secrets.ALFRED_ANDROID_SIGNING_JSON }}
+        run: python3 -B signing/sign.py "$GITHUB_WORKSPACE" "$ANDROID_HOME/build-tools/36.0.0" "$RUNNER_TEMP/alfred-package"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: alfred-signed
+          path: |
+            ${{ runner.temp }}/alfred-package/Alfred-${{ steps.request.outputs.version }}.apk
+            ${{ runner.temp }}/alfred-package/Alfred-${{ steps.request.outputs.version }}.apk.sha256
+          if-no-files-found: error
+          retention-days: 1
+  release:
+    needs: sign
+    runs-on: ubuntu-latest
+    permissions: {contents: write}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with: {name: alfred-signed, path: signed}
+      - name: Publier l’APK signée approuvée sur le dépôt Alfred seulement
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.sign.outputs.version }}
+          SOURCE: ${{ needs.sign.outputs.source }}
+        run: |
+          set -euo pipefail
+          cd signed
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$SOURCE" =~ ^[0-9a-f]{40}$ ]]
+          sha256sum -c "Alfred-$VERSION.apk.sha256"
+          gh release create "apk-alfred-signed-$VERSION-${GITHUB_RUN_NUMBER}" "Alfred-$VERSION.apk" "Alfred-$VERSION.apk.sha256" --repo ManuStrozor/Alfred --target "$SOURCE" --prerelease --latest=false --title "Alfred $VERSION — signé" --notes "APK Android signée avec l’identité privée du projet, aucune clé ni donnée bancaire intégrée. Service privé Alfred et appairage personnel requis. Aucun déploiement de service ni accès bancaire."
