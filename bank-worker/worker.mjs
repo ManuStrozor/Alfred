@@ -1,3 +1,36 @@
+// Metadata projection for owner-only local classification. Preserve documented
+// transaction classification text and safely named provider classification fields.
+// Do not forward arbitrary nested credentials/identifications, persons, accounts,
+// addresses, timestamps, amounts, or request/session data.
+const present=v=>v!==undefined&&v!==null&&v!==''&&(!Array.isArray(v)||v.length>0);
+const safeKey=/^[A-Za-z][A-Za-z0-9_]{0,63}$/;
+const forbidden=/credential|password|token|secret|authorization|signature|session|identifier|identification|account|address|iban|bic|name|date|time|amount|balance|reference|(^|_)id($|_)|phone|email|key|card_number/i;
+const classifier=/(code|type|category|status|purpose|description|classification|kind|method|channel|indicator)$/i;
+export function classificationMetadata(t){
+ const out={};let characters=0;
+ const add=(path,v)=>{if(Object.keys(out).length>=80||characters+path.length+String(v).length>4096)return;
+  characters+=path.length+String(v).length;
+  if(typeof v==='string'&&v.length<=250&&!/[\u0000-\u001f]/.test(v))out[path]=v;
+  else if(typeof v==='boolean'||(typeof v==='number'&&Number.isSafeInteger(v)))out[path]=v;
+ };
+ const walk=(o,prefix='',depth=0)=>{
+  if(!o||typeof o!=='object'||Array.isArray(o)||depth>3)return;
+  for(const [k,v] of Object.entries(o)){
+   if(!safeKey.test(k)||forbidden.test(k))continue;
+   const path=prefix?prefix+'.'+k:k;
+   if(classifier.test(k))add(path,v);
+   if(v&&typeof v==='object'&&!Array.isArray(v))walk(v,path,depth+1);
+  }
+ };
+ walk(t);
+ // The actual classification information from EB's documented structures.
+ for(const k of ['code','sub_code','description'])add('bank_transaction_code.'+k,t.bank_transaction_code?.[k]);
+ if(Array.isArray(t.remittance_information))t.remittance_information.slice(0,8).forEach((v,i)=>add('remittance_information.'+i,v));
+ for(const k of ['creditor','debtor','creditor_account','debtor_account','creditor_agent','debtor_agent','exchange_rate','reference_number','note'])add('presence.'+k,present(t[k]));
+ add('presence.multiple_remittance',Array.isArray(t.remittance_information)&&t.remittance_information.length>1);
+ return out;
+}
+
 const te=new TextEncoder(),td=new TextDecoder();
 const valid=(v,m='Incompatible')=>{if(!v)throw new Error(m)};
 const b64=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/g,'');
@@ -62,8 +95,8 @@ export function selectBankBalance(raw,today,preferAvailable){
 }
 
 async function sync(c,arg){const s=await load(c,'session'),a=s?.accounts.find(x=>x.key===arg.key);valid(a&&s.until>Date.now(),'NO_SESSION');const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Paris'}).format(new Date()),day=arg.from||new Date(Date.parse(today)-29*864e5).toISOString().slice(0,10);valid(dateRe.test(day)&&day<=today&&Date.parse(day)>=Date.parse(today)-89*864e5,'RANGE');const path='/accounts/'+a.uid;valid(arg.balanceMode===undefined||arg.balanceMode==='available','BALANCE');const selected=selectBankBalance((await api(c,path+'/balances')).balances,today,arg.balanceMode==='available'),observedAt=new Date().toISOString();const {asOf,balance}=selected;valid(civil(asOf)&&asOf>=day&&asOf<=today,'RANGE');const rows=new Map(),seen=new Set();let cursor='';
- for(let i=0;i<35;i++){const q='?transaction_status=BOOK&date_from='+day+'&date_to='+asOf+(cursor?'&continuation_key='+encodeURIComponent(cursor):'');const p=await api(c,path+'/transactions'+q);valid(Array.isArray(p.transactions),'PAGE');for(const t of p.transactions){valid(typeof t.status==='string','ENTRY');if(t.status!=='BOOK')continue;valid(typeof t.entry_reference==='string'&&t.entry_reference.length&&t.entry_reference.length<=512,'REFERENCE');const date=t.booking_date,amt=cents(t.transaction_amount);valid(dateRe.test(date)&&date>=day&&date<=asOf&&amt>=0&&['CRDT','DBIT'].includes(t.credit_debit_indicator),'ENTRY');const id=await hash(a.key+'|'+t.entry_reference),counter=t.credit_debit_indicator==='DBIT'?t.creditor:t.debtor;const row={id,date,cents:amt*(t.credit_debit_indicator==='DBIT'?-1:1),label:String(t.remittance_information?.[0]||counter?.name||'Opération bancaire').slice(0,130)};valid(!rows.has(id)||JSON.stringify(rows.get(id))===JSON.stringify(row),'REFERENCE');rows.set(id,row);valid(rows.size<=3000,'VOLUME');}
- cursor=p.continuation_key;if(!cursor)return {key:a.key,institution:s.bank,accountName:a.label,currency:'EUR',from:day,asOf,balance,entries:[...rows.values()],...(arg.balanceMode==='available'?{balanceKind:selected.kind,balanceType:selected.type,observedAt}:{})};valid(typeof cursor==='string'&&cursor.length<4096&&!seen.has(cursor),'PAGE');seen.add(cursor);}throw Error('PAGE');}
+ for(let i=0;i<35;i++){const q='?transaction_status=BOOK&date_from='+day+'&date_to='+asOf+(cursor?'&continuation_key='+encodeURIComponent(cursor):'');const p=await api(c,path+'/transactions'+q);valid(Array.isArray(p.transactions),'PAGE');for(const t of p.transactions){valid(typeof t.status==='string','ENTRY');if(t.status!=='BOOK')continue;valid(typeof t.entry_reference==='string'&&t.entry_reference.length&&t.entry_reference.length<=512,'REFERENCE');const date=t.booking_date,amt=cents(t.transaction_amount);valid(dateRe.test(date)&&date>=day&&date<=asOf&&amt>=0&&['CRDT','DBIT'].includes(t.credit_debit_indicator),'ENTRY');const id=await hash(a.key+'|'+t.entry_reference),counter=t.credit_debit_indicator==='DBIT'?t.creditor:t.debtor;const row={id,date,cents:amt*(t.credit_debit_indicator==='DBIT'?-1:1),label:String(t.remittance_information?.[0]||counter?.name||'Opération bancaire').slice(0,130),...(arg.metadata===true?{metadata:classificationMetadata(t)}:{})};valid(!rows.has(id)||JSON.stringify(rows.get(id))===JSON.stringify(row),'REFERENCE');rows.set(id,row);valid(rows.size<=3000,'VOLUME');}
+ cursor=p.continuation_key;if(!cursor)return {key:a.key,institution:s.bank,accountName:a.label,currency:'EUR',from:day,asOf,balance,entries:[...rows.values()],...(arg.metadata===true?{metadataVersion:1}:{}),...(arg.balanceMode==='available'?{balanceKind:selected.kind,balanceType:selected.type,observedAt}:{})};valid(typeof cursor==='string'&&cursor.length<4096&&!seen.has(cursor),'PAGE');seen.add(cursor);}throw Error('PAGE');}
 export class BankOwner {
  constructor(ctx,env){this.ctx=ctx;this.env=env;this.queue=Promise.resolve();}
  serialized(fn){const run=this.queue.then(fn,fn);this.queue=run.catch(()=>{});return run;}

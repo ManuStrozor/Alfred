@@ -5,6 +5,7 @@ import {
   validateAccount, validatePocket, validatePocketAllocation,
   validateRecurringForecast, validateTransaction, validateTransfer,
 } from '../domain/types.ts';
+import type { Metadata, CustomMovementRule } from './customMovementRules.ts';
 import type { BankMovementRule } from './bankMovements.ts';
 import type { ForecastInput } from '../domain/forecast.ts';
 
@@ -29,6 +30,8 @@ export interface AlfredData {
   bankInternalMovements?:Transaction[];
   bankMovementRules?:BankMovementRule[];
   bankMovementIncludedIds?:string[];
+  bankMetadata?:Record<string,Metadata>;
+  customMovementRules?:CustomMovementRule[];
   salary?: Salary;
   calendarOpenings?: CalendarOpening[];
   renewals?: MonthlyRenewal[];

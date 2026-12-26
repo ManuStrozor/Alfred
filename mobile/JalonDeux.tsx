@@ -1,7 +1,8 @@
+import {movementFields,validCustomRule,customCandidates,isBankMovementCandidate,type CustomMovementRule} from './src/data/customMovementRules';
 import {LiveBankPanel} from './LiveBankPanel';
 import {LiveRepository,openLiveRepository} from './src/data/liveBank';
 import {testCopyScenario,testCopyAmbiguous,type TestCopy} from './src/data/testCopies';
-import {canClassifyPocketMovement,specificMovementLabel,bankMovementDirection,toEurCandidates} from './src/data/bankMovements';
+import {canClassifyPocketMovement,specificMovementLabel,bankMovementDirection} from './src/data/bankMovements';
 import { bookOutlook, createBook, saveBookRate } from './src/data/savingsBook';
 import { isCivilDate } from './src/domain/dates';
 import { quinzaineStart } from './src/domain/interest';
@@ -186,44 +187,58 @@ function ConfirmMovementAction({label,detail,saving,act}:{label:string;detail:st
     <Link label="Annuler" disabled={saving} run={()=>setConfirm(false)}/></View>:
     <Link label={label} disabled={saving} run={()=>setConfirm(true)}/>;
 }
-function MarkMovementButton({tx,data,save,saving}:{tx:Transaction}&Shared){
-  if(!canClassifyPocketMovement(data,tx))return null;
-  return <ConfirmMovementAction label="Ignorer : déplacement de pochette" saving={saving}
-    detail="Confirme que c’est seulement un mouvement entre ton compte Revolut et ta propre pochette, pas une dépense, un prélèvement ou un virement externe. L’opération sera retirée du budget, pas du solde bancaire."
-    act={()=>save(r=>r.setPocketMovementExcluded(tx.id,true),'Déplacement ignoré. Solde bancaire inchangé.')}/>;
-}
-function ToEurRule({row,data,save,saving}:Shared){
-  const [preview,setPreview]=useState(false);
-  if(row.account.institution?.trim().toLowerCase()!=='revolut')return null;
-  const active=data.bankMovementRules?.some(r=>r.accountId===row.account.id&&r.kind==='to-eur-prefix');
-  if(active)return <Text style={s.note}>Filtre To EUR actif sur les débits de ce compte Revolut. Désactivation possible dans Déplacements ignorés.</Text>;
-  const candidates=toEurCandidates(data,row.account.id).slice().reverse();
-  return <View style={s.entry}>
-    {!preview?<Link label="Ignorer les débits commençant par To EUR…" disabled={saving} run={()=>setPreview(true)}/>:<>
-       <Text style={s.label}>Aperçu : {candidates.length} opération(s) actuellement concernée(s)</Text>
-       <Text style={s.warn}>Le libellé To EUR peut aussi correspondre à un change ou à une vraie opération. Vérifie les lignes avant d’activer ce filtre. Les crédits et les libellés différents seront conservés. Une exception restaurée restera visible.</Text>
-       {candidates.map(t=><Text key={t.id}>{frenchDate(t.date)} · {t.label} · {formatEUR(t.amountCents)}</Text>)}
-       <Button label="Confirmer le filtre To EUR (ce compte seulement)" disabled={saving} onPress={async()=>{
-         if(await save(r=>r.enableToEurRule(row.account.id,candidates.map(t=>t.id)),'Filtre To EUR activé. Solde bancaire inchangé.'))setPreview(false);
-       }}/><Link label="Annuler" disabled={saving} run={()=>setPreview(false)}/></>}
+function MetadataFilter({tx,data,save,saving}: {tx:Transaction}&Shared){
+  const [open,setOpen]=useState(false),[field,setField]=useState('libelle'),[value,setValue]=useState(tx.label),[operator,setOperator]=useState<CustomMovementRule['operator']>('exact'),[direction,setDirection]=useState<CustomMovementRule['direction']>(tx.amountCents<0?'out':'in'),[preview,setPreview]=useState(false);
+  const fields=movementFields(data,tx);
+  const rule:CustomMovementRule={id:'preview',accountId:tx.accountId,field,value,operator,direction};
+  const candidates=customCandidates(data,rule);
+  if(!isBankMovementCandidate(data,tx))return null;
+  if(!open)return <Link label="Métadonnées et filtre personnalisé" disabled={saving} run={()=>setOpen(true)}/>;
+  return <View style={s.entry}><Text style={s.label}>Métadonnées bancaires (locales)</Text>
+    {!data.bankMetadata?.[tx.id]&&<Text style={s.note}>Ancien import ou service non mis à jour. Relis le compte avec métadonnées pour enrichir cette opération.</Text>}
+    <Text style={s.note}>Choisis un champ et sa valeur. Les identifiants bancaires, secrets et autres données sans rapport avec le classement ne sont pas collectés ici.</Text>
+    {Object.entries(fields).sort(([a],[b])=>a.localeCompare(b)).map(([k,v])=><Radio key={k} label={k+' : '+String(v)} selected={field===k} disabled={saving} run={()=>{setField(k);setValue(String(v));setOperator('exact');setPreview(false)}}/>)}
+    <Text style={s.label}>Opérateur</Text>
+    {(['exact','prefix','contains'] as const).map(x=><Radio key={x} label={x==='exact'?'Égal à':x==='prefix'?'Commence par (mot complet)':'Contient'} selected={operator===x} disabled={saving||typeof fields[field]!=='string'&&x!=='exact'} run={()=>{setOperator(x);setPreview(false)}}/>)}
+    <Field label="Valeur du filtre" value={value} set={v=>{setValue(v);setPreview(false)}}/>
+    {(['in','out','both'] as const).map(x=><Radio key={x} label={x==='in'?'Crédits':x==='out'?'Débits':'Débits et crédits'} selected={direction===x} disabled={saving} run={()=>{setDirection(x);setPreview(false)}}/>)}
+    <Button label="Voir les correspondances" disabled={saving||!validCustomRule(rule)} onPress={()=>setPreview(true)}/>
+    {preview&&<><Text style={s.warn}>Ce filtre s’appliquera à ce compte uniquement. Vérifie que toutes les opérations de l’aperçu sont réellement internes. Une règle de type générique peut masquer un vrai paiement. La règle est réversible ; le solde de référence est inchangé.</Text>
+     <Text style={s.label}>{candidates.length} correspondance(s)</Text>
+     {candidates.map(t=><Text key={t.id}>{frenchDate(t.date)} · {t.label} · {formatEUR(t.amountCents)}</Text>)}
+     <Button label="Confirmer et ignorer ces correspondances" disabled={saving||!validCustomRule(rule)} onPress={async()=>{if(await save(r=>r.addCustomMovementRule({...rule,id:newId('custom-filter')},candidates.map(t=>t.id)),'Filtre enregistré. Solde bancaire inchangé.')){setOpen(false);setPreview(false)}}}/></>}
+    <Link label="Fermer les métadonnées" disabled={saving} run={()=>{setOpen(false);setPreview(false)}}/>
   </View>;
+}
+function MarkMovementButton(props:{tx:Transaction}&Shared){
+  const {tx,data,save,saving}=props;
+  if(!isBankMovementCandidate(data,tx))return null;
+  return <><ConfirmMovementAction label="Ignorer : déplacement interne" saving={saving}
+    detail="Confirme que c’est seulement un mouvement entre tes propres comptes ou pochettes, pas une dépense, un prélèvement ou un virement externe. L’opération sera retirée du budget, pas du solde bancaire."
+    act={()=>save(r=>r.markCustomMovement(tx.id,true),'Déplacement ignoré. Solde bancaire inchangé.')}/>
+    <MetadataFilter {...props}/></>;
 }
 function IgnoredMovements({row,data,save,saving}:Shared){
   const [open,setOpen]=useState(false);
   const items=(data.bankInternalMovements??[]).filter(t=>t.accountId===row.account.id).slice().reverse();
   const rules=(data.bankMovementRules??[]).filter(r=>r.accountId===row.account.id);
-  if(!items.length&&!rules.length)return null;
+  const custom=(data.customMovementRules??[]).filter(r=>r.accountId===row.account.id);
+  if(!items.length&&!rules.length&&!custom.length)return null;
   return <View style={s.entry}>
     <Link label={(open?'Masquer':'Voir')+' les déplacements ignorés ('+items.length+')'} disabled={saving} run={()=>setOpen(!open)}/>
     {open&&<><Text style={s.note}>Ces mouvements ne comptent ni comme dépense ni comme revenu et ne sont pas affectés aux pochettes d’Alfred. Les références sont conservées uniquement pour le contrôle du relevé et du solde.</Text>
-      {!!rules.length&&<Text style={s.label}>Règles actives (libellé exact)</Text>}
-      {rules.map(r=><View key={r.id} style={s.entry}><Text>{r.kind==='to-eur-prefix'?'To EUR… (préfixe)':r.label} · {r.direction==='out'?'Vers la pochette':'Retour au compte'}</Text>
+      {!!rules.length&&<Text style={s.label}>Règles actives</Text>}
+      {rules.map(r=><View key={r.id} style={s.entry}><Text>{r.kind==='to-eur-prefix'?(r.label==='To EUR'?'To EUR… (ancien filtre)':r.label+' (préfixe)'):r.label} · {r.direction==='out'?'Débits':'Crédits'}</Text>
         <ConfirmMovementAction label="Désactiver cette règle" detail="Les futurs mouvements seront de nouveau visibles ; les exclusions automatiques dues à cette règle seront restaurées. Les choix manuels resteront conservés." saving={saving}
           act={()=>save(x=>x.removePocketMovementRule(r.id),'Règle désactivée. Les choix manuels sont conservés.')}/></View>)}
+      {custom.map(r=><View key={r.id} style={s.entry}><Text>{r.field} · {r.operator} · {r.value} · {r.direction==='both'?'Débits et crédits':r.direction==='in'?'Crédits':'Débits'}</Text>
+       <ConfirmMovementAction label="Désactiver ce filtre personnalisé" detail="Les exclusions automatiques dues à ce filtre seront restaurées. Les choix manuels resteront conservés." saving={saving}
+        act={()=>save(x=>x.removeCustomMovementRule(r.id),'Filtre désactivé.')}/></View>)}
       {items.map(t=><View key={t.id} style={s.entry}><Text style={s.label}>{t.label} · {formatEUR(t.amountCents)}</Text><Text>{frenchDate(t.date)} · déplacement ignoré</Text>
         <ConfirmMovementAction label="Restaurer cette opération" detail="Elle redeviendra une opération visible et pourra être classée dans le budget. Le solde bancaire ne changera pas." saving={saving}
-          act={()=>save(r=>r.setPocketMovementExcluded(t.id,false),'Opération restaurée. Solde bancaire inchangé.')}/>
-        {specificMovementLabel(t.label)&&!rules.some(r=>r.kind==='exact'&&r.label===t.label&&r.direction===bankMovementDirection(t.amountCents))&&
+          act={()=>save(r=>r.markCustomMovement(t.id,false),'Opération restaurée. Solde bancaire inchangé.')}/>
+        <MetadataFilter tx={t} row={row} data={data} save={save} saving={saving} day={t.date}/>
+        {canClassifyPocketMovement(data,t)&&specificMovementLabel(t.label)&&!rules.some(r=>r.kind==='exact'&&r.label===t.label&&r.direction===bankMovementDirection(t.amountCents))&&
           <ConfirmMovementAction label="Ignorer les futurs mouvements de ce libellé exact" detail="Règle réservée à ce compte Revolut, au même libellé exact et au même sens. Ne la crée que si ce texte désigne exclusivement des mouvements de pochette, jamais un vrai paiement. Tu pourras restaurer une exception ou désactiver la règle." saving={saving}
             act={()=>save(r=>r.addPocketMovementRule(t.id),'Règle enregistrée pour les futurs imports.')}/>}
       </View>)}</>}
@@ -296,7 +311,7 @@ function History(props:Shared){
     {open&&txs.map(t=><HistoryRow {...props} key={t.id} tx={t}/>)}
     {!!others.length&&<Link label={(other?'Masquer':'Voir')+' les autres transactions ('+others.length+')'} disabled={saving} run={()=>setOther(!other)}/>}
     {other&&others.map(t=><View key={t.id} style={s.entry}><Text style={s.label}>{t.label||'Sans libellé'} · {formatEUR(t.amountCents)}</Text><Text>{frenchDate(t.date)}</Text><CopyButton tx={t} {...props}/><MarkMovementButton tx={t} {...props}/></View>)}
-    <ToEurRule {...props}/>
+    <Text style={s.note}>Pour ignorer un type de mouvement, ouvre « Métadonnées et filtre personnalisé » sur une opération.</Text>
     <IgnoredMovements {...props}/>
     {!!old.length&&<Link label={(legacy?'Masquer':'Voir')+' les prévisions de l’ancienne version ('+old.length+')'} run={()=>setLegacy(!legacy)} disabled={saving}/>}
     {legacy&&old.map(({f,paid,choices})=><View key={f.id} style={s.entry}><Text>{f.label} · {formatEUR(-f.amountCents)} · {paid?'Payée':'À payer'}</Text>

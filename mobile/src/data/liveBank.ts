@@ -5,12 +5,13 @@ import { resolveEnvelope, type Choice } from './envelopes.ts';
 import { newId } from './repositories.ts';
 import { makeTestCopy, chooseTestCopy, testCopyScenario, type TestCopy } from './testCopies.ts';
 import { canClassifyPocketMovement, specificMovementLabel, bankMovementDirection, matchingMovementRule, toEurCandidates } from './bankMovements.ts';
+import {safeMetadata,validCustomRule,customCandidates,customRuleMatches,isBankMovementCandidate,type CustomMovementRule} from './customMovementRules.ts';
 import { reservationView } from './reservation.ts';
 import type { AlfredData,BankBalanceReference } from './repositories.ts';
 import type { Transaction,Transfer } from '../domain/types.ts';
 const keyRE=/^[\w-]{43}$/;
-type Row={id:string;date:string;cents:number;label:string};
-export type Statement={key:string;institution:string;accountName:string;currency:'EUR';from:string;asOf:string;balance:number;entries:Row[];balanceKind?:'available'|'booked';balanceType?:'ITAV'|'CLAV'|'ITBD'|'CLBD';observedAt?:string};
+type Row={id:string;date:string;cents:number;label:string;metadata?:unknown};
+export type Statement={key:string;institution:string;accountName:string;currency:'EUR';from:string;asOf:string;balance:number;entries:Row[];metadataVersion?:number;balanceKind?:'available'|'booked';balanceType?:'ITAV'|'CLAV'|'ITBD'|'CLBD';observedAt?:string};
 export function checkStatement(x:Statement){
  if(!x||!keyRE.test(x.key)||x.currency!=='EUR'||typeof x.institution!=='string'||!x.institution||x.institution.length>180||typeof x.accountName!=='string'||!x.accountName||x.accountName.length>130||!Array.isArray(x.entries)||x.entries.length>3000)throw Error('Relevé incompatible.');
  assertCivilDate(x.from);assertCivilDate(x.asOf);assertCents(x.balance);if(x.from>x.asOf)throw Error('Période incohérente.');
@@ -25,15 +26,23 @@ export class LiveRepository extends SqliteAlfredRepository{
  CREATE TABLE IF NOT EXISTS mb_available_balance(account_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE, amount_cents INTEGER NOT NULL, as_of TEXT NOT NULL, observed_at TEXT NOT NULL, balance_type TEXT NOT NULL CHECK(balance_type IN ('ITAV','CLAV')));
  CREATE TABLE IF NOT EXISTS mb_test_copies(id TEXT PRIMARY KEY,account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,pocket_id TEXT REFERENCES pockets(id) ON DELETE SET NULL, payload TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS mb_pocket_movement_rules(id TEXT PRIMARY KEY,account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,label TEXT NOT NULL,direction TEXT NOT NULL CHECK(direction IN ('in','out')),kind TEXT NOT NULL CHECK(kind IN ('exact','to-eur-prefix')),UNIQUE(account_id,label,direction,kind));
- CREATE TABLE IF NOT EXISTS mb_pocket_movements(transaction_id TEXT PRIMARY KEY REFERENCES transactions(id) ON DELETE CASCADE, decision TEXT NOT NULL CHECK(decision IN ('exclude','include')), rule_id TEXT REFERENCES mb_pocket_movement_rules(id) ON DELETE SET NULL)`);}
+ CREATE TABLE IF NOT EXISTS mb_pocket_movements(transaction_id TEXT PRIMARY KEY REFERENCES transactions(id) ON DELETE CASCADE, decision TEXT NOT NULL CHECK(decision IN ('exclude','include')), rule_id TEXT REFERENCES mb_pocket_movement_rules(id) ON DELETE SET NULL);
+ CREATE TABLE IF NOT EXISTS mb_transaction_metadata(transaction_id TEXT PRIMARY KEY REFERENCES transactions(id) ON DELETE CASCADE,payload TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS mb_custom_movement_rules(id TEXT PRIMARY KEY,account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,payload TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS mb_custom_movement_marks(transaction_id TEXT PRIMARY KEY REFERENCES transactions(id) ON DELETE CASCADE,rule_id TEXT NOT NULL REFERENCES mb_custom_movement_rules(id) ON DELETE CASCADE)`);}
  async loadAll():Promise<AlfredData>{
    const d=await super.loadAll();
    const rules=await this.io.getAllAsync<{id:string;account_id:string;label:string;direction:'in'|'out';kind:'exact'|'to-eur-prefix'}>('SELECT * FROM mb_pocket_movement_rules ORDER BY label,direction');
    if(rules.length)d.bankMovementRules=rules.map(r=>({id:r.id,accountId:r.account_id,label:r.label,direction:r.direction,kind:r.kind}));
+   const metadataRows=await this.io.getAllAsync<{transaction_id:string;payload:string}>('SELECT * FROM mb_transaction_metadata');
+   if(metadataRows.length)d.bankMetadata=Object.fromEntries(metadataRows.map(r=>[r.transaction_id,safeMetadata(JSON.parse(r.payload))]));
+   const customRows=await this.io.getAllAsync<{id:string;account_id:string;payload:string}>('SELECT * FROM mb_custom_movement_rules');
+   if(customRows.length)d.customMovementRules=customRows.map(r=>({...JSON.parse(r.payload),id:r.id,accountId:r.account_id} as CustomMovementRule)).filter(validCustomRule);
+   const customMarks=await this.io.getAllAsync<{transaction_id:string}>('SELECT transaction_id FROM mb_custom_movement_marks');
    const marks=await this.io.getAllAsync<{transaction_id:string;decision:'exclude'|'include'}>('SELECT transaction_id,decision FROM mb_pocket_movements');
    const included=marks.filter(r=>r.decision==='include').map(r=>r.transaction_id);if(included.length)d.bankMovementIncludedIds=included;
-   if(marks.length){
-     const filtered=new Set(marks.filter(r=>r.decision==='exclude').map(r=>r.transaction_id));
+   if(marks.length||customMarks.length){
+     const filtered=new Set([...marks.filter(r=>r.decision==='exclude').map(r=>r.transaction_id),...customMarks.filter(r=>!included.includes(r.transaction_id)).map(r=>r.transaction_id)]);
      const hidden=d.transactions.filter(t=>filtered.has(t.id));
      if(hidden.length){
        d.bankInternalMovements=hidden;
@@ -50,6 +59,7 @@ export class LiveRepository extends SqliteAlfredRepository{
    await this.io.withTransactionAsync(async()=>{
      const d=await this.loadAll(),t=[...d.transactions,...(d.bankInternalMovements??[])].find(t=>t.id===id);
      if(!t||!canClassifyPocketMovement(d,t))throw Error('Cette opération ne peut pas être classée comme déplacement de pochette Revolut.');
+     await this.io.runAsync('DELETE FROM mb_custom_movement_marks WHERE transaction_id=?',[id]);
      await this.io.runAsync('INSERT INTO mb_pocket_movements(transaction_id,decision,rule_id) VALUES(?,?,NULL) ON CONFLICT(transaction_id) DO UPDATE SET decision=excluded.decision,rule_id=NULL',[id,excluded?'exclude':'include']);
    });
  }
@@ -71,6 +81,30 @@ export class LiveRepository extends SqliteAlfredRepository{
      const ruleId=newId('mov-rule');
      await this.io.runAsync("INSERT INTO mb_pocket_movement_rules(id,account_id,label,direction,kind) VALUES(?,?,'To EUR','out','to-eur-prefix')",[ruleId,accountId]);
      for(const t of candidates)await this.io.runAsync("INSERT INTO mb_pocket_movements(transaction_id,decision,rule_id) VALUES(?,'exclude',?)",[t.id,ruleId]);
+   });
+ }
+ async markCustomMovement(id:string,excluded:boolean){
+   await this.io.withTransactionAsync(async()=>{
+     const d=await this.loadAll(),t=[...d.transactions,...(d.bankInternalMovements??[])].find(t=>t.id===id);
+     if(!t||!isBankMovementCandidate(d,t))throw Error('Opération bancaire non disponible.');
+     await this.io.runAsync('DELETE FROM mb_custom_movement_marks WHERE transaction_id=?',[id]);
+     await this.io.runAsync('INSERT INTO mb_pocket_movements(transaction_id,decision,rule_id) VALUES(?,?,NULL) ON CONFLICT(transaction_id) DO UPDATE SET decision=excluded.decision,rule_id=NULL',[id,excluded?'exclude':'include']);
+   });
+ }
+ async addCustomMovementRule(rule:CustomMovementRule,expectedIds:string[]){
+   await this.io.withTransactionAsync(async()=>{
+     const d=await this.loadAll();
+     if(!validCustomRule(rule)||!d.accounts.some(a=>a.id===rule.accountId&&!a.archivedAt)||!(d.transactions.concat(d.bankInternalMovements??[]).some(t=>t.accountId===rule.accountId&&Object.hasOwn({libelle:t.label,...d.bankMetadata?.[t.id]},rule.field))))throw Error('Filtre incompatible.');
+     const candidates=customCandidates(d,rule);
+     if(JSON.stringify(candidates.map(t=>t.id).sort())!==JSON.stringify([...expectedIds].sort()))throw Error('Les correspondances ont changé. Vérifie le nouvel aperçu.');
+     await this.io.runAsync('INSERT INTO mb_custom_movement_rules(id,account_id,payload) VALUES(?,?,?)',[rule.id,rule.accountId,JSON.stringify(rule)]);
+     for(const t of candidates)await this.io.runAsync('INSERT INTO mb_custom_movement_marks(transaction_id,rule_id) VALUES(?,?)',[t.id,rule.id]);
+   });
+ }
+ async removeCustomMovementRule(id:string){
+   await this.io.withTransactionAsync(async()=>{
+     await this.io.runAsync('DELETE FROM mb_custom_movement_marks WHERE rule_id=?',[id]);
+     await this.io.runAsync('DELETE FROM mb_custom_movement_rules WHERE id=?',[id]);
    });
  }
  async removePocketMovementRule(id:string){
@@ -109,6 +143,19 @@ export class LiveRepository extends SqliteAlfredRepository{
    await this.io.runAsync('DELETE FROM mb_test_copies WHERE id=?',[id]);
  }
 
+ private async storeMetadata(d:AlfredData,id:string,value:unknown){
+  const metadata=safeMetadata(value);
+  await this.io.runAsync('INSERT INTO mb_transaction_metadata(transaction_id,payload) VALUES(?,?) ON CONFLICT(transaction_id) DO UPDATE SET payload=excluded.payload',[id,JSON.stringify(metadata)]);
+  d.bankMetadata={...d.bankMetadata,[id]:metadata};
+ }
+ async metadataFrom(key:string){
+   if(!keyRE.test(key))throw Error('Compte invalide.');
+   const v=(await this.io.getAllAsync<{since_day:string}>('SELECT since_day FROM mb_watermark WHERE account_id=?',['eb:'+key]))[0];
+   if(!v)return undefined;
+   const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Paris'}).format(new Date());
+   const floor=new Date(Date.parse(today)-89*86400000).toISOString().slice(0,10);
+   return v.since_day>floor?v.since_day:floor;
+ }
  async since(key:string){
    if(!keyRE.test(key))throw Error('Compte invalide.');
    const v=(await this.io.getAllAsync<{since_day:string;latest_day:string}>('SELECT since_day,latest_day FROM mb_watermark WHERE account_id=?',['eb:'+key]))[0];
@@ -137,15 +184,21 @@ export class LiveRepository extends SqliteAlfredRepository{
     }
     for(const entry of x.entries){
       const prior=known.find(t=>t.externalId===entry.id);
-      if(prior){if(prior.date!==entry.date||prior.amountCents!==entry.cents)throw Error('Une opération bancaire a changé. Rien n’a été modifié.');continue;}
+      if(prior){if(prior.date!==entry.date||prior.amountCents!==entry.cents)throw Error('Une opération bancaire a changé. Rien n’a été modifié.');
+        if(x.metadataVersion===1&&entry.metadata!==undefined)await this.storeMetadata(d,prior.id,entry.metadata);
+        continue;}
       if(known.some(t=>t.source!=='bank' && t.date===entry.date && t.amountCents===entry.cents))throw Error('Dépense manuelle potentiellement identique : vérifier avant import.');
       const pocket=entry.cents<0?resolveEnvelope(d.pockets,id,entry.label,'','auto').id:null;
       const t={id:'eb:'+x.key+':'+entry.id,accountId:id,date:entry.date,label:entry.label,amountCents:entry.cents,status:'booked' as const,source:'bank' as const,externalId:entry.id,pocketAssignments:pocket?[{pocketId:pocket,amountCents:-entry.cents}]:[]};
       await this.insertTransaction(t);
-      const rule=matchingMovementRule(d,t);
+      if(x.metadataVersion===1&&entry.metadata!==undefined)await this.storeMetadata(d,t.id,entry.metadata);
+      const rule=matchingMovementRule(d,t),custom=d.customMovementRules?.find(r=>customRuleMatches(d,t,r));
       if(rule){
         // Keep the genuine posting and match information for the complete ledger and future restoration.
         await this.io.runAsync("INSERT INTO mb_pocket_movements(transaction_id,decision,rule_id) VALUES(?,'exclude',?)",[t.id,rule.id]);
+        d.bankInternalMovements=[...(d.bankInternalMovements??[]),t];
+      }else if(custom){
+        await this.io.runAsync('INSERT INTO mb_custom_movement_marks(transaction_id,rule_id) VALUES(?,?)',[t.id,custom.id]);
         d.bankInternalMovements=[...(d.bankInternalMovements??[]),t];
       }else{d.transactions.push(t);count++;}
     }

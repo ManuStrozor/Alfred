@@ -112,3 +112,42 @@ test('pas de suppression d’un compte dont les mouvements réels sont tous masq
  await r.removeCreated('pocket',id,'enveloppe');d=await r.loadAll();assert.equal(d.transactions.length,0);
  await assert.rejects(r.removeCreated('account',id,id));assert.equal((await r.loadAll()).accounts.length,1);
 });
+
+test('0.4.7: metadata backfill, generic filters of other banks, both signs, restoration, and real ledger preserved',async()=>{
+ const {r,db}=await setup();
+ const rows=[line('X',-1000,'To Compte d’épargne'),line('Y',1500,'Retour épargne'),line('Z',-700,'Virement marchand')].map((t,i)=>({...t,metadata:{'bank_transaction_code.code':i===2?'EXTERNAL':'INTERNAL','credit_debit_indicator':i===1?'CRDT':'DBIT'}}));
+ const previous=snap('available',rows.map(({metadata,...t})=>t));
+ await r.importStatement(previous);
+ db.exec('DROP TABLE mb_custom_movement_marks; DROP TABLE mb_custom_movement_rules; DROP TABLE mb_transaction_metadata;');
+ const migrated=new LiveRepository(dbAdapter(db));await migrated.enableLive();
+ const old=await migrated.loadAll();assert.equal(old.bankMetadata,undefined);
+ await migrated.importStatement(snap('available',rows,'12',{metadataVersion:1}));
+ let d=await migrated.loadAll();const value=actual(d)[0];
+ assert.equal(d.bankMetadata[confirmed(d,'X').id]['bank_transaction_code.code'],'INTERNAL');
+ const rule={id:'custom',accountId:id,field:'bank_transaction_code.code',operator:'exact',value:'INTERNAL',direction:'both'};
+ await assert.rejects(migrated.addCustomMovementRule(rule,[]),/changé/);
+ await migrated.addCustomMovementRule(rule,[confirmed(d,'X').id,confirmed(d,'Y').id]);
+ d=await migrated.loadAll();assert.equal(d.transactions.length,1);assert.equal(d.bankInternalMovements.length,2);assert.equal(actual(d)[0],value);
+ const nextRows=[...rows,{...line('W',-100,'Autre libellé'),metadata:{'bank_transaction_code.code':'INTERNAL'}},{...line('V',-100,'Virement reçu'),metadata:{'bank_transaction_code.code':'EXTERNAL'}},{...line('U',-100,'Sans type')}];
+ assert.equal(await migrated.importStatement(snap('available',nextRows,'13',{metadataVersion:1})),2);
+ d=await migrated.loadAll();assert.ok(ignored(d,'W')&&confirmed(d,'V')&&confirmed(d,'U'));
+ assert.equal(actual(d)[0],statement('available',nextRows).balance);
+ await migrated.markCustomMovement(ignored(d,'X').id,false);await migrated.importStatement(snap('available',nextRows,'13',{metadataVersion:1}));
+ d=await migrated.loadAll();assert.ok(confirmed(d,'X'));
+ await migrated.removeCustomMovementRule('custom');d=await migrated.loadAll();assert.ok(confirmed(d,'Y')&&confirmed(d,'W'));assert.equal(d.transactions.length,6);
+ const otherKey='Q'.repeat(43),otherId='eb:'+otherKey;
+ await migrated.importStatement(snap('available',rows,'12',{key:otherKey,institution:'Autre banque',metadataVersion:1}));
+ d=await migrated.loadAll();
+ await migrated.addCustomMovementRule({...rule,id:'other',accountId:otherId},d.transactions.filter(t=>t.accountId===otherId&&t.label!=='Virement marchand').map(t=>t.id));
+ d=await migrated.loadAll();assert.equal(d.transactions.filter(t=>t.accountId===otherId).length,1);assert.equal(d.transactions.filter(t=>t.accountId===id).length,6);
+});
+test('generic prefix and contains are explicit, case/accent normalized, boundary and direction preserved',async()=>{
+ const {r}=await setup();
+ const rows=[line('X',-100,'To Compte d’épargne X'),line('Y',100,"TO COMPTE D'EPARGNE"),line('Z',-100,'To Compte d’épargnement'),line('W',-100,'Virement To Compte d’épargne')];
+ await r.importStatement(snap('available',rows));
+ const d=await r.loadAll(),rule={id:'prefix',accountId:id,field:'libelle',operator:'prefix',value:"To Compte d'epargne",direction:'both'};
+ await r.addCustomMovementRule(rule,[confirmed(d,'X').id,confirmed(d,'Y').id]);
+ const result=await r.loadAll();assert.ok(ignored(result,'X')&&ignored(result,'Y')&&confirmed(result,'Z')&&confirmed(result,'W'));
+ await r.addCustomMovementRule({...rule,id:'contains',operator:'contains',value:'Virement',direction:'out'},[confirmed(result,'W').id]);
+ assert.ok(ignored(await r.loadAll(),'W'));
+});
