@@ -17,7 +17,8 @@ export function validateSalary(d:AlfredData, s:Salary) {
 export function checkReceiver(d:AlfredData,id:string) {
   if(!d.salary||d.salary.accountId!==id)throw Error('Le compte de paie a changé. Vérifie les réglages.');
 }
-export function forecastMonths(d:AlfredData,day:string, count:3|6) {
+export function forecastMonths(d:AlfredData,day:string, count:number) {
+  if(!Number.isInteger(count)||count<1||count>24)throw Error('Choisis entre 1 et 24 mois.');
   if(!d.salary)return null;
   validateSalary(d,d.salary);
   const {accountId,monthlyCents}=d.salary, v=reservationView(d,accountId,day);

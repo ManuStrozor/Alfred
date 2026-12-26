@@ -5,10 +5,10 @@
         "backgroundColor": "#0d0d1a"
       },
       "package": "fr.manu.alfred.banque",
-      "versionCode": 26,
+      "versionCode": 27,
       "allowBackup": false
     },
-    "backgroundColor": "#0d0d1a",
+    "backgroundColor": "#f8fafc",
     "name": "Alfred",
     "orientation": "portrait",
     "plugins": [
@@ -17,7 +17,7 @@
     ],
     "scheme": "alfred-prive",
     "slug": "alfred",
-    "userInterfaceStyle": "dark",
-    "version": "0.4.9"
+    "userInterfaceStyle": "light",
+    "version": "0.5.0"
   }
 }

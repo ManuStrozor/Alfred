@@ -1,0 +1,15 @@
+# Lot J6a — Estimer, prévisions et météo (0.5.0)
+Installer au-dessus de 0.4.9, rester connecté. Aucun changement de schéma/Worker ni nouvel appairage. La palette du thème clair GAS (fond #f8fafc, indigo/violet, rayons 20, montants tabulaires et héros monospace) est reprise en conservant la navigation à cinq onglets et l'historique unifié.
+## Estimer une dépense
+Depuis Accueil → Estimer une dépense ou Prévisions, choisir un compte, saisir le montant, choisir « Hors pochettes » ou une pochette existante. Les résultats s'actualisent immédiatement. Aucun bouton d'enregistrement.
+Exemple fictif : compte 1 000 €, pochette Courses 200 €, disponible hors pochettes 800 €.
+- Estimer 80 € hors pochettes → solde 920 €, réserve 200 €, disponible 720 €.
+- Estimer 80 € depuis Courses → solde 920 €, réserve 120 €, disponible 800 €.
+- Estimer 250 € depuis Courses → solde 750 €, réserve 0 €, disponible 750 € ; dépassement 50 €.
+- Les provisions hebdomadaires futures et annuelles non utilisables restent protégées ; une dépense d'objectif d'épargne ne consomme que son épargne disponible, le surplus reste hors poches.
+- Revenir à Accueil, Pochettes puis Opérations : les chiffres réels et l'historique restent inchangés. L'estimation ne crée pas une copie de test et n'intègre pas les copies existantes.
+## Prévisionnel configurable
+Prévisions → Ma paie → Voir le prévisionnel → 3/6/12/24 mois ou modifier la durée, 1–24 mois. Le réglage est mémorisé localement (autres réglages préservés). Les premiers mois sont identiques aux projections précédentes. Calcul pour le compte de paie, sans projeter de nouvelle entrée exceptionnelle ou virement bancaire. Les hypothèses existantes sont conservées.
+## Objectif quotidien et météo
+Accueil → Météo budgétaire → Définir un objectif de dépense / jour. Saisir un montant entier en euros ; 0 désactive l'objectif. Le compte de paie est prioritaire. S'il existe une date future de prochaine paie renseignée dans le renouvellement, le disponible hors poches est divisé par les jours d'aujourd'hui à la veille de la paie incluse. L'autonomie est le nombre entier de jours où l'objectif est tenable. La météo reprend les paliers GAS (Tempête <0 %, Orage <20 %, Pluie <50 %, Éclaircie <80 %, Soleil <110 %, Grand soleil au-delà) mais compare explicitement la marge quotidienne à l'objectif choisi, pas à un rythme de départ non observable. Sans date ou sans objectif, aucune météo inventée. Exemple 800 € disponibles et 4 jours avant la prochaine paie : 200 €/j ; objectif 100 €/j, autonomie 8 jours, Grand soleil ; objectif 300 €/j, autonomie 2 jours, Éclaircie. L'estimateur montre aussi l'effet sur la marge/météo quand les informations existent. Aucun revenu futur n'est compté dans cette marge ; aucune écriture de transaction.
+Tests synthétiques : libre/affectée, débordement, compte synchronisé avec référence disponible, historique, prochaine paie, séparation multi-comptes, réserves futures, objectif, montant invalide ; horizon 1–24 sans régression, objectif et météo, persistance des préférences. Essai utilisateur nécessaire. Prochain lot seulement après validation.

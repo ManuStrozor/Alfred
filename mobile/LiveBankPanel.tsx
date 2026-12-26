@@ -4,7 +4,7 @@ import {Alert,Linking,Pressable,Text,TextInput,View} from 'react-native';
 import {savedPair,savePair,forget,rpc,type Pair,originOK} from './src/data/privateBank';
 import {type LiveRepository,type Statement,type HistoricalStatement} from './src/data/liveBank';
 type Acct={key:string;label:string;currency:string};
-const button=(name:string,run:()=>void,disabled=false)=><Pressable key={name} accessibilityRole="button" disabled={disabled} onPress={run} style={{padding:12,minHeight:44,backgroundColor:'#fff',borderRadius:8,opacity:disabled?.5:1}}><Text style={{fontWeight:'700',color:'#164e44'}}>{name}</Text></Pressable>;
+const button=(name:string,run:()=>void,disabled=false)=><Pressable key={name} accessibilityRole="button" disabled={disabled} onPress={run} style={{padding:12,minHeight:44,backgroundColor:'#fff',borderRadius:8,opacity:disabled?.5:1}}><Text style={{fontWeight:'700',color:'#4338ca'}}>{name}</Text></Pressable>;
 const parisToday=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Paris'}).format(new Date());
 export function LiveBankPanel({repo,commit,commitHistory,locked}:{repo:LiveRepository;commit:(s:Statement)=>Promise<number|null>;commitHistory:(s:HistoricalStatement)=>Promise<number|null>;locked:boolean;hiddenReferences?:string[]}){
  const [pair,pairing]=useState<Pair|null>(null),[url,setUrl]=useState(''),[token,secret]=useState(''),[busy,wait]=useState(false),latch=useRef(false);
@@ -38,7 +38,7 @@ export function LiveBankPanel({repo,commit,commitHistory,locked}:{repo:LiveRepos
   const dates=result.entries.map(t=>t.date).sort();
   note(n+' nouvelle(s) opération(s) historique(s) visible(s). '+result.entries.length+' reçue(s) pour '+from+' → '+to+'. '+(dates.length?'Dates reçues : '+dates[0]+' → '+dates.at(-1)+'.':'Aucune opération reçue.')+' La banque peut fournir une période plus courte ; le solde et les pochettes actuelles restent inchangés.');
  };
- return <View style={{padding:15,backgroundColor:'#edf5ef',borderRadius:12,gap:5}}><Text accessibilityRole="header" style={{fontSize:20,fontWeight:'700'}}>Ma banque · lecture seule</Text>
+ return <View style={{padding:15,backgroundColor:'#eef2ff',borderRadius:12,gap:5}}><Text accessibilityRole="header" style={{fontSize:20,fontWeight:'700'}}>Ma banque · lecture seule</Text>
  <Text>Enable Banking : solde disponible bancaire si fourni, sinon comptabilisé. Opérations confirmées en euros. Aucune opération de paiement. La banque s’ouvre dans ton navigateur.</Text>
  {!pair?<><Text>Adresse de TON service Alfred et clé d’appairage privée. Aucun compte Google requis. Ne saisis jamais ton mot de passe bancaire ici.</Text>
  <TextInput value={url} editable={!busy} autoCapitalize="none" autoCorrect={false} onChangeText={v=>setUrl(v.trim())} placeholder="https://alfred.nom.workers.dev" style={{borderWidth:1,padding:8}}/>
@@ -49,20 +49,20 @@ export function LiveBankPanel({repo,commit,commitHistory,locked}:{repo:LiveRepos
  {!!banks.length&&status==='none'&&<><TextInput placeholder="Rechercher une banque en France" value={query} onChangeText={search}/>{banks.filter(b=>b.toLowerCase().includes(query.toLowerCase())).slice(0,10).map(b=>act('Autoriser '+b,async()=>{const r=await rpc(pair,'begin',{bank:b});if(typeof r.url!=='string'||!/^https:\/\/(?:auth|tilisy)\.enablebanking\.com\/ais\/[^\s\\#]+$/.test(r.url))throw Error('Adresse du fournisseur inattendue.');await Linking.openURL(r.url);setBanks([]);note('Après la banque, reviens ici puis touche « Actualiser les comptes ».');}))}</>}
  {status==='active'&&<>
   <Text style={{fontWeight:'700'}}>Période du premier import courant</Text>
-  <View style={{flexDirection:'row',gap:6}}>{([30,60,90] as const).map(d=><Pressable accessibilityRole="radio" accessibilityState={{checked:days===d}} key={d} disabled={busy||locked} onPress={()=>setDays(d)} style={{flex:1,minHeight:44,alignItems:'center',justifyContent:'center',backgroundColor:days===d?'#cee8d8':'white',borderRadius:8}}><Text style={{fontWeight:days===d?'700':'400'}}>{d} jours</Text></Pressable>)}</View>
+  <View style={{flexDirection:'row',gap:6}}>{([30,60,90] as const).map(d=><Pressable accessibilityRole="radio" accessibilityState={{checked:days===d}} key={d} disabled={busy||locked} onPress={()=>setDays(d)} style={{flex:1,minHeight:44,alignItems:'center',justifyContent:'center',backgroundColor:days===d?'#e0e7ff':'white',borderRadius:8}}><Text style={{fontWeight:days===d?'700':'400'}}>{d} jours</Text></Pressable>)}</View>
   <Text>La banque peut limiter la période disponible. Les actualisations habituelles reprennent le dernier relevé.</Text>
   {button(custom?'Masquer l’import personnalisé':'Importer une période personnalisée',()=>setCustom(!custom),busy||locked)}
   {custom&&<View style={{backgroundColor:'white',padding:12,borderRadius:10,gap:8}}>
     <Text style={{fontWeight:'700'}}>Historique personnalisé · dates incluses</Text>
     <Text>Lecture seule, sans actualiser le solde ni les budgets. Les dates ne sont pas limitées à 90 jours, mais la banque peut refuser une période ou ne fournir qu’une partie.</Text>
     <View style={{flexDirection:'row',gap:6}}>{button('90 derniers jours',()=>{setFromDate(historyStart(parisToday(),90));setToDate(parisToday())},busy||locked)}{button('2 dernières années',()=>{setFromDate(twoYearsBefore(parisToday()));setToDate(parisToday())},busy||locked)}</View>
-    <Text>Date de début (AAAA-MM-JJ)</Text><TextInput accessibilityLabel="Date de début" placeholder="AAAA-MM-JJ" autoCapitalize="none" autoCorrect={false} value={fromDate} onChangeText={setFromDate} editable={!busy&&!locked} style={{borderWidth:1,borderColor:'#9aa9a2',padding:10,borderRadius:8}}/>
-    <Text>Date de fin (AAAA-MM-JJ)</Text><TextInput accessibilityLabel="Date de fin" placeholder="AAAA-MM-JJ" autoCapitalize="none" autoCorrect={false} value={toDate} onChangeText={setToDate} editable={!busy&&!locked} style={{borderWidth:1,borderColor:'#9aa9a2',padding:10,borderRadius:8}}/>
+    <Text>Date de début (AAAA-MM-JJ)</Text><TextInput accessibilityLabel="Date de début" placeholder="AAAA-MM-JJ" autoCapitalize="none" autoCorrect={false} value={fromDate} onChangeText={setFromDate} editable={!busy&&!locked} style={{borderWidth:1,borderColor:'#a5b4ce',padding:10,borderRadius:8}}/>
+    <Text>Date de fin (AAAA-MM-JJ)</Text><TextInput accessibilityLabel="Date de fin" placeholder="AAAA-MM-JJ" autoCapitalize="none" autoCorrect={false} value={toDate} onChangeText={setToDate} editable={!busy&&!locked} style={{borderWidth:1,borderColor:'#a5b4ce',padding:10,borderRadius:8}}/>
     {!customHistoryValid(fromDate.trim(),toDate.trim(),parisToday())&&<Text style={{color:'#784000'}}>Vérifie les dates : début ≤ fin ≤ aujourd’hui.</Text>}
     {institution.trim().toLowerCase()==='revolut'&&fromDate.trim()<historyStart(parisToday(),90)&&<Text style={{color:'#784000'}}>Revolut : l’accès aux opérations de plus de 90 jours est possible seulement pendant les 5 minutes suivant l’autorisation. Révoque et reconnecte si nécessaire, puis importe immédiatement.</Text>}
     <Text>Maximum 3 000 opérations ou 35 pages par lecture. Si la banque refuse ou si la lecture est incomplète, aucune donnée partielle n’est ajoutée. Choisis alors un intervalle plus court.</Text>
   </View>}
-  {accts.map(a=><View key={a.key} style={{padding:10,gap:6,backgroundColor:'#e0eee6',borderRadius:10}}>
+  {accts.map(a=><View key={a.key} style={{padding:10,gap:6,backgroundColor:'#e0e7ff',borderRadius:10}}>
     <Text style={{fontWeight:'700'}}>{a.label}</Text>
     {act('Lire et importer',()=>fetchCurrent(a))}
     {custom&&button('Importer la période personnalisée',()=>run(()=>fetchCustom(a)),busy||locked||!customHistoryValid(fromDate.trim(),toDate.trim(),parisToday()))}
