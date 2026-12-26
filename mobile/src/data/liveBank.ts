@@ -188,7 +188,8 @@ export class LiveRepository extends SqliteAlfredRepository{
         if(x.metadataVersion===1&&entry.metadata!==undefined)await this.storeMetadata(d,prior.id,entry.metadata);
         continue;}
       if(known.some(t=>t.source!=='bank' && t.date===entry.date && t.amountCents===entry.cents))throw Error('Dépense manuelle potentiellement identique : vérifier avant import.');
-      const pocket=entry.cents<0?resolveEnvelope(d.pockets,id,entry.label,'','auto').id:null;
+      const historical=!!existing&&entry.date<existing.openingDate;
+      const pocket=entry.cents<0&&!historical?resolveEnvelope(d.pockets,id,entry.label,'','auto').id:null;
       const t={id:'eb:'+x.key+':'+entry.id,accountId:id,date:entry.date,label:entry.label,amountCents:entry.cents,status:'booked' as const,source:'bank' as const,externalId:entry.id,pocketAssignments:pocket?[{pocketId:pocket,amountCents:-entry.cents}]:[]};
       await this.insertTransaction(t);
       if(x.metadataVersion===1&&entry.metadata!==undefined)await this.storeMetadata(d,t.id,entry.metadata);
@@ -204,7 +205,7 @@ export class LiveRepository extends SqliteAlfredRepository{
     }
     if(available){d.bankBalanceReferences={...d.bankBalanceReferences,[id]:{amountCents:x.balance,asOf:x.asOf,observedAt:x.observedAt!,balanceType:x.balanceType as 'ITAV'|'CLAV'}};reservationView(d,id,x.asOf);await this.io.runAsync('INSERT INTO mb_available_balance(account_id,amount_cents,as_of,observed_at,balance_type) VALUES(?,?,?,?,?) ON CONFLICT(account_id) DO UPDATE SET amount_cents=excluded.amount_cents,as_of=excluded.as_of,observed_at=excluded.observed_at,balance_type=excluded.balance_type',[id,x.balance,x.asOf,x.observedAt!,x.balanceType!]);}
     else if(reservationView(d,id,x.asOf).real!==x.balance)throw Error('Les opérations n’expliquent pas le solde de la banque. Dernier relevé conservé.');
-    await this.io.runAsync('INSERT INTO mb_watermark(account_id,since_day,latest_day) VALUES(?,?,?) ON CONFLICT(account_id) DO UPDATE SET latest_day=excluded.latest_day',[id,x.from,x.asOf]);
+    await this.io.runAsync('INSERT INTO mb_watermark(account_id,since_day,latest_day) VALUES(?,?,?) ON CONFLICT(account_id) DO UPDATE SET since_day=MIN(mb_watermark.since_day,excluded.since_day),latest_day=excluded.latest_day',[id,x.from,x.asOf]);
    });return count;
  }
 }

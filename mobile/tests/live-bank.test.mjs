@@ -75,3 +75,22 @@ test('un relevé initial avec ligne neutre et 3 000 références distinctes est 
  await assert.rejects(r.importStatement({...x,entries:[...rows,zero()]}));
  assert.deepEqual(await r.loadAll(),d);
 });
+test('élargissement historique 90 jours: anciens débits sans provision ni changement du solde disponible/comptabilisé, et déduplication',async()=>{
+ for(const mode of ['available','booked']){
+  const r=await setup();
+  const statement=(entries,extra={})=>mode==='available'?avail(100000,entries,'2026-12-25T10:00:00Z',extra):{...s,entries,...extra};
+  await r.importStatement(statement([]));
+  await saveEnvelope(r,id,{id:'courses',name:'Courses',budget:20000,frequency:'once',words:['Carrefour']},day,true);
+  const old={...e(-4000,'2026-10-01'),id:'Q'.repeat(43)};
+  const expanded=statement([old],{from:'2026-09-27',...(mode==='available'?{observedAt:'2026-12-25T11:00:00Z'}:{})});
+  assert.equal(await r.importStatement(expanded),1);
+  let d=await r.loadAll(),v=reservationView(d,id,day);
+  assert.deepEqual([v.real,v.totalReservedCents,v.unallocatedCents],[100000,20000,80000]);
+  assert.equal(d.accounts.find(a=>a.id===id).openingDate,'2026-12-01');
+  assert.equal(d.transactions[0].pocketAssignments.length,0);
+  await assert.rejects(reassign(r,id,d.transactions[0].id,'courses',day),/historique/i);
+  assert.equal(await r.importStatement(expanded),0);
+  await assert.rejects(r.importStatement({...expanded,entries:[]}),/manque/);
+  assert.deepEqual(await r.loadAll(),d);
+ }
+});
