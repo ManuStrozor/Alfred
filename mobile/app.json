@@ -2,13 +2,15 @@
   "expo": {
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#0d0d1a"
+        "backgroundColor": "#0d0d1a",
+        "foregroundImage": "./assets/alfred-adaptive.png"
       },
       "package": "fr.manu.alfred.banque",
-      "versionCode": 28,
+      "versionCode": 29,
       "allowBackup": false
     },
     "backgroundColor": "#f8fafc",
+    "icon": "./assets/alfred-icon.png",
     "name": "Alfred",
     "orientation": "portrait",
     "plugins": [
@@ -18,6 +20,6 @@
     "scheme": "alfred-prive",
     "slug": "alfred",
     "userInterfaceStyle": "light",
-    "version": "0.5.1"
+    "version": "0.5.2"
   }
 }

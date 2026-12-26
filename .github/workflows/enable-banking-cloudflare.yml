@@ -1,7 +1,7 @@
 name: Alfred Cloudflare — build privé non signé
 on:
   push:
-    branches: [android/alfred-meteo]
+    branches: [android/alfred-icone-navigation]
     paths: ['mobile/**','bank-worker/**','.github/workflows/enable-banking-cloudflare.yml']
 permissions: {contents: write}
 concurrency: {group: alfred-cf-bank-build, cancel-in-progress: false}
@@ -66,11 +66,25 @@ jobs:
         run: |
           set -euo pipefail
           A="$ANDROID_HOME/build-tools/36.0.0"
-          APK="Alfred-0.5.1-unsigned.apk"
+          APK="Alfred-0.5.2-unsigned.apk"
           cp mobile/android/app/build/outputs/apk/release/app-release-unsigned.apk "$APK"
           "$A/aapt" dump badging "$APK" > package.txt
-          grep -q "^package: name='fr.manu.alfred.banque' versionCode='28' versionName='0.5.1'" package.txt
+          grep -q "^package: name='fr.manu.alfred.banque' versionCode='29' versionName='0.5.2'" package.txt
           grep -Fxq "application-label:'Alfred'" package.txt
+          grep -Eq "^application-icon-[0-9]+:'res/" package.txt
+          grep '^application-icon-' package.txt
+          python3 - "$APK" <<'PY'
+          import sys,zipfile,re
+          with zipfile.ZipFile(sys.argv[1]) as apk:
+              names=apk.namelist()
+              icons=[n for n in names if re.search(r'/ic_launcher\.(png|webp)$',n)]
+              foregrounds=[n for n in names if re.search(r'/ic_launcher_foreground\.(png|webp)$',n)]
+              adaptive=[n for n in names if re.search(r'/ic_launcher\.xml$',n)]
+              assert icons and foregrounds and adaptive, (icons,foregrounds,adaptive)
+              print("Icônes standards:",*icons)
+              print("Premier plan adaptatif:",*foregrounds)
+              print("XML adaptatif:",*adaptive)
+          PY
           if grep -q '^application-debuggable' package.txt; then exit 1; fi
           "$A/zipalign" -c -P 16 4 "$APK"
           if "$A/apksigner" verify "$APK"; then echo "Signature inattendue"; exit 1; fi
@@ -79,6 +93,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tag="apk-alfred-0.5.1-${GITHUB_RUN_NUMBER}"
-          gh release create "$tag" Alfred-0.5.1-unsigned.apk{,.sha256} --target "$GITHUB_SHA" --prerelease --latest=false \
-            --title "Alfred 0.5.1 — non signé" --notes "Binaire arm64 non installable avant signature par le propriétaire. Pas une démonstration. Nécessite le service privé et le consentement personnel (bank-worker/README.md). Sans Google Apps Script. Aucun service Cloudflare n’a été déployé."
+          tag="apk-alfred-0.5.2-${GITHUB_RUN_NUMBER}"
+          gh release create "$tag" Alfred-0.5.2-unsigned.apk{,.sha256} --target "$GITHUB_SHA" --prerelease --latest=false \
+            --title "Alfred 0.5.2 — non signé" --notes "Binaire arm64 non installable avant signature par le propriétaire. Pas une démonstration. Nécessite le service privé et le consentement personnel (bank-worker/README.md). Sans Google Apps Script. Aucun service Cloudflare n’a été déployé."

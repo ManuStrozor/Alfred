@@ -12,8 +12,8 @@ import { isCivilDate } from './src/domain/dates';
 import { quinzaineStart } from './src/domain/interest';
 import { bookTransfer, eraseTransfer, previewTransfer } from './src/data/bookedTransfers';
 import React, { useEffect, useRef, useState } from 'react';
-import { AppState, ScrollView, StyleSheet } from 'react-native';
-import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { AppState, Keyboard, ScrollView, StyleSheet } from 'react-native';
+import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg,{Path,Rect,Line,Circle} from 'react-native-svg';
 import { StatusBar } from 'expo-status-bar';
 import type { AlfredRepository, AlfredData } from './src/data/repositories';
@@ -556,6 +556,8 @@ function SavingsBook({row,data,day,save,saving}:Shared){
  </View>;
 }
 function Screen() {
+  const insets=useSafeAreaInsets(),[navHeight,setNavHeight]=useState(64),[keyboardOpen,setKeyboardOpen]=useState(false);
+  useEffect(()=>{const shown=Keyboard.addListener("keyboardDidShow",()=>setKeyboardOpen(true)),hidden=Keyboard.addListener("keyboardDidHide",()=>setKeyboardOpen(false));return ()=>{shown.remove();hidden.remove();};},[]);
   const repo = useRef<LiveRepository | null>(null), busy = useRef(false);
   const [data,setData] = useState<AlfredData | null>(null), [saving,setSaving] = useState(false);
   const [copies,setCopies]=useState<TestCopy[]>([]);
@@ -609,7 +611,7 @@ function Screen() {
     </View>}
     {(error||notice||saving)&&<View accessibilityLiveRegion="polite" style={[s.banner,error?{backgroundColor:'#403222'}:{}]}><Text accessibilityRole={error?'alert':undefined} style={{flex:1,color:error?'#ffe1a0':'#ebebf4'}}>{error||notice||'Actualisation…'}</Text>
       {!saving&&<Pressable accessibilityRole="button" accessibilityLabel="Fermer le message" onPress={()=>{setError('');setNotice('')}} style={{padding:8}}><Text>×</Text></Pressable>}</View>}
-    <ScrollView ref={scroll} contentContainerStyle={s.page} keyboardShouldPersistTaps="handled">
+    <ScrollView ref={scroll} style={{flex:1}} contentContainerStyle={[s.page,{paddingBottom:keyboardOpen?24:navHeight+34}]} keyboardShouldPersistTaps="handled">
       {!data&&!error&&<Text>Ouverture…</Text>}
       {section==='home'&&data&&portfolio&&<>
         <View style={s.card}><View style={s.row}><Text style={s.cardTitle}>Budget disponible</Text><Pressable accessibilityRole="button" accessibilityLabel="Actualiser les échéances" disabled={saving} onPress={()=>{void refresh()}} style={{flexDirection:"row",alignItems:"center",gap:10,minHeight:44}}><Text style={s.muted}>{day.slice(5,7)}/{day.slice(0,4)}</Text><Text style={s.link}>↻</Text></Pressable></View>
@@ -667,7 +669,7 @@ function Screen() {
       {section==='forecast'&&shared&&<><SalaryPanel rows={rows} data={data!} day={day} save={save} saving={saving} prefs={prefs}/>
         {rows.filter(x=>x.account.type==='regulated_savings').map(x=><SavingsBook key={'book:'+x.account.id} row={x} data={data!} day={day} save={save} saving={saving}/>)}</>}
     </ScrollView>
-    <View style={s.nav}>{tabs.map(x=>{const selected=section===x.id||(x.id==='menu'&&['accounts','pockets','operations'].includes(section));return <Pressable key={x.id} accessibilityRole="tab" accessibilityState={{selected}} onPress={()=>navigate(x.id)} style={s.navTab}><NavIcon id={x.id} color={prefs.lightTheme?(selected?'#6366f1':'#64748b'):(selected?'#818cf8':'#aaaabd')}/><Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={.8} style={[s.navLabel,selected&&s.navSelected]}>{x.label}</Text></Pressable>})}</View>
+    {!keyboardOpen&&<View onLayout={e=>setNavHeight(e.nativeEvent.layout.height)} style={[s.nav,{bottom:insets.bottom+10,backgroundColor:prefs.lightTheme?"rgba(255,255,255,0.84)":"rgba(36,36,53,0.82)"}]}>{tabs.map(x=>{const selected=section===x.id||(x.id==='menu'&&['accounts','pockets','operations'].includes(section));return <Pressable key={x.id} accessibilityRole="tab" accessibilityState={{selected}} onPress={()=>navigate(x.id)} style={s.navTab}><NavIcon id={x.id} color={prefs.lightTheme?(selected?'#6366f1':'#64748b'):(selected?'#818cf8':'#aaaabd')}/><Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={.8} style={[s.navLabel,selected&&s.navSelected]}>{x.label}</Text></Pressable>})}</View>}
   </SafeAreaView></ThemeProvider>;
 
 }
@@ -685,7 +687,7 @@ const s = StyleSheet.create({
   hero:{backgroundColor:'#3730a3',borderRadius:20,padding:16,gap:10},heroAmount:{color:'#ebebf4',fontSize:40,fontWeight:'800',fontVariant:['tabular-nums']},heroSub:{color:'#b0b0c2',fontSize:13},
   grid:{flexDirection:'row',flexWrap:'wrap',gap:8},shortcut:{flexBasis:'47%',flexGrow:1,backgroundColor:'#222238',borderRadius:10,padding:12,minHeight:60,flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:6},
   muted:{color:'#b0b0c2',fontSize:12},listItem:{borderBottomWidth:1,borderColor:'#3e3d50'},txLine:{flexDirection:'row',alignItems:'center',gap:8,paddingVertical:11,minHeight:48},
-  nav:{flexDirection:'row',borderWidth:1,borderColor:'#3e3d50',backgroundColor:'#242435',marginHorizontal:15,marginBottom:10,borderRadius:50,paddingVertical:5,paddingHorizontal:8,elevation:7},
+  nav:{position:'absolute',left:15,right:15,zIndex:10,flexDirection:'row',borderWidth:1,borderColor:'#3e3d50',borderRadius:50,paddingVertical:5,paddingHorizontal:8,elevation:7},
   navTab:{flex:1,minWidth:0,alignItems:'center',justifyContent:'center',paddingVertical:5,minHeight:52,borderRadius:10,gap:3},navActive:{backgroundColor:'#292843',borderRadius:20},navIcon:{fontSize:21,color:'#b0b0c2'},navLabel:{fontSize:11,color:'#b0b0c2'},navSelected:{color:'#a5b4fc',fontWeight:'700'},
   page: { padding: 16, gap: 16, paddingBottom:24 }, kicker: { color: '#6366f1', fontWeight: '700', letterSpacing: 1.1 },
   title: { color: '#ebebf4', fontSize: 20, fontWeight: '700' }, note: { color: '#b0b0c2', lineHeight: 21 },
