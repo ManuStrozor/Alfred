@@ -1,7 +1,7 @@
 import type {AlfredData} from './repositories.ts';
 import type {Transaction} from '../domain/types.ts';
 import {assertCents} from '../domain/money.ts';
-import {assertCivilDate,inclusiveDays,addDays} from '../domain/dates.ts';
+import {assertCivilDate} from '../domain/dates.ts';
 import {reservationView} from './reservation.ts';
 import {envelopeFigures} from './monthly.ts';
 import {protectedFuture} from './provisions.ts';
@@ -9,7 +9,8 @@ import {protectedFuture} from './provisions.ts';
 /** Immediate hypothetical expense: actual balances and virtual pocket reserves
  * are evaluated separately. No writes, no bank calls, no fictitious copies.
  * In particular an authoritative available-bank snapshot is never debited twice. */
-import {estimatedPayday,type PaydaySchedule} from './dailyBudget.ts';
+import {dailyBudget,type PaydaySchedule} from './dailyBudget.ts';
+import {weatherForRatio} from '../domain/budget.ts';
 export function estimatePurchase(data:AlfredData,accountId:string,pocketId:string|null,amount:number,day:string,schedule?:PaydaySchedule){
  assertCivilDate(day);assertCents(amount);if(amount<=0)throw Error('Indique un montant positif.');
  const before=reservationView(data,accountId,day);
@@ -30,15 +31,14 @@ export function estimatePurchase(data:AlfredData,accountId:string,pocketId:strin
  const reservedAfter=provisional.totalReservedCents;
  const availableAfter=assertCents(realAfter-reservedAfter);
  const pocketAfter=pocket?envelopeFigures(scenario,pocket,day).left:null;
- const pay=estimatedPayday(data,accountId,day,schedule)?.date;
- const remainingDays=pay&&pay>day?inclusiveDays(day,addDays(pay,-1)):null;
- // No future salary or arbitrary date is invented. This is simply the free
- // amount divided over the confirmed remaining days, with current reservations.
- const daily=remainingDays?{days:remainingDays,payday:pay!,before:Math.floor(before.unallocatedCents/remainingDays),after:Math.floor(availableAfter/remainingDays)}:null;
+ const current=dailyBudget(data,accountId,day,0,schedule),remainingDays=current.days;
+ const daily=remainingDays?{days:remainingDays,payday:current.payday,before:Math.floor(before.unallocatedCents/remainingDays),after:Math.floor(availableAfter/remainingDays)}:null;
+ const afterWeather=daily?weatherForRatio(current.initialPace!==null?availableAfter/daily.days/current.initialPace:null,daily.after):null;
+ const tomorrowWeather=daily&&daily.days>1?weatherForRatio(current.initialPace!==null?availableAfter/(daily.days-1)/current.initialPace:null,Math.floor(availableAfter/(daily.days-1))):null;
  return {
   before:{real:before.real,reserved:before.totalReservedCents,available:before.unallocatedCents},
   after:{real:realAfter,reserved:reservedAfter,available:availableAfter},
   pocket:pocket?{id:pocket.id,name:pocket.name,before:beforePocket!,after:pocketAfter!,protected:protectedFuture(data,pocket,day),overflow:Math.max(0,amount-Math.max(0,beforePocket??0))}:null,
-  daily
+  daily,initialPace:current.initialPace,cycleKind:current.cycleKind,beforeWeather:current.weather,afterWeather,tomorrowWeather
  };
 }

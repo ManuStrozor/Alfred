@@ -1,0 +1,76 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {MemoryAlfredRepository} from '../src/data/repositories.ts';
+import {createTestAccount,recordExpense,reservationView} from '../src/data/reservation.ts';
+import {saveEnvelope} from '../src/data/envelopes.ts';
+import {saveGoal} from '../src/data/goals.ts';
+import {budgetDistribution} from '../src/data/budgetDistribution.ts';
+import {dailyBudget,budgetPrefs,saveBudgetPrefs} from '../src/data/dailyBudget.ts';
+import {refreshLocalBudget} from '../src/data/localRefresh.ts';
+const day='2026-12-26';
+async function setup(){const r=new MemoryAlfredRepository(),id=await createTestAccount(r,'A',100000,'2026-12-01');return {r,id};}
+test('donut : 4 catégories et reste, règles exactes sur deux comptes, dépense comptée une seule fois',async()=>{
+ const {r,id}=await setup(),other=await createTestAccount(r,'B',40000,'2026-12-01');
+ await saveEnvelope(r,id,{id:'food',name:'Courses',budget:20000,frequency:'monthly',words:[]},day,true);
+ await saveEnvelope(r,id,{id:'fun',name:'Loisirs',budget:10000,frequency:'monthly',words:[]},day,true);
+ await saveEnvelope(r,other,{id:'debt',name:'Dette',budget:5000,frequency:'monthly',words:[]},day,true);
+ await saveGoal(r,other,{id:'saving',name:'Épargne',target:100000,saved:10000,step:0,words:[]},day,true);
+ await recordExpense(r,id,'food',8000,'Aliments',day,'debit');
+ const d=await r.loadAll(),result=budgetDistribution(d,day,{food:'Besoins',fun:'Envies',saving:'Épargne',debt:'Dette'});
+ assert.deepEqual(result.slices.map(x=>[x.label,x.amount]),[['Besoins',12000],['Envies',10000],['Épargne',10000],['Dette',5000],['Reste',95000]]);
+ assert.equal(result.real,132000);assert.equal(result.total,132000);assert.deepEqual(await r.loadAll(),d);
+});
+test('donut : réserves futures hebdomadaires et annuelles, non classé, déficit et vide',async()=>{
+ const {r,id}=await setup();
+ await saveEnvelope(r,id,{id:'weekly',name:'Hebdo',budget:10000,frequency:'weekly',calendarRule:'W1',words:[]},day,true);
+ await saveEnvelope(r,id,{id:'year',name:'Assurance',budget:60000,frequency:'yearly',calendarRule:'A06-01',words:[]},day,true);
+ await r.setSalary({accountId:id,monthlyCents:100000});await r.confirmSalaryPeriod(id,day,'2027-01','2027-01-26');
+ const d=await r.loadAll(),v=budgetDistribution(d,day,{weekly:'Besoins'}),actual=reservationView(d,id,day);
+ assert.equal(v.reserved,actual.totalReservedCents);assert.equal(v.remaining,actual.unallocatedCents);assert.ok(v.uncategorized>0);assert.equal(v.slices.reduce((n,x)=>n+x.amount,0),v.real);
+ const negative={...d,bankBalanceReferences:{[id]:{amountCents:1000,asOf:day,observedAt:day+'T10:00:00Z'}}},over=budgetDistribution(negative,day,{weekly:'Besoins'});
+ assert.ok(over.remaining<0);assert.equal(over.slices.find(s=>s.label==='Reste').percent,null);assert.equal(over.total,over.reserved);assert.equal(over.slices.reduce((n,s)=>n+s.amount,0),1000);
+ const empty=budgetDistribution(await new MemoryAlfredRepository().loadAll(),day);
+ assert.equal(empty.total,0);assert.equal(empty.slices.length,5);assert.ok(empty.slices.every(s=>s.amount===0&&s.percent===null));
+});
+test('météo : budget de départ distinct du restant et objectif facultatif, salaire moyen hors solde',async()=>{
+ const {r,id}=await setup();
+ await saveEnvelope(r,id,{id:'food',name:'Courses',budget:20000,frequency:'monthly',words:[]},day,true);
+ await r.setSalary({accountId:id,monthlyCents:100000});
+ const d=await r.loadAll(),schedule={accountId:id,dayOfMonth:25},a=dailyBudget(d,id,day,0,schedule);
+ assert.equal(a.initial,80000);assert.equal(a.cycleDays,31);assert.equal(a.days,30);assert.ok(a.weather);assert.equal(a.goalMet,null);
+ const b=dailyBudget(d,id,day,30000,schedule);assert.equal(b.weather.label,a.weather.label);assert.equal(b.weather.ratio,a.weather.ratio);assert.equal(b.goalMet,false);
+ // Simulate real free spending; the opening pace and pocket funding do not change.
+ await recordExpense(r,id,null,70000,'Libre',day,'debit-free');
+ const after=await r.loadAll(),c=dailyBudget(after,id,day,0,schedule);assert.equal(c.initial,80000);assert.equal(c.available,10000);assert.equal(c.weather.label,'Orage');assert.equal(c.initialPace,a.initialPace);
+ assert.equal(reservationView(after,id,day).real,30000);
+});
+test('météo : budgets hebdomadaire/annuel/objectif et flux ponctuels font partie du rythme initial',async()=>{
+ const {r,id}=await setup();
+ await saveEnvelope(r,id,{id:'week',name:'Hebdo',budget:10000,frequency:'weekly',calendarRule:'W1',words:[]},day,true);
+ await saveEnvelope(r,id,{id:'year',name:'Annuel',budget:60000,frequency:'yearly',calendarRule:'A06-01',words:[]},day,true);
+ await r.setSalary({accountId:id,monthlyCents:100000});
+ await saveGoal(r,id,{id:'goal',name:'But',target:100000,saved:0,step:10000,words:[]},day,true);
+ await r.confirmSalaryPeriod(id,day,'2027-01','2027-01-26');
+ await r.addRecurring({id:'flow-extra',accountId:id,label:'Prime',kind:'income',amountCents:10000,startDate:'2027-01-01',endDate:'2027-01-01',intervalMonths:1});
+ const d=await r.loadAll(),a=dailyBudget(d,id,day,0);
+ assert.equal(a.planned,75000);assert.equal(a.extra,10000);assert.equal(a.initial,35000);assert.ok(a.weather);assert.deepEqual(await r.loadAll(),d);
+});
+test('refresh local n’appelle que les lectures locales et échéances, même si le solde provient de la banque',async()=>{
+ const calls=[],snapshot={accounts:[],transactions:[],pockets:[],allocations:[],transfers:[],recurring:[]};
+ const repo={refreshCalendar:async date=>calls.push('calendar '+date),loadAll:async()=>{calls.push('load');return snapshot},listTestCopies:async()=>{calls.push('copies');return []},getPreferencesJson:async()=>{calls.push('prefs');return '{"dailyGoalEuros":20}'},rpc:()=>{throw Error('appel banque')},importStatement:()=>{throw Error('import')},confirmSalaryPeriod:()=>{throw Error('paie')}};
+ const v=await refreshLocalBudget(repo,day);assert.deepEqual(calls,['calendar '+day,'load','copies','prefs']);assert.equal(v.data,snapshot);assert.equal(v.prefs.dailyGoalEuros,20);
+});
+test('SQLite : refresh répété, métadonnées et préférences conservées, paie et donut sans replafonnement',async()=>{
+ const {DatabaseSync}=await import('node:sqlite');const {LiveRepository}=await import('../src/data/liveBank.ts');
+ const db=new DatabaseSync(':memory:'),adapter={execAsync:async s=>db.exec(s),runAsync:async(s,a=[])=>db.prepare(s).run(...a),getAllAsync:async(s,a=[])=>db.prepare(s).all(...a),withTransactionAsync:async f=>{db.exec('BEGIN');try{await f();db.exec('COMMIT')}catch(e){db.exec('ROLLBACK');throw e}}};
+ const r=new LiveRepository(adapter);await r.enableLive();
+ const key='E'.repeat(43),id='eb:'+key,entry={id:'X'.repeat(43),date:'2026-12-24',cents:100000,label:'Salaire test'};
+ await r.importStatement({key,currency:'EUR',institution:'Banque fictive',accountName:'Test',from:'2026-12-01',asOf:day,balance:100000,entries:[entry],balanceKind:'available',balanceType:'ITAV',observedAt:day+'T10:00:00Z'});
+ await r.setSalary({accountId:id,monthlyCents:100000});
+ await saveEnvelope(r,id,{id:'courses',name:'Courses',budget:20000,frequency:'monthly',words:[]},day,true);
+ await saveBudgetPrefs(r,{pocketRules:{courses:'Besoins'},paydaySchedule:{accountId:id,dayOfMonth:24}});
+ const first=await refreshLocalBudget(r,day),a=budgetDistribution(first.data,day,first.prefs.pocketRules),weather=dailyBudget(first.data,id,day,0,first.prefs.paydaySchedule);
+ const opened=new LiveRepository(adapter);await opened.enableLive();
+ const second=await refreshLocalBudget(opened,day),b=budgetDistribution(second.data,day,second.prefs.pocketRules);
+ assert.deepEqual(second,first);assert.deepEqual(a,b);assert.equal(second.data.transactions.length,1);assert.equal(second.data.bankBalanceReferences[id].amountCents,100000);assert.ok(weather.weather);assert.equal(second.data.renewals?.length??0,0);
+});

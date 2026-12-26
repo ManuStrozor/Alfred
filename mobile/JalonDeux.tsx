@@ -1,3 +1,6 @@
+import {refreshLocalBudget} from './src/data/localRefresh';
+import {budgetDistribution,type BudgetSliceLabel} from './src/data/budgetDistribution';
+import {PullLoader} from './src/design/PullLoader';
 import {extras,saveCashflow,eraseCashflow,stopCashflow,linkedFlow,matchingCashflowCredits,linkCashflow,recordManualCredit,eraseManualCredit,editManualOperation,portfolioOutlook,monthlyAnalysis,localTasks} from './src/data/parity';
 import {generateOccurrences} from './src/domain/forecast';
 import * as NavigationBar from 'expo-navigation-bar';
@@ -15,7 +18,7 @@ import { isCivilDate } from './src/domain/dates';
 import { quinzaineStart } from './src/domain/interest';
 import { bookTransfer, eraseTransfer, previewTransfer } from './src/data/bookedTransfers';
 import React, { useEffect, useRef, useState } from 'react';
-import { AppState, BackHandler, Keyboard, Platform, ScrollView, StyleSheet } from 'react-native';
+import { AppState, BackHandler, Keyboard, Platform, RefreshControl, ScrollView, StyleSheet } from 'react-native';
 import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg,{Path,Rect,Line,Circle} from 'react-native-svg';
 import { StatusBar } from 'expo-status-bar';
@@ -454,11 +457,40 @@ function ExpenseEstimator({data,rows,day,initialAccount,saving,goal,schedule}:{d
         {result.pocket.overflow>0&&<Text style={s.warn}>Dépassement du montant utilisable : {formatEUR(result.pocket.overflow)} ; ce surplus réduit le disponible hors pochettes.</Text>}</>}
       {result.after.real<0&&<Text style={s.warn}>Le solde simulé devient négatif.</Text>}
       {result.after.available<0&&<Text style={s.warn}>Le disponible hors pochettes simulé devient négatif. Aucun budget réel n’est modifié.</Text>}
-      {result.daily?<><Text style={s.label}>Marge quotidienne hors pochettes</Text><Text>{result.daily.days} jour(s) d’aujourd’hui à la veille de la paie prévue le {frenchDate(result.daily.payday)}.</Text>
-        <Text style={s.amount}>{formatEUR(result.daily.before)}/j → {formatEUR(result.daily.after)}/j</Text>{result.daily.days>1&&<Text>Demain : {formatEUR(Math.floor(result.after.available/(result.daily.days-1)))}/j</Text>}{goal>0&&<Text>{weatherForRatio(result.daily.before/(goal*100),result.daily.before).icon} {weatherForRatio(result.daily.before/(goal*100),result.daily.before).label} → {weatherForRatio(result.daily.after/(goal*100),result.daily.after).icon} {weatherForRatio(result.daily.after/(goal*100),result.daily.after).label} (objectif {goal} €/j)</Text>}<Text style={s.note}>Hors recettes futures.</Text></>:<Text style={s.note}>Configure le jour de paie.</Text>}
+      {result.daily?<><Text style={s.label}>Marge quotidienne hors pochettes</Text><Text>{result.daily.days} jour(s) · {result.daily.payday?'jusqu’à la paie prévue le '+frenchDate(result.daily.payday):'mois civil estimé'}.</Text>
+        <Text style={s.amount}>{formatEUR(result.daily.before)}/j → {formatEUR(result.daily.after)}/j</Text>{result.daily.days>1&&<Text>Demain : {formatEUR(Math.floor(result.after.available/(result.daily.days-1)))}/j</Text>}{result.beforeWeather&&result.afterWeather&&<Text>{result.beforeWeather.icon} {result.beforeWeather.label} → {result.afterWeather.icon} {result.afterWeather.label}{result.tomorrowWeather?' · dem. '+result.tomorrowWeather.icon+' '+result.tomorrowWeather.label:''}</Text>}<Text style={s.note}>Hors recettes futures.</Text></>:<Text style={s.note}>Configure le jour de paie.</Text>}
       <Link label="Effacer l’estimation" run={()=>setAmount('')}/>
     </View>}
   </View>;
+}
+const donutColors=(light:boolean):Record<BudgetSliceLabel,string>=>({
+ Besoins:'#00d4ff',Envies:'#ffff78','Épargne':'#00ff88',Dette:light?'#7b8496':'#9292a2','À classer':'#818cf8',Reste:light?'#e7e9ef':'#343447'
+});
+function BudgetDonut({data,day,prefs,onPockets}:{data:AlfredData;day:string;prefs:BudgetPrefs;onPockets:()=>void}){
+ const [selected,setSelected]=useState<BudgetSliceLabel|null>(null);
+ const v=budgetDistribution(data,day,prefs.pocketRules),colors=donutColors(!!prefs.lightTheme);
+ const selection=v.slices.find(x=>x.label===selected)??v.slices.find(x=>x.label==='Reste')!;
+ let cumulative=0;const circ=2*Math.PI*70;
+ const segments=v.slices.filter(x=>x.label!=='Reste'&&x.amount>0&&v.total>0).map(x=>{
+  const length=x.amount/v.total*circ,offset=-cumulative;cumulative+=length;return {x,length,offset};
+ });
+ return <View style={s.card}><Text style={s.cardTitle}>Répartition du budget</Text>
+ {prefs.hideAmounts?<Text style={s.note}>Montants masqués.</Text>:<>
+  {v.total>0?<View style={{alignItems:'center',gap:12}}>
+   <View style={{width:200,height:200,alignItems:'center',justifyContent:'center'}}>
+    <Svg width={200} height={200} viewBox="0 0 200 200">
+     <Circle cx={100} cy={100} r={70} stroke={colors.Reste} strokeWidth={28} fill="none" strokeOpacity={selected&&selected!=='Reste'?.35:1}/>
+     {segments.map(({x,length,offset})=><Circle key={x.label} cx={100} cy={100} r={70} stroke={colors[x.label]} strokeWidth={26} fill="none" strokeOpacity={selected&&selected!==x.label?.22:1} strokeDasharray={[length,circ]} strokeDashoffset={offset} transform="rotate(-90 100 100)"/>)}
+    </Svg>
+    <View pointerEvents="none" style={{position:'absolute',top:77,alignItems:'center',width:116}}><Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={.55} style={[s.amount,selection.amount<0&&{color:'#f87171'}]}>{formatEUR(selection.amount)}</Text><Text style={s.muted}>{selection.percent===null?'Déficit':selection.percent+' %'}</Text><Text style={s.muted}>{selection.label}</Text></View>
+   </View>
+  </View>:<View style={{alignItems:'center',gap:4}}><Text style={[s.amount,v.remaining<0&&{color:'#f87171'}]}>{formatEUR(v.remaining)}</Text><Text style={s.muted}>{v.remaining<0?'Reste négatif':'Données indisponibles'}</Text></View>}
+  <View style={{gap:4}}>{v.slices.map(x=><Pressable key={x.label} accessibilityRole="button" accessibilityState={{selected:selected===x.label}} onPress={()=>setSelected(old=>old===x.label?null:x.label)} style={[s.txLine,{minHeight:36,paddingVertical:4},selected===x.label&&s.active]}><View style={{width:10,height:10,borderRadius:5,backgroundColor:colors[x.label]}}/><Text style={{flex:1}}>{x.label}</Text><Text style={[s.amount,x.amount<0&&{color:'#f87171'}]}>{formatEUR(x.amount)}</Text></Pressable>)}</View>
+  {v.remaining<0&&<Text style={s.warn}>Réserves supérieures au solde. Le déficit n’est pas un segment.</Text>}
+  {!!v.uncategorized&&<Text style={s.muted}>Attribue une règle aux pochettes à classer.</Text>}
+  <Text style={s.muted}>Réserves restantes + disponible hors pochettes.</Text>
+ </>}
+ <Link label={v.uncategorized?'Classer les pochettes →':'Voir les pochettes →'} run={onPockets}/></View>;
 }
 function DailyBudgetCard({row,data,day,prefs,save,saving,onPay}:Shared&{prefs:BudgetPrefs;onPay:()=>void}){
  const [edit,setEdit]=useState(false),[goal,setGoal]=useState(String(prefs.dailyGoalEuros)),[detail,setDetail]=useState(false);
@@ -466,11 +498,11 @@ function DailyBudgetCard({row,data,day,prefs,save,saving,onPay}:Shared&{prefs:Bu
  const value=Number(goal),valid=/^\d+$/.test(goal.trim())&&Number.isSafeInteger(value)&&Number.isSafeInteger(value*100);
  return <View style={s.meteo}><Text style={s.cardTitle}>Météo budgétaire</Text><Text style={s.muted}>{row.account.name} · disponible hors pochettes</Text>
    {v.margin!==null?<><View style={s.row}>{v.weather?<Text style={[s.weatherBadge,{color:v.weather.color}]}>{v.weather.icon} {v.weather.label}</Text>:<Text style={s.muted}>Marge quotidienne</Text>}<Text style={[s.amount,v.margin<0&&{color:"#f87171"}]}>{formatEUR(v.margin)} / j</Text></View>
-    <Text style={s.muted}>{v.days} jour(s) restant(s) · paie {v.estimated?"estimée":"prévue"} le {frenchDate(v.payday!)}.</Text>
+    <Text style={s.muted}>{v.days} jour(s) restant(s) · {v.payday?(v.estimated?'paie estimée':'paie prévue')+' le '+frenchDate(v.payday):'mois civil (jour de paie à définir)'}.</Text>
     {v.goalMet!==null&&<Text style={v.goalMet?s.note:s.warn}>{v.goalMet?'🎯 Objectif de '+prefs.dailyGoalEuros+' €/j tenable jusqu’à la paie.':'🎯 À '+prefs.dailyGoalEuros+' €/j, autonomie estimée : '+v.runway+' jour(s).'}</Text>}
-    {v.weather?.ratio!==null&&v.weather&&<Text style={s.note}>Objectif ({Math.round(v.weather.ratio*100)} %). </Text>}{!prefs.dailyGoalEuros&&<Text style={s.muted}>Objectif facultatif.</Text>}
+    {v.weather?.ratio!==null&&v.weather&&<Text style={s.muted}>{Math.round(v.weather.ratio*100)} % du rythme initial {v.initialSource==='linked'?'(paie reçue)':'(estimé)'}</Text>}{v.initialPace===null&&<Text style={s.muted}>{v.initial!==null&&v.initial<=0?'Budget initial nul ou négatif.':'Budget initial à définir.'}</Text>}{v.cycleKind==='calendar'&&<Link label="Configurer le jour de paie" run={onPay}/>}
    </>:<><Text style={s.note}>Jour de paie à définir.</Text><Link label="Configurer ma paie" run={onPay}/></>}
-   {v.margin!==null&&<><Link label={detail?'Fermer les paliers':'Paliers météo'} run={()=>setDetail(!detail)}/>{detail&&<View style={s.entry}>{[[-1,'< 0 %'],[.1,'0–20 %'],[.3,'20–50 %'],[.6,'50–80 %'],[1,'80–110 %'],[1.2,'≥ 110 %']].map(([ratio,label])=>{const w=weatherForRatio(Number(ratio),Number(ratio)<0?-1:1);return <View key={String(label)} style={s.row}><Text style={{color:w.color}}>{w.icon} {w.label}{v.weather?.label===w.label?' ✓':''}</Text><Text>{label}</Text></View>})}{prefs.dailyGoalEuros>0&&v.days!==null&&<Text style={s.note}>Dépense possible aujourd’hui à objectif constant : {formatEUR(Math.max(0,v.available-prefs.dailyGoalEuros*100*(v.days-1)))}.</Text>}</View>}</>}
+   {v.margin!==null&&<><Link label={detail?'Fermer les paliers':'Paliers météo'} run={()=>setDetail(!detail)}/>{detail&&<View style={s.entry}>{[[-1,'< 0 %'],[.1,'0–20 %'],[.3,'20–50 %'],[.6,'50–80 %'],[1,'80–110 %'],[1.2,'≥ 110 %']].map(([ratio,label])=>{const w=weatherForRatio(Number(ratio),Number(ratio)<0?-1:1);return <View key={String(label)} style={s.row}><Text style={{color:w.color}}>{w.icon} {w.label}{v.weather?.label===w.label?' ✓':''}</Text><Text>{label}</Text></View>})}{v.initialPace!==null&&v.days!==null&&<><Text style={s.note}>Rythme de départ : {formatEUR(Math.floor(v.initialPace))}/j · budget {formatEUR(v.initial!)}</Text><Text style={s.note}>Dépense aujourd’hui à rythme constant : {formatEUR(Math.max(0,Math.floor(v.available-v.initialPace*(v.days-1))))}.</Text></>}</View>}</>}
    {edit?<><Field label="Objectif quotidien (€ entiers, 0 = désactivé)" numeric value={goal} set={setGoal}/>
     <Button label="Enregistrer l’objectif" disabled={saving||!valid} onPress={async()=>{if(await save(r=>saveBudgetPrefs(r,{dailyGoalEuros:value}),'Objectif journalier enregistré.'))setEdit(false)}}/><Link label="Annuler" run={()=>setEdit(false)}/></>:<Link label={prefs.dailyGoalEuros?'Modifier l’objectif ('+prefs.dailyGoalEuros+' €/j)':'Définir un objectif de dépense / jour'} run={()=>{setGoal(String(prefs.dailyGoalEuros));setEdit(true)}}/>}
  </View>;
@@ -629,7 +661,7 @@ function SettingsPanel({prefs,save,saving}:{prefs:BudgetPrefs;save:Save;saving:b
  const flip=(patch:Partial<BudgetPrefs>)=>{void save(r=>saveBudgetPrefs(r,patch),'Réglage enregistré.')};
  return <View style={s.card}><Text style={s.cardTitle}>Apparence</Text><Radio label="Thème clair" selected={!!prefs.lightTheme} disabled={saving} run={()=>flip({lightTheme:!prefs.lightTheme})}/><Radio label="Masquer les montants affichés" selected={!!prefs.hideAmounts} disabled={saving} run={()=>flip({hideAmounts:!prefs.hideAmounts})}/>
  {prefs.hideAmounts&&<Text style={s.note}>Les champs de saisie restent lisibles.</Text>}
- <Radio label="Masquer les libellés de navigation" selected={!!prefs.hideNavLabels} disabled={saving} run={()=>flip({hideNavLabels:!prefs.hideNavLabels})}/><Text style={s.label}>Transactions récentes</Text><View style={s.chips}>{[1,2,3,4,5].map(x=><Radio key={x} label={String(x)} selected={(prefs.transLimit??5)===x} disabled={saving} run={()=>flip({transLimit:x})}/>)}</View><Text style={s.muted}>Alfred 0.6.0 · données locales</Text></View>;
+ <Radio label="Masquer les libellés de navigation" selected={!!prefs.hideNavLabels} disabled={saving} run={()=>flip({hideNavLabels:!prefs.hideNavLabels})}/><Text style={s.label}>Transactions récentes</Text><View style={s.chips}>{[1,2,3,4,5].map(x=><Radio key={x} label={String(x)} selected={(prefs.transLimit??5)===x} disabled={saving} run={()=>flip({transLimit:x})}/>)}</View><Text style={s.muted}>Alfred 0.6.1 · données locales</Text></View>;
 }
 
 function AccountDisplay({row,save,saving,prefs}:Shared&{prefs:BudgetPrefs}){
@@ -643,6 +675,8 @@ function Screen() {
   useEffect(()=>{const shown=Keyboard.addListener("keyboardDidShow",()=>setKeyboardOpen(true)),hidden=Keyboard.addListener("keyboardDidHide",()=>setKeyboardOpen(false));return ()=>{shown.remove();hidden.remove();};},[]);
   const repo = useRef<LiveRepository | null>(null), busy = useRef(false);
   const [data,setData] = useState<AlfredData | null>(null), [saving,setSaving] = useState(false);
+  const [pullRefreshing,setPullRefreshing]=useState(false),[pullProgress,setPullProgress]=useState(0);
+  const scrollY=useRef(0),pullStart=useRef<{x:number;y:number}|null>(null);
   const [copies,setCopies]=useState<TestCopy[]>([]);
   const [prefs,setPrefs]=useState<BudgetPrefs>(()=>budgetPrefs(null));
   useEffect(()=>{if(Platform.OS==='android')NavigationBar.setStyle(prefs.lightTheme?'dark':'light');},[prefs.lightTheme]);
@@ -655,12 +689,13 @@ function Screen() {
   const [name,setName] = useState(''), [opening,setOpening] = useState('');
   const [error,setError] = useState(''), [notice,setNotice] = useState('');
   const [day,setDay]=useState(today);
-  const refresh=async()=>{
-    if(!repo.current||busy.current)return;
+  const refresh=async(pull=false)=>{
+    if(!repo.current||busy.current){setPullProgress(0);return;}
     busy.current=true;setSaving(true);
-    try{const current=today();await repo.current.refreshCalendar(current);const snapshot=await repo.current.loadAll();setData(snapshot);setCopies(await repo.current.listTestCopies());setPrefs(budgetPrefs(await repo.current.getPreferencesJson()));setDay(current);setError('');}
+    const started=Date.now();if(pull){pullStart.current=null;setPullRefreshing(true);setPullProgress(0);setNotice('');}
+    try{const snapshot=await refreshLocalBudget(repo.current,today());setData(snapshot.data);setCopies(snapshot.copies);setPrefs(snapshot.prefs);setDay(snapshot.day);setError('');}
     catch(e){setError(e instanceof Error?e.message:'Impossible d’actualiser les pochettes.');}
-    finally{busy.current=false;setSaving(false);}
+    finally{if(pull){const remaining=550-(Date.now()-started);if(remaining>0)await new Promise(r=>setTimeout(r,remaining));setPullRefreshing(false);setPullProgress(0);}busy.current=false;setSaving(false);}
   };
   useEffect(()=>{
     let mounted=true;
@@ -688,19 +723,23 @@ function Screen() {
   const taskRows=data?localTasks(data,day,prefs.paydaySchedule):[];
   const currentTitle=tabs.find(x=>x.id===section)?.label??sections.find(x=>x.id===section)?.label??({plans:'Prévisions',analysis:'Synthèse',tasks:'Tâches',settings:'Paramètres'} as Record<string,string>)[section]??'Budget';
   return <ThemeProvider value={{light:!!prefs.lightTheme,hideAmounts:!!prefs.hideAmounts}}><SafeAreaView edges={['top','left','right']} style={{flex:1,backgroundColor:prefs.lightTheme?'#f8fafc':'#0d0d1a'}}><StatusBar style={prefs.lightTheme?'dark':'light'}/>
-    {section!=='home'&&<View style={s.header}><View style={{flex:1}}><Text style={s.kicker}>ALFRED</Text><Text accessibilityRole="header" style={s.title}>{currentTitle}</Text></View>
-      <Pressable accessibilityRole="button" accessibilityLabel="Actualiser les échéances" disabled={saving} onPress={()=>{void refresh()}} style={s.refresh}><Text style={s.link}>↻</Text></Pressable>
-    </View>}
+    {section!=='home'&&<View style={s.header}><View style={{flex:1}}><Text style={s.kicker}>ALFRED</Text><Text accessibilityRole="header" style={s.title}>{currentTitle}</Text></View></View>}
     {active&&section!=='home'&&section!=='forecast'&&section!=='estimate'&&section!=='menu'&&section!=='analysis'&&section!=='tasks'&&section!=='plans'&&section!=='settings'&&<View style={s.accountBar}>
       <Pressable accessibilityRole="button" accessibilityState={{expanded:chooseAccount}} disabled={saving} onPress={()=>setChooseAccount(!chooseAccount)} style={s.accountPicker}><View style={{flex:1}}><Text style={s.muted}>{section==='operations'?'Compte pour la saisie manuelle':'Compte sélectionné'}</Text><Text style={s.label} numberOfLines={1}>{active.account.name}</Text></View><Text style={s.amount}>{formatEUR(active.view.unallocatedCents)}</Text><Text>{chooseAccount?'▴':'▾'}</Text></Pressable>
       {chooseAccount&&<ScrollView style={{maxHeight:215}} keyboardShouldPersistTaps="handled">{rows.map(x=><Pressable key={x.account.id} accessibilityRole="radio" accessibilityState={{checked:x.account.id===active.account.id}} onPress={()=>pick(x.account.id)} style={[s.accountPicker,x.account.id===active.account.id&&s.active]}><Text style={{flex:1}}>{x.account.name}</Text><Text>{formatEUR(x.view.unallocatedCents)}{x.account.id===active.account.id?' ✓':''}</Text></Pressable>)}</ScrollView>}
     </View>}
-    {(error||notice||saving)&&<View accessibilityLiveRegion="polite" style={[s.banner,error?{backgroundColor:'#403222'}:{}]}><Text accessibilityRole={error?'alert':undefined} style={{flex:1,color:error?'#ffe1a0':'#ebebf4'}}>{error||notice||'Actualisation…'}</Text>
+    {(error||notice||(saving&&!pullRefreshing))&&<View accessibilityLiveRegion="polite" style={[s.banner,error?{backgroundColor:'#403222'}:{}]}><Text accessibilityRole={error?'alert':undefined} style={{flex:1,color:error?'#ffe1a0':'#ebebf4'}}>{error||notice||'Actualisation…'}</Text>
       {!saving&&<Pressable accessibilityRole="button" accessibilityLabel="Fermer le message" onPress={()=>{setError('');setNotice('')}} style={{padding:8}}><Text>×</Text></Pressable>}</View>}
-    <ScrollView ref={scroll} style={{flex:1}} contentContainerStyle={[s.page,{paddingBottom:keyboardOpen?24:navHeight+34+insets.bottom}]} keyboardShouldPersistTaps="handled">
+    <ScrollView ref={scroll} style={{flex:1}} contentContainerStyle={[s.page,{paddingBottom:keyboardOpen?24:navHeight+34+insets.bottom}]} keyboardShouldPersistTaps="handled"
+      refreshControl={<RefreshControl refreshing={pullRefreshing} enabled={!saving&&!keyboardOpen||pullRefreshing} onRefresh={()=>{void refresh(true)}} colors={['#00000000']} progressBackgroundColor="#00000000" tintColor="transparent"/>}
+      accessibilityActions={[{name:"refresh",label:"Actualiser les données locales"}]} onAccessibilityAction={e=>{if(e.nativeEvent.actionName==="refresh"&&!saving)void refresh(true)}}
+      onScroll={e=>{scrollY.current=e.nativeEvent.contentOffset.y}} scrollEventThrottle={32}
+      onTouchStart={e=>{const t=e.nativeEvent.touches;if(t.length===1&&scrollY.current<=1&&!saving&&!keyboardOpen)pullStart.current={x:t[0]!.pageX,y:t[0]!.pageY};else pullStart.current=null;}}
+      onTouchMove={e=>{const start=pullStart.current,t=e.nativeEvent.touches[0];if(!start||!t||e.nativeEvent.touches.length!==1)return;const dy=t.pageY-start.y,dx=Math.abs(t.pageX-start.x);if(dy<-5||dx>Math.max(8,dy)){pullStart.current=null;setPullProgress(0);}else if(dy>0)setPullProgress(Math.min(1,dy/150));}}
+      onTouchEnd={()=>{pullStart.current=null;setPullProgress(0)}} onTouchCancel={()=>{pullStart.current=null;setPullProgress(0)}}>
       {!data&&!error&&<Text>Ouverture…</Text>}
       {section==='home'&&data&&portfolio&&<>
-        <View style={s.card}><View style={s.row}><Text style={s.cardTitle}>Budget disponible</Text><Pressable accessibilityRole="button" accessibilityLabel="Actualiser les échéances" disabled={saving} onPress={()=>{void refresh()}} style={{flexDirection:"row",alignItems:"center",gap:10,minHeight:44}}><Text style={s.muted}>{day.slice(5,7)}/{day.slice(0,4)}</Text><Text style={s.link}>↻</Text></Pressable></View>
+        <View style={s.card}><View style={s.row}><Text style={s.cardTitle}>Budget disponible</Text><Text style={s.muted}>{day.slice(5,7)}/{day.slice(0,4)}</Text></View>
          <Text style={[s.heroAmount,portfolio.available<0&&{color:'#f87171'}]}>{formatEUR(portfolio.available)}</Text>
          <Text style={s.muted}>Disponible hors pochettes · tous les comptes</Text>
          <View style={s.row}><Text style={s.heroSub}>Sur les comptes · {formatEUR(portfolio.real)}</Text><Text style={s.heroSub}>Réservé · {formatEUR(portfolio.reserved)}</Text></View>
@@ -719,11 +758,7 @@ function Screen() {
          {!data.transactions.length&&<Text style={s.note}>Aucune transaction.</Text>}
          <View style={s.row}><Link label="Tout afficher" run={()=>navigate('operations')}/><Link label="Synthèse" run={()=>navigate('analysis')}/></View>
         </View>
-        <View style={s.card}><Text style={s.cardTitle}>Répartition du solde</Text>
-         {prefs.hideAmounts?<Text style={s.note}>Montants masqués.</Text>:portfolio.real>0&&portfolio.available>=0&&portfolio.reserved>=0?<View style={{alignItems:'center',gap:12}}><Svg width={200} height={200} viewBox="0 0 200 200"><Circle cx={100} cy={100} r={70} stroke="#343447" strokeWidth={23} fill="none"/><Circle cx={100} cy={100} r={70} stroke="#818cf8" strokeWidth={23} fill="none"/>{portfolio.reserved>0&&<Circle cx={100} cy={100} r={70} stroke="#22d3ee" strokeWidth={23} fill="none" strokeDasharray={[440*portfolio.reserved/portfolio.real,440]} transform="rotate(-90 100 100)"/>}</Svg><View style={{position:'absolute',top:77,alignItems:'center'}}><Text style={s.amount}>{formatEUR(portfolio.real)}</Text><Text style={s.muted}>Solde total</Text></View>
-         <View style={s.row}><Text><Text style={{color:'#818cf8'}}>●</Text> Hors pochettes {formatEUR(portfolio.available)}</Text><Text><Text style={{color:'#22d3ee'}}>●</Text> Réservé {formatEUR(portfolio.reserved)}</Text></View></View>:<Text style={s.note}>Répartition indisponible (solde ou disponible ≤ 0).</Text>}
-         <Link label="Voir les pochettes →" run={()=>navigate('pockets')}/>
-        </View>
+        <BudgetDonut data={data} day={day} prefs={prefs} onPockets={()=>navigate('pockets')}/>
       </>}
       {section==='accounts'&&data&&<>
         {!adding&&active&&<View style={s.card}><Text style={s.heading}>{active.account.name}</Text><Figures real={active.view.real} reserved={active.view.totalReservedCents} available={active.view.unallocatedCents} bankAvailable={!!data.bankBalanceReferences?.[active.account.id]}/>
@@ -762,6 +797,7 @@ function Screen() {
         {rows.filter(x=>x.account.type==='regulated_savings').map(x=><SavingsBook key={'book:'+x.account.id} row={x} data={data!} day={day} save={save} saving={saving}/>)}</>}
     </ScrollView>
     {!keyboardOpen&&<View onLayout={e=>setNavHeight(e.nativeEvent.layout.height)} style={[s.nav,{bottom:insets.bottom+10,backgroundColor:prefs.lightTheme?"rgba(255,255,255,0.84)":"rgba(36,36,53,0.82)"}]}>{tabs.map(x=>{const selected=section===x.id||(x.id==='menu'&&['accounts','pockets','operations','plans','analysis','tasks','settings'].includes(section));return <Pressable key={x.id} accessibilityRole="tab" accessibilityLabel={x.label} accessibilityState={{selected}} onPress={()=>navigate(x.id)} style={s.navTab}><NavIcon id={x.id} color={prefs.lightTheme?(selected?'#6366f1':'#64748b'):(selected?'#818cf8':'#aaaabd')}/>{!prefs.hideNavLabels&&<Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={.8} style={[s.navLabel,selected&&s.navSelected]}>{x.label}</Text>}</Pressable>})}</View>}
+    <PullLoader loading={pullRefreshing} progress={pullProgress} top={insets.top}/>
   </SafeAreaView></ThemeProvider>;
 
 }

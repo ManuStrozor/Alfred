@@ -8,7 +8,14 @@ import {dailyBudget,budgetPrefs,saveBudgetPrefs} from '../src/data/dailyBudget.t
 const day='2026-12-26';
 async function setup(){const r=new MemoryAlfredRepository(),id=await createTestAccount(r,'Exemple',100000,day);await saveEnvelope(r,id,{id:'courses',name:'Courses',budget:20000,frequency:'monthly',words:[]},day,true);await r.setSalary({accountId:id,monthlyCents:100000});return {r,id};}
 test('forecast horizon 1 through 24, unchanged first 3/6 and no writes',async()=>{const {r}=await setup(),d=await r.loadAll();const p=forecastMonths(d,day,24);assert.equal(p.months.length,24);assert.deepEqual(p.months.slice(0,3),forecastMonths(d,day,3).months);assert.deepEqual(p.months.slice(0,6),forecastMonths(d,day,6).months);assert.equal(forecastMonths(d,day,1).months.length,1);for(const n of [0,25,1.5,NaN])assert.throws(()=>forecastMonths(d,day,n));assert.deepEqual(await r.loadAll(),d);});
-test('marge et objectif vérifiables, météo seulement avec date et objectif explicites',async()=>{const {r,id}=await setup();let d=await r.loadAll();assert.equal(dailyBudget(d,id,day,10000).weather,null);assert.equal(dailyBudget(d,id,day,10000).margin,null);await r.confirmSalaryPeriod(id,day,'2027-01','2026-12-30');d=await r.loadAll();const v=dailyBudget(d,id,day,10000);assert.equal(v.days,4);assert.equal(v.margin,20000);assert.equal(v.runway,8);assert.equal(v.goalMet,true);assert.equal(v.weather.label,'Grand soleil');const tight=dailyBudget(d,id,day,30000);assert.equal(tight.goalMet,false);assert.equal(tight.runway,2);assert.equal(tight.weather.label,'Éclaircie');assert.equal(dailyBudget(d,id,day,0).weather,null);assert.deepEqual(await r.loadAll(),d);});
+test('météo GAS indépendante de l’objectif, mois civil explicite si jour inconnu, puis cycle confirmé',async()=>{
+ const {r,id}=await setup();let d=await r.loadAll();
+ const calendar=dailyBudget(d,id,day,10000);assert.equal(calendar.payday,null);assert.equal(calendar.cycleKind,'calendar');assert.equal(calendar.days,6);assert.equal(calendar.margin,13333);assert.equal(calendar.initial,80000);assert.equal(calendar.weather.label,'Grand soleil');
+ await r.confirmSalaryPeriod(id,day,'2027-01','2026-12-30');d=await r.loadAll();
+ const v=dailyBudget(d,id,day,10000);assert.equal(v.days,4);assert.equal(v.margin,20000);assert.equal(v.runway,8);assert.equal(v.goalMet,true);assert.equal(v.weather.label,'Soleil');
+ const tight=dailyBudget(d,id,day,30000);assert.equal(tight.goalMet,false);assert.equal(tight.runway,2);assert.equal(tight.weather.label,'Soleil');
+ assert.deepEqual(dailyBudget(d,id,day,0).weather,v.weather);assert.deepEqual(await r.loadAll(),d);
+});
 test('objectifs et horizon persistés sans écraser d’autres réglages, valeurs bornées',async()=>{const {r}=await setup();await r.setPreferencesJson(JSON.stringify({lightTheme:true,custom:'keep'}));await saveBudgetPrefs(r,{dailyGoalEuros:25});await saveBudgetPrefs(r,{forecastHorizonMonths:24});assert.deepEqual(budgetPrefs(await r.getPreferencesJson()),{dailyGoalEuros:25,forecastHorizonMonths:24,lightTheme:true});assert.deepEqual(JSON.parse(await r.getPreferencesJson()),{lightTheme:true,custom:'keep',dailyGoalEuros:25,forecastHorizonMonths:24});await assert.rejects(saveBudgetPrefs(r,{forecastHorizonMonths:25}));await assert.rejects(saveBudgetPrefs(r,{dailyGoalEuros:2.5}));await saveBudgetPrefs(r,{lightTheme:false});assert.equal(budgetPrefs(await r.getPreferencesJson()).lightTheme,false);assert.deepEqual(budgetPrefs('invalid'),{dailyGoalEuros:0,forecastHorizonMonths:3});});
 test('24 mois : semaines et annuel, mêmes six premiers mois, pas de mutation',async()=>{
  const {r,id}=await setup();
@@ -25,7 +32,7 @@ test('jour de paie estimé sans confirmation, aucun revenu ni provision fictive;
  const v=dailyBudget(before,id,day,10000,schedule);
  const {estimatePurchase}=await import('../src/data/expenseEstimate.ts');assert.equal(estimatePurchase(before,id,null,8000,day,schedule).daily.after,14400);
  assert.equal(v.payday,'2026-12-31');assert.equal(v.days,5);assert.equal(v.margin,16000);assert.equal(v.estimated,true);
- assert.equal(dailyBudget(before,id,day,0,schedule).margin,16000);assert.equal(dailyBudget(before,id,day,0,schedule).weather,null);
+ assert.equal(dailyBudget(before,id,day,0,schedule).margin,16000);assert.equal(dailyBudget(before,id,day,0,schedule).weather.label,v.weather.label);
  assert.equal(dailyBudget(before,other,day,10000,schedule).margin,null);
  assert.equal(dailyBudget(before,id,'2027-02-26',10000,schedule).payday,'2027-02-28');
  assert.equal(dailyBudget(before,id,'2027-02-28',10000,schedule).payday,'2027-03-31');
@@ -55,7 +62,9 @@ test('paie réelle déjà importée : lien explicite persistant, crédit et prov
  await associateSalaryCredit(r,credit.id,id,day,24);
  const prefs=budgetPrefs(await r.getPreferencesJson());
  assert.equal(prefs.paydaySchedule.linkedCreditId,credit.id);assert.equal(suggestedSalaryCredit(initial,day,prefs.paydaySchedule),null);
- assert.equal(dailyBudget(initial,id,day,10000,prefs.paydaySchedule).payday,'2027-01-24');
+ const v=dailyBudget(initial,id,day,0,prefs.paydaySchedule);assert.equal(v.payday,'2027-01-24');assert.equal(v.initialSource,'linked');assert.equal(v.initial,80000);assert.ok(v.weather);
+ const early=dailyBudget(initial,id,day,0,{...prefs.paydaySchedule,dayOfMonth:31});assert.equal(early.payday,'2027-01-31');assert.equal(early.cycleStart,'2026-12-24');
+ const suggested=dailyBudget(initial,id,day,0);assert.equal(suggested.cycleKind,'suggestion');assert.equal(suggested.payday,'2027-01-24');assert.equal(suggested.initialSource,'estimated');assert.equal(suggested.suggestedCreditId,credit.id);
  assert.deepEqual(await r.loadAll(),initial);
  const reopened=new LiveRepository(adapter);await reopened.enableLive();
  assert.deepEqual(budgetPrefs(await reopened.getPreferencesJson()),prefs);
