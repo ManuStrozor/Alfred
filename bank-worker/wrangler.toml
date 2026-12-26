@@ -1,6 +1,8 @@
 name = "alfred"
 main = "worker.mjs"
 compatibility_date = "2026-03-01"
+# Required on this date; otherwise redirect:error rejects before sending a request.
+compatibility_flags = ["fetch_redirect_error"]
 workers_dev = true
 preview_urls = false
 
