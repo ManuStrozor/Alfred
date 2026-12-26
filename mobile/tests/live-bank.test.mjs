@@ -94,3 +94,50 @@ test('élargissement historique 90 jours: anciens débits sans provision ni chan
   assert.deepEqual(await r.loadAll(),d);
  }
 });
+test('historique personnalisé sans solde: 3 ans, isolement des budgets, recouvrement, déduplication et promotion',async()=>{
+ for(const mode of ['available','booked']){
+  const r=await setup();
+  const statement=(balance,entries=[],observedAt='2026-12-25T10:00:00Z')=>mode==='available'?avail(balance,entries,observedAt):{...s,balance,entries};
+  const old={...e(-4000,'2023-12-01'),id:'Q'.repeat(43)};
+  const recent={...e(-1000,day),id:'R'.repeat(43)};
+  const actual={...e(-2000,day),id:'S'.repeat(43)};
+  await r.importStatement(statement(100000,[actual]));
+  await saveEnvelope(r,id,{id:'courses',name:'Courses',budget:20000,frequency:'once',words:['Carrefour']},day,true);
+  const oldState=await r.loadAll(),oldReference=oldState.bankBalanceReferences,oldSince=await r.since(key);
+  const history={historyOnly:true,key,currency:'EUR',institution:s.institution,accountName:s.accountName,from:'2023-12-01',to:day,metadataVersion:1,entries:[old,recent,actual]};
+  assert.equal(await r.importHistorical(history),2);
+  let d=await r.loadAll(),v=reservationView(d,id,day);
+  assert.deepEqual([v.real,v.totalReservedCents,v.unallocatedCents],[100000,20000,80000]);
+  assert.deepEqual(d.bankBalanceReferences,oldReference);assert.equal(await r.since(key),oldSince);
+  assert.equal(d.transactions.length,3);assert.equal(d.bankHistoryOnlyIds.length,2);
+  assert.ok(d.transactions.find(t=>t.externalId===old.id));assert.equal(await r.importHistorical(history),0);
+  await assert.rejects(reassign(r,id,d.transactions.find(t=>t.externalId===recent.id).id,'courses',day),/historique/i);
+  const before=await r.loadAll();
+  for(const bad of [{...history,balance:123},{...history,to:'2023-12-01'},{...history,entries:[old,{...actual,cents:-1}]},{...history,entries:[old,old]}])await assert.rejects(r.importHistorical(bad));
+  assert.deepEqual(await r.loadAll(),before);
+  // Current sync confirms only the overlapping recent posting. One accounting effect, old read remains historical.
+  await r.importStatement(statement(99000,[actual,recent],'2026-12-25T11:00:00Z'));
+  d=await r.loadAll();v=reservationView(d,id,day);
+  assert.equal(d.transactions.length,3);assert.deepEqual(d.bankHistoryOnlyIds,[d.transactions.find(t=>t.externalId===old.id).id]);
+  assert.deepEqual([v.real,v.totalReservedCents,v.unallocatedCents],[99000,19000,80000]);
+  await r.importStatement(statement(99000,[actual,recent],'2026-12-25T11:00:00Z'));
+  assert.deepEqual(await r.loadAll(),d);
+ }
+});
+test('historique sans compte initial refusé et filtre/restauration sans toucher solde',async()=>{
+ const r=await setup(),old={...e(-4000,'2024-02-01'),id:'Q'.repeat(43),label:'To EUR'};
+ const history={historyOnly:true,key,currency:'EUR',institution:s.institution,accountName:s.accountName,from:'2024-01-01',to:'2024-02-28',metadataVersion:1,entries:[old]};
+ await assert.rejects(r.importHistorical(history),/Synchronise/);
+ await r.importStatement(avail(100000));await r.importHistorical(history);
+ let d=await r.loadAll(),t=d.transactions[0];
+ await r.markCustomMovement(t.id,true);d=await r.loadAll();assert.equal(d.transactions.length,0);assert.equal(d.bankInternalMovements.length,1);assert.equal(reservationView(d,id,day).real,100000);
+ await r.markCustomMovement(t.id,false);d=await r.loadAll();assert.equal(d.transactions.length,1);assert.equal(d.bankHistoryOnlyIds.length,1);assert.equal(reservationView(d,id,day).real,100000);
+});
+test('migration historique seule 0.4.8 additive conserve données et références existantes',async()=>{
+ const db=new DatabaseSync(':memory:'),adapter={execAsync:async s=>db.exec(s),runAsync:async(s,a=[])=>db.prepare(s).run(...a),getAllAsync:async(s,a=[])=>db.prepare(s).all(...a),withTransactionAsync:async f=>{db.exec('BEGIN');try{await f();db.exec('COMMIT')}catch(e){db.exec('ROLLBACK');throw e}}};
+ const r=new LiveRepository(adapter);await r.enableLive();
+ await r.importStatement(avail(98000,[e(-2000)]));const previous=await r.loadAll(),since=await r.since(key);
+ db.exec('DROP TABLE mb_history_only');
+ const migrated=new LiveRepository(adapter);await migrated.enableLive();
+ assert.deepEqual(await migrated.loadAll(),previous);assert.equal(await migrated.since(key),since);
+});

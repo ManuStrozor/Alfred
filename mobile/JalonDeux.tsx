@@ -296,12 +296,12 @@ function TestCopies({copies,...props}:{copies:TestCopy[]}&Shared){
 function HistoryRow({tx,row,day,save,saving,...rest}:{tx:Transaction}&Shared){
   const [edit,setEdit]=useState(false),[which,setWhich]=useState<Choice>(null);
   const assignment=tx.pocketAssignments[0];
-  return <View style={s.entry}>{tx.date<row.account.openingDate&&<Text style={s.note}>Historique antérieur au suivi : aucun débit de la pochette actuelle.</Text>}<Text>{assignment?(row.view.pockets.find(p=>p.id===assignment.pocketId)?.name??'Pochette archivée'):'Sans pochette'}</Text>
+  return <View style={s.entry}>{(tx.date<row.account.openingDate||rest.data.bankHistoryOnlyIds?.includes(tx.id))&&<Text style={s.note}>Historique non rapproché du solde courant : aucun débit de la pochette actuelle.</Text>}<Text>{assignment?(row.view.pockets.find(p=>p.id===assignment.pocketId)?.name??'Pochette archivée'):'Sans pochette'}</Text>
     {edit?<><PocketSelect row={row} saving={saving} choice={which} set={setWhich}/>
       <Button label="Appliquer le classement" disabled={saving} onPress={async()=>{
         if(which!=='auto'&&await save(r=>reassign(r,row.account.id,tx.id,which,day),'Classement corrigé, aucun nouveau débit.'))setEdit(false)
       }}/><Link label="Annuler" disabled={saving} run={()=>setEdit(false)}/></>:
-      tx.date>=row.account.openingDate&&tx.pocketAssignments.length<=1&&<Link label="Corriger la pochette" disabled={saving} run={()=>{setWhich(assignment?.pocketId??null);setEdit(true)}}/>}
+      !rest.data.bankHistoryOnlyIds?.includes(tx.id)&&tx.date>=row.account.openingDate&&tx.pocketAssignments.length<=1&&<Link label="Corriger la pochette" disabled={saving} run={()=>{setWhich(assignment?.pocketId??null);setEdit(true)}}/>}
     {tx.source==='manual'&&<Remove label={'Supprimer la dépense '+tx.label} detail="Son débit sera retiré du solde Alfred. Si elle appartient à la période en cours, son montant sera rendu à la pochette. Aucun remboursement bancaire."
       disabled={saving} remove={()=>save(r=>r.removeCreated('expense',row.account.id,tx.id),'Dépense supprimée.')}/>}
     {tx.status==='booked'&&<CopyButton tx={tx} row={row} day={day} save={save} saving={saving} {...rest}/>}
@@ -341,7 +341,7 @@ function History(props:Shared&{copies:TestCopy[];rows:Row[]}){
       {txs.slice(0,limit).map(t=>{const account=rows.find(x=>x.account.id===t.accountId)!;return <View key={t.id} style={s.listItem}>
        <Pressable accessibilityRole="button" accessibilityState={{expanded:expanded===t.id}} onPress={()=>setExpanded(expanded===t.id?null:t.id)} disabled={saving} style={s.txLine}>
         <View style={{flex:1,minWidth:0,gap:3}}><Text numberOfLines={2} style={s.label}>{t.label||'Sans libellé'}</Text>
-          <Text style={s.muted}>{frenchDate(t.date)} · {account.account.name}{t.date<account.account.openingDate?' · historique':''}{t.pocketAssignments[0]?' · '+(names[t.pocketAssignments[0].pocketId]??'Pochette archivée'):''}</Text></View>
+          <Text style={s.muted}>{frenchDate(t.date)} · {account.account.name}{(t.date<account.account.openingDate||data.bankHistoryOnlyIds?.includes(t.id))?' · historique':''}{t.pocketAssignments[0]?' · '+(names[t.pocketAssignments[0].pocketId]??'Pochette archivée'):''}</Text></View>
         <Text style={[s.amount,t.amountCents<0?{color:'#263b33'}:{color:'#146047'}]}>{formatEUR(t.amountCents)}</Text><Text style={s.muted}>{expanded===t.id?'▴':'▾'}</Text>
        </Pressable>
        {expanded===t.id&&(t.amountCents<0?<HistoryRow {...props} row={account} tx={t}/>:<View style={s.entry}><CopyButton tx={t} {...props} row={account}/><MarkMovementButton tx={t} {...props} row={account}/></View>)}
@@ -571,7 +571,7 @@ function Screen() {
         </View>}
       </>}
       {/* Keep the same banking component mounted across navigation, including a consent round-trip. */}
-      {data&&repo.current&&<View style={{display:section==='accounts'?'flex':'none'}}><LiveBankPanel repo={repo.current} hiddenReferences={(data.bankInternalMovements??[]).map(t=>t.externalId??'')} commit={async statement=>{let n=0;const ok=await save(async()=>{n=await repo.current!.importStatement(statement);},'Relevé bancaire actualisé.');return ok?n:null;}} locked={saving}/></View>}
+      {data&&repo.current&&<View style={{display:section==='accounts'?'flex':'none'}}><LiveBankPanel repo={repo.current} hiddenReferences={(data.bankInternalMovements??[]).map(t=>t.externalId??'')} commit={async statement=>{let n=0;const ok=await save(async()=>{n=await repo.current!.importStatement(statement);},'Relevé bancaire actualisé.');return ok?n:null;}} commitHistory={async statement=>{let n=0;const ok=await save(async()=>{n=await repo.current!.importHistorical(statement);},'Historique importé. Solde et budget actuels inchangés.');return ok?n:null;}} locked={saving}/></View>}
       {data&&section!=='home'&&section!=='accounts'&&!active&&<View style={s.card}><Text>Aucun compte pour le moment.</Text><Button label="Ajouter ou connecter un compte" disabled={saving} onPress={()=>navigate('accounts')}/></View>}
       {section==='pockets'&&shared&&<><View style={s.card}><Figures real={active!.view.real} reserved={active!.view.totalReservedCents} available={active!.view.unallocatedCents} bankAvailable={!!data?.bankBalanceReferences?.[active!.account.id]}/></View>
         <PocketList key={'pockets:'+active!.account.id} {...shared}/><Link label="Gérer ma paie et les renouvellements" run={()=>navigate('forecast')}/></>}

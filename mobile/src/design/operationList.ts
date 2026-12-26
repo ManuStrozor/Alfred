@@ -10,3 +10,12 @@ export function operationList(txs:Transaction[],accountId:string|null,mode:Opera
 }
 
 export function historyStart(today:string,days:30|60|90){assertCivilDate(today);return new Date(Date.parse(today)-(days-1)*86400000).toISOString().slice(0,10);}
+
+export function customHistoryValid(from:string,to:string,today:string){
+ try{assertCivilDate(from);assertCivilDate(to);assertCivilDate(today);return from>='0001-01-01'&&from<=to&&to<=today;}catch{return false;}
+}
+export function twoYearsBefore(today:string){
+ assertCivilDate(today);const y=Number(today.slice(0,4))-2,m=Number(today.slice(5,7)),d=Number(today.slice(8));
+ const max=new Date(Date.UTC(y,m,0)).getUTCDate();
+ return String(y).padStart(4,'0')+'-'+String(m).padStart(2,'0')+'-'+String(Math.min(d,max)).padStart(2,'0');
+}

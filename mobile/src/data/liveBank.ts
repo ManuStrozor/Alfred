@@ -12,8 +12,14 @@ import type { Transaction,Transfer } from '../domain/types.ts';
 const keyRE=/^[\w-]{43}$/;
 type Row={id:string;date:string;cents:number;label:string;metadata?:unknown};
 export type Statement={key:string;institution:string;accountName:string;currency:'EUR';from:string;asOf:string;balance:number;entries:Row[];metadataVersion?:number;balanceKind?:'available'|'booked';balanceType?:'ITAV'|'CLAV'|'ITBD'|'CLBD';observedAt?:string};
+export type HistoricalStatement={historyOnly:true;key:string;institution:string;accountName:string;currency:'EUR';from:string;to:string;entries:Row[];metadataVersion:1};
+export function checkHistorical(x:HistoricalStatement){
+ if(!x||x.historyOnly!==true||x.metadataVersion!==1||'balance' in x||'asOf' in x||'balanceKind' in x||'observedAt' in x)throw Error('Historique sans solde attendu.');
+ checkStatement({key:x.key,institution:x.institution,accountName:x.accountName,currency:x.currency,from:x.from,asOf:x.to,balance:0,entries:x.entries,metadataVersion:x.metadataVersion});
+ if(x.from<'0001-01-01')throw Error('Date de début non valide.');
+}
 export function checkStatement(x:Statement){
- if(!x||!keyRE.test(x.key)||x.currency!=='EUR'||typeof x.institution!=='string'||!x.institution||x.institution.length>180||typeof x.accountName!=='string'||!x.accountName||x.accountName.length>130||!Array.isArray(x.entries)||x.entries.length>3000)throw Error('Relevé incompatible.');
+ if(!x||typeof x.key!=='string'||!keyRE.test(x.key)||x.currency!=='EUR'||typeof x.institution!=='string'||!x.institution||x.institution.length>180||typeof x.accountName!=='string'||!x.accountName||x.accountName.length>130||!Array.isArray(x.entries)||x.entries.length>3000)throw Error('Relevé incompatible.');
  assertCivilDate(x.from);assertCivilDate(x.asOf);assertCents(x.balance);if(x.from>x.asOf)throw Error('Période incohérente.');
  if(x.balanceKind!==undefined){const permitted=x.balanceKind==='available'?['ITAV','CLAV']:x.balanceKind==='booked'?['ITBD','CLBD']:[];if(!x.balanceType||!permitted.includes(x.balanceType)||typeof x.observedAt!=='string'||!/^\d{4}-\d{2}-\d{2}T/.test(x.observedAt)||!Number.isFinite(Date.parse(x.observedAt)))throw Error('Origine du solde non vérifiable.');}
  else if(x.balanceType!==undefined||x.observedAt!==undefined)throw Error('Origine du solde non vérifiable.');
@@ -29,9 +35,12 @@ export class LiveRepository extends SqliteAlfredRepository{
  CREATE TABLE IF NOT EXISTS mb_pocket_movements(transaction_id TEXT PRIMARY KEY REFERENCES transactions(id) ON DELETE CASCADE, decision TEXT NOT NULL CHECK(decision IN ('exclude','include')), rule_id TEXT REFERENCES mb_pocket_movement_rules(id) ON DELETE SET NULL);
  CREATE TABLE IF NOT EXISTS mb_transaction_metadata(transaction_id TEXT PRIMARY KEY REFERENCES transactions(id) ON DELETE CASCADE,payload TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS mb_custom_movement_rules(id TEXT PRIMARY KEY,account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,payload TEXT NOT NULL);
- CREATE TABLE IF NOT EXISTS mb_custom_movement_marks(transaction_id TEXT PRIMARY KEY REFERENCES transactions(id) ON DELETE CASCADE,rule_id TEXT NOT NULL REFERENCES mb_custom_movement_rules(id) ON DELETE CASCADE)`);}
+ CREATE TABLE IF NOT EXISTS mb_custom_movement_marks(transaction_id TEXT PRIMARY KEY REFERENCES transactions(id) ON DELETE CASCADE,rule_id TEXT NOT NULL REFERENCES mb_custom_movement_rules(id) ON DELETE CASCADE);
+ CREATE TABLE IF NOT EXISTS mb_history_only(transaction_id TEXT PRIMARY KEY REFERENCES transactions(id) ON DELETE CASCADE)`);}
  async loadAll():Promise<AlfredData>{
    const d=await super.loadAll();
+   const historyOnly=await this.io.getAllAsync<{transaction_id:string}>('SELECT transaction_id FROM mb_history_only');
+   if(historyOnly.length)d.bankHistoryOnlyIds=historyOnly.map(r=>r.transaction_id);
    const rules=await this.io.getAllAsync<{id:string;account_id:string;label:string;direction:'in'|'out';kind:'exact'|'to-eur-prefix'}>('SELECT * FROM mb_pocket_movement_rules ORDER BY label,direction');
    if(rules.length)d.bankMovementRules=rules.map(r=>({id:r.id,accountId:r.account_id,label:r.label,direction:r.direction,kind:r.kind}));
    const metadataRows=await this.io.getAllAsync<{transaction_id:string;payload:string}>('SELECT * FROM mb_transaction_metadata');
@@ -162,6 +171,34 @@ export class LiveRepository extends SqliteAlfredRepository{
    if(!v)return undefined;const overlap=new Date(Date.parse(v.latest_day)-7*86400000).toISOString().slice(0,10);
    return overlap>v.since_day?overlap:v.since_day;
  }
+ async importHistorical(x:HistoricalStatement){
+   checkHistorical(x);const id='eb:'+x.key;let count=0;
+   await this.io.withTransactionAsync(async()=>{
+    const d=await this.loadAll(),existing=d.accounts.find(a=>a.id===id&&!a.archivedAt);
+    const watermark=(await this.io.getAllAsync<{latest_day:string}>('SELECT latest_day FROM mb_watermark WHERE account_id=?',[id]))[0];
+    if(!existing||!watermark)throw Error('Synchronise d’abord ce compte (Lire et importer).');
+    const known=[...d.transactions,...(d.bankInternalMovements??[])].filter(t=>t.accountId===id);
+    const byId=new Map(known.filter(t=>t.source==='bank').map(t=>[t.externalId,t]));
+    for(const entry of x.entries){
+     const prior=byId.get(entry.id);
+     if(prior){
+      if(prior.date!==entry.date||prior.amountCents!==entry.cents)throw Error('Une opération bancaire a changé. Rien n’a été modifié.');
+      if(entry.metadata!==undefined)await this.storeMetadata(d,prior.id,entry.metadata);
+      continue;
+     }
+     if(known.some(t=>t.source!=='bank'&&t.date===entry.date&&t.amountCents===entry.cents))throw Error('Dépense manuelle potentiellement identique : vérifier avant import.');
+     const t:Transaction={id:'eb:'+x.key+':'+entry.id,accountId:id,date:entry.date,label:entry.label,amountCents:entry.cents,status:'booked',source:'bank',externalId:entry.id,pocketAssignments:[]};
+     await this.insertTransaction(t);await this.io.runAsync('INSERT INTO mb_history_only(transaction_id) VALUES(?)',[t.id]);
+     d.bankHistoryOnlyIds=[...(d.bankHistoryOnlyIds??[]),t.id];
+     if(entry.metadata!==undefined)await this.storeMetadata(d,t.id,entry.metadata);
+     const rule=matchingMovementRule(d,t),custom=d.customMovementRules?.find(r=>customRuleMatches(d,t,r));
+     if(rule){await this.io.runAsync("INSERT INTO mb_pocket_movements(transaction_id,decision,rule_id) VALUES(?,'exclude',?)",[t.id,rule.id]);d.bankInternalMovements=[...(d.bankInternalMovements??[]),t];}
+     else if(custom){await this.io.runAsync('INSERT INTO mb_custom_movement_marks(transaction_id,rule_id) VALUES(?,?)',[t.id,custom.id]);d.bankInternalMovements=[...(d.bankInternalMovements??[]),t];}
+     else{d.transactions.push(t);count++;}
+    }
+    // Never update the balance, its timestamp, account opening, or live watermark.
+   });return count;
+ }
  async importStatement(x:Statement){
    checkStatement(x);const id='eb:'+x.key;let count=0;
    await this.io.withTransactionAsync(async()=>{
@@ -186,6 +223,16 @@ export class LiveRepository extends SqliteAlfredRepository{
       const prior=known.find(t=>t.externalId===entry.id);
       if(prior){if(prior.date!==entry.date||prior.amountCents!==entry.cents)throw Error('Une opération bancaire a changé. Rien n’a été modifié.');
         if(x.metadataVersion===1&&entry.metadata!==undefined)await this.storeMetadata(d,prior.id,entry.metadata);
+        if(d.bankHistoryOnlyIds?.includes(prior.id)){
+          const historical=!!existing&&prior.date<existing.openingDate;
+          const pocket=prior.amountCents<0&&!historical?resolveEnvelope(d.pockets,id,prior.label,'','auto').id:null;
+          if(pocket)await this.io.runAsync('INSERT INTO pocket_assignments(transaction_id,pocket_id,amount_cents) VALUES(?,?,?)',[prior.id,pocket,-prior.amountCents]);
+          const t={...prior,pocketAssignments:pocket?[{pocketId:pocket,amountCents:-prior.amountCents}]:[]};
+          d.transactions=d.transactions.map(v=>v.id===t.id?t:v);
+          if(d.bankInternalMovements)d.bankInternalMovements=d.bankInternalMovements.map(v=>v.id===t.id?t:v);
+          await this.io.runAsync('DELETE FROM mb_history_only WHERE transaction_id=?',[prior.id]);
+          d.bankHistoryOnlyIds=d.bankHistoryOnlyIds.filter(v=>v!==prior.id);
+        }
         continue;}
       if(known.some(t=>t.source!=='bank' && t.date===entry.date && t.amountCents===entry.cents))throw Error('Dépense manuelle potentiellement identique : vérifier avant import.');
       const historical=!!existing&&entry.date<existing.openingDate;

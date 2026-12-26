@@ -54,6 +54,7 @@ export async function recordMatched(r:AlfredRepository,accountId:string,label:st
 export async function reassign(r:AlfredRepository,accountId:string,txId:string,pocketId:string|null,day:string){
   const d=await r.loadAll(), view=reservationView(d,accountId,day);
   const tx=d.transactions.find(t=>t.id===txId&&t.accountId===accountId&&t.amountCents<0&&t.status==='booked');
+  if(tx&&d.bankHistoryOnlyIds?.includes(tx.id))throw Error('Historique personnalisé : synchronise le compte avant de modifier le budget.');
   if(tx?.source==='bank'&&tx.date<(d.accounts.find(a=>a.id===accountId)?.openingDate??tx.date))throw Error('Historique antérieur au suivi : la pochette actuelle ne doit pas être débitée.');
   if(!tx||tx.pocketAssignments.length>1|| (pocketId!==null&&!view.pockets.some(p=>p.id===pocketId)))throw Error('Ce paiement ne peut pas être reclassé ici.');
   if((tx.pocketAssignments[0]?.pocketId??null)===pocketId)return;

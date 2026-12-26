@@ -28,6 +28,8 @@ export interface AlfredData {
   bankBalanceReferences?:Record<string,BankBalanceReference>;
   /** Confirmed internal bank movements kept for continuity and actual balance only. */
   bankInternalMovements?:Transaction[];
+  /** Rows from a custom date read, not yet reconciled against a live balance. */
+  bankHistoryOnlyIds?:string[];
   bankMovementRules?:BankMovementRule[];
   bankMovementIncludedIds?:string[];
   bankMetadata?:Record<string,Metadata>;
@@ -49,10 +51,11 @@ export const emptyData = (): AlfredData => ({
 });
 
 export function toForecastInput(data: AlfredData): ForecastInput {
+  const history=new Set(data.bankHistoryOnlyIds??[]);
   return {
     accounts: data.accounts,
     // Internal pocket movements still move actual account money, but never satisfy forecasts.
-    transactions: [...data.transactions,...(data.bankInternalMovements??[]).map(t=>({...t,pocketAssignments:[],forecastOccurrenceId:undefined,payConfirmed:false}))],
+    transactions: [...data.transactions,...(data.bankInternalMovements??[]).map(t=>({...t,pocketAssignments:[],forecastOccurrenceId:undefined,payConfirmed:false}))].filter(t=>!history.has(t.id)),
     transfers: data.transfers,
     recurring: data.recurring,
   };
