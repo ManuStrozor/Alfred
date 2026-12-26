@@ -1,0 +1,57 @@
+// Outil TEMPORAIRE : à exécuter manuellement depuis l’éditeur de l'ancien projet,
+// sans publier de déploiement. Il ne rend ni n'imprime la clé, ne crée aucun fichier
+// et n’a aucun point d’entrée Web. Pas de requête à Enable Banking.
+// Les boîtes de dialogue s'ouvrent dans le classeur lié, ouvert sur ton écran privé.
+function alfredMigrerClePrivee_() {
+  const ui = SpreadsheetApp.getUi();
+  const ask = (label) => {
+    const r=ui.prompt('Alfred · migration personnelle',label,ui.ButtonSet.OK_CANCEL);
+    if (r.getSelectedButton() !== ui.Button.OK) throw Error('Annulé.');
+    return r.getResponseText().trim();
+  };
+  if (typeof isAlfredOwner_!=='function' || !isAlfredOwner_()) {
+    ui.alert('Compte propriétaire non confirmé : aucun transfert.'); return;
+  }
+  let stage='Saisie', entered=false;
+  try {
+    const account=ask('ID de TON compte Cloudflare (32 caractères hexadécimaux) :');
+    const origin=ask('Adresse exacte de TON nouveau Worker : https://alfred.<ton-sous-domaine>.workers.dev');
+    if (!/^[a-f0-9]{32}$/i.test(account) || !/^https:\/\/alfred\.[a-z0-9-]+\.workers\.dev$/.test(origin)) throw Error('Destination');
+    if (ask('Confirme le compte '+account+' et '+origin+' : tape TRANSFERER si tu les possèdes tous deux.')!=='TRANSFERER') throw Error('Annulé.');
+    const token=ask('Jeton temporaire Individual Workers Editor limité à alfred. Saisie visible uniquement sur ton écran privé : ne le copie pas dans le code ou le chat.');
+    if (!token || /\s/.test(token)) throw Error('Jeton non valide');
+    // Le domaine API est fixe ; pas de redirection, ni impression de réponse ou d’exception.
+    const host='https://api.cloudflare.com/client/v4/accounts/'+account+'/workers/scripts/alfred';
+    function request(path,method,payload) {
+      const o={method:method,headers:{Authorization:'Bearer '+token},followRedirects:false,muteHttpExceptions:true,validateHttpsCertificates:true};
+      if (payload) {o.contentType='application/json';o.payload=JSON.stringify(payload);}
+      const response=UrlFetchApp.fetch(host+path,o);
+      const n=response.getResponseCode();if (n<200 || n>=300) throw Error('HTTP');
+      const body=JSON.parse(response.getContentText());if(body.success!==true) throw Error('Cloudflare');return body.result;
+    }
+    const p=PropertiesService.getUserProperties();
+    const id=p.getProperty('EB_APP_ID');
+    if (!id || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id)) throw Error('ID');
+    const lock=LockService.getUserLock();lock.waitLock(3000);
+    try {
+      stage='Vérification du Worker et de l’application';
+      const bs=request('/settings','get').bindings;
+      const has=(name,type,text)=>bs.some(b=>b.name===name && b.type===type&&(text===undefined||b.text===text));
+      if (!Array.isArray(bs) || !has('EB_APP_ID','plain_text',id) || !has('PUBLIC_ORIGIN','plain_text',origin) ||
+          !has('OWNER_TOKEN_HASH','secret_text') || !has('STATE_KEY','secret_text') || bs.some(b=>b.name==='EB_PRIVATE_KEY')) throw Error('Configuration');
+      const list=request('/secrets','get');
+      if(!Array.isArray(list)||list.some(b=>b.name==='EB_PRIVATE_KEY')) throw Error('Destination non vide');
+      stage='Format de la clé historique';
+      const key=p.getProperty('EB_PRIVATE_KEY');
+      if (!key || !/^-----BEGIN PRIVATE KEY-----\s+[A-Za-z0-9+/=\s]+-----END PRIVATE KEY-----\s*$/.test(key)) throw Error('Format');
+      stage='Écriture du secret'; entered=true;
+      request('/secrets','put',{type:'secret_text',name:'EB_PRIVATE_KEY',text:key.trim()});
+      stage='Vérification du nom du secret';
+      const after=request('/secrets','get');
+      if(!Array.isArray(after)||!after.some(x=>x.name==='EB_PRIVATE_KEY'&&x.type==='secret_text')) throw Error('Vérification');
+    } finally {lock.releaseLock();}
+    ui.alert('Secret EB_PRIVATE_KEY présent dans alfred. Révoque maintenant le jeton temporaire Cloudflare et retire le fichier de migration. La clé bancaire historique reste intacte ; aucun compte bancaire n’a été consulté.');
+  } catch (_) {
+    ui.alert('Arrêt : '+stage+'. '+(entered?'Écriture possible : contrôle uniquement le NOM du secret dans Cloudflare avant de reprendre.':'Aucune écriture demandée.')+' Révoque le jeton temporaire si tu en as créé un.');
+  }
+}
