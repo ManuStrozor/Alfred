@@ -1,0 +1,87 @@
+// Exécution ponctuelle PAR LE PROPRIÉTAIRE dans son éditeur Sheets/Apps Script privé.
+// NE PAS déployer en tant qu'application Web. NE PAS exécuter devant un assistant.
+function alfredInitialiserOuvrir_() {
+  if(typeof isAlfredOwner_!=='function'||!isAlfredOwner_()) {
+    SpreadsheetApp.getUi().alert('Compte propriétaire non confirmé. Arrêt.');return;
+  }
+  const html=HtmlService.createHtmlOutput(`<!doctype html><html lang="fr"><head><meta charset="utf-8"><base target="_top">
+<style>body{font:16px system-ui,sans-serif;line-height:1.55;padding:12px;color:#192137}label{display:block;margin-top:8px}input:not([type=checkbox]){width:98%;font-size:16px;padding:7px;box-sizing:border-box}button{padding:10px;font-size:16px;margin-top:10px}#code{overflow-wrap:anywhere;background:#eef3f8;padding:8px}#result{color:#25468c}</style>
+</head><body><h3>Initialiser Alfred une fois</h3>
+<p>Reste dans ton navigateur privé. Aucune clé bancaire ne s'affiche. Cette page ne contacte pas la banque.</p>
+<label>Identifiant du compte Cloudflare <input id="account" autocomplete="off" placeholder="32 caractères"></label>
+<label>Adresse du Worker <input id="origin" type="url" autocomplete="off" value="https://alfred.manustrozor.workers.dev"></label>
+<label>Jeton Cloudflare temporaire limité au seul Alfred <input id="token" type="password" autocomplete="off"></label>
+<button id="generate" type="button">Générer le code d'appairage</button>
+<p id="code" hidden></p><label><input id="saved" type="checkbox" disabled> J'ai sauvegardé ce code dans mon coffre personnel.</label>
+<label>Tape INITIALISER pour confirmer <input id="confirm" autocomplete="off"></label>
+<button id="send" disabled>Initialiser mon Worker</button><p id="result" role="status"></p>
+<script>
+const $=id=>document.getElementById(id);
+let hash,state;
+function enc(a){return btoa(String.fromCharCode(...a)).replace(/\\+/g,'-').replace(/\\//g,'_').replace(/=+$/g,'')}
+$('generate').onclick=async()=>{
+  if(!window.isSecureContext||!crypto.getRandomValues||!crypto.subtle){$('result').textContent='Contexte non sécurisé : aucun transfert.';return;}
+  try{
+    const code=enc(crypto.getRandomValues(new Uint8Array(32)));
+    state=enc(crypto.getRandomValues(new Uint8Array(32)));
+    hash=enc(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(code))));
+    $('code').textContent=code;$('code').hidden=false;
+    $('saved').disabled=false;$('generate').disabled=true;$('send').disabled=false;
+  }catch{state=hash=null;$('result').textContent='Génération impossible : aucun transfert.'}
+};
+$('send').onclick=()=>{
+  const account=$('account').value.trim(),origin=$('origin').value.trim(),token=$('token').value.trim(),confirmation=$('confirm').value.trim();
+  if(!hash||!state||!$('saved').checked||confirmation!=='INITIALISER'){ $('result').textContent='Sauvegarde le code puis confirme.';return }
+  $('send').disabled=true;$('token').value='';$('result').textContent='Vérification et initialisation…';
+  google.script.run.withSuccessHandler(r=>{
+    $('result').textContent=r&&r.ok?'Initialisé. Vérifie les noms des trois secrets dans Cloudflare. Révoque le jeton et retire ce script. Ne communique pas le code.':(r&&r.message?r.message:'Échec non confirmé. Vérifie seulement les noms des secrets.')
+  }).withFailureHandler(()=>{$('result').textContent='Échec non confirmé. Révoque le jeton et vérifie seulement les noms des secrets ; ne renvoie pas de valeur.'})
+  .alfredInitialiserWorkerPrive(account,origin,token,confirmation,hash,state);
+};
+</script></body></html>`).setWidth(430).setHeight(700);
+  SpreadsheetApp.getUi().showModalDialog(html,'Alfred : initialisation privée');
+}
+function alfredInitialiserWorkerPrive(account,origin,token,confirmation,ownerHash,stateKey) {
+  let stage='Contrôle du propriétaire',writeAttempted=false,lock;
+  const reject=()=>{throw Error('refus');};
+  const base64url=/^[A-Za-z0-9_-]{43}$/;
+  try {
+    if(typeof isAlfredOwner_!=='function'||!isAlfredOwner_())reject();
+    stage='Confirmation et destination';
+    if(confirmation!=='INITIALISER'||!/^[a-f0-9]{32}$/i.test(account)||origin!=='https://alfred.manustrozor.workers.dev'||typeof token!=='string'||token.length<10||/\s/.test(token)||!base64url.test(ownerHash)||!base64url.test(stateKey))reject();
+    lock=LockService.getUserLock();lock.waitLock(3000);
+    const host='https://api.cloudflare.com/client/v4/accounts/'+account+'/workers/scripts/alfred';
+    function request(path,method,payload) {
+      const o={method:method,headers:{Authorization:'Bearer '+token},followRedirects:false,muteHttpExceptions:true,validateHttpsCertificates:true};
+      if(payload){o.contentType='application/json';o.payload=JSON.stringify(payload)}
+      const response=UrlFetchApp.fetch(host+path,o);
+      const n=response.getResponseCode();if(n<200||n>=300)reject();
+      const body=JSON.parse(response.getContentText());if(body.success!==true)reject();return body.result;
+    }
+    const p=PropertiesService.getUserProperties();
+    const app=p.getProperty('EB_APP_ID');
+    stage='Correspondance de l’application et Worker vide';
+    if(!app||! /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(app))reject();
+    const settings=request('/settings','get'),bs=settings.bindings;
+    if(!Array.isArray(bs))reject();
+    const has=(name,type,text)=>bs.some(b=>b.name===name&&b.type===type&&(text===undefined||b.text===text));
+    if(!has('PUBLIC_ORIGIN','plain_text',origin)||!has('EB_APP_ID','plain_text',app)||!has('OWNER','durable_object_namespace')||bs.some(b=>b.type==='secret_text'||!['PUBLIC_ORIGIN','EB_APP_ID','OWNER'].includes(b.name))||settings.observability?.enabled===true)reject();
+    const old=request('/secrets','get');if(!Array.isArray(old)||old.length)reject();
+    stage='Refus public du Worker';
+    const root=UrlFetchApp.fetch(origin+'/',{muteHttpExceptions:true,followRedirects:false});
+    const status=UrlFetchApp.fetch(origin+'/api/status',{method:'post',contentType:'application/json',payload:'{}',muteHttpExceptions:true,followRedirects:false});
+    if(root.getResponseCode()!==404||status.getResponseCode()!==401)reject();
+    stage='Format de la clé historique';
+    const key=p.getProperty('EB_PRIVATE_KEY');
+    if(!key||!/^-----BEGIN PRIVATE KEY-----\s+[A-Za-z0-9+/=\s]+-----END PRIVATE KEY-----\s*$/.test(key))reject();
+    stage='Écriture groupée des trois secrets';writeAttempted=true;
+    const secret=(name,text)=>({name,text,type:'secret_text'});
+    request('/secrets-bulk','patch',{secrets:{OWNER_TOKEN_HASH:secret('OWNER_TOKEN_HASH',ownerHash),STATE_KEY:secret('STATE_KEY',stateKey),EB_PRIVATE_KEY:secret('EB_PRIVATE_KEY',key.trim())}});
+    stage='Vérification du nom des secrets';
+    const after=request('/secrets','get');
+    if(!Array.isArray(after)||!['OWNER_TOKEN_HASH','STATE_KEY','EB_PRIVATE_KEY'].every(n=>after.some(b=>b.name===n&&b.type==='secret_text')))reject();
+    return {ok:true};
+  } catch(_) {
+    return {ok:false,message:'Arrêt : '+stage+'. '+(writeAttempted?'Écriture possible : contrôle uniquement les noms des secrets.':'Aucune écriture demandée.')+' Révoque ce jeton temporaire.'};
+  } finally {if(lock)try{lock.releaseLock()}catch(_){}}
+}
