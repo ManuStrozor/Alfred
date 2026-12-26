@@ -26,6 +26,7 @@ def main():
     check(run([signer,'verify',apk]).returncode!=0,'APK déjà signée : refus.')
     packed=json.loads(os.environ['ALFRED_ANDROID_SIGNING_JSON'])
     check(packed.get('format')==1 and re.fullmatch(r'[a-zA-Z0-9_-]{64}',packed.get('password','')) is not None and re.fullmatch(r'[a-f0-9]{64}',packed.get('fingerprint','')) is not None,'Identité de signature inaccessible.')
+    check(re.fullmatch(r'[a-f0-9]{64}',req.get('certificate_sha256','')) is not None and packed['fingerprint']==req['certificate_sha256'],'Certificat différent du certificat de référence.')
     child={k:v for k,v in os.environ.items() if k not in ('ALFRED_ANDROID_SIGNING_JSON','GH_TOKEN','GITHUB_TOKEN')}
     child['ALFRED_KEY_PASS']=packed['password']
     with tempfile.TemporaryDirectory(prefix='alfred-keystore-') as tmp:

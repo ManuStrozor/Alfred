@@ -23,8 +23,8 @@ class Tests(unittest.TestCase):
     def test_same_certificate_and_no_secret_in_output(self):
         with tempfile.TemporaryDirectory() as d:
             root=Path(d);(root/'signing').mkdir();apk=root/'Alfred-0.4.2-unsigned.apk';apk.write_bytes(b'factice')
-            sha=hashlib.sha256(apk.read_bytes()).hexdigest();(root/'signing/release-request.json').write_text(json.dumps({'version':'0.4.2','version_code':19,'sha256':sha}))
             fp='b'*64
+            sha=hashlib.sha256(apk.read_bytes()).hexdigest();(root/'signing/release-request.json').write_text(json.dumps({'version':'0.4.2','version_code':19,'sha256':sha,'certificate_sha256':fp}))
             packed=json.dumps({'format':1,'keystore':'QUJD','password':'X'*64,'fingerprint':fp})
             def runner(cmd,env=None):
                 tool=Path(cmd[0]).name
