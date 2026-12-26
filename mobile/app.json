@@ -6,20 +6,27 @@
         "foregroundImage": "./assets/alfred-adaptive.png"
       },
       "package": "fr.manu.alfred.banque",
-      "versionCode": 29,
-      "allowBackup": false
+      "versionCode": 30,
+      "allowBackup": false,
+      "edgeToEdgeEnabled": true
     },
-    "backgroundColor": "#f8fafc",
+    "backgroundColor": "#0d0d1a",
     "icon": "./assets/alfred-icon.png",
     "name": "Alfred",
     "orientation": "portrait",
     "plugins": [
       "expo-sqlite",
-      "expo-secure-store"
+      "expo-secure-store",
+      "expo-navigation-bar",
+      "./plugins/withTransparentBars.js"
     ],
     "scheme": "alfred-prive",
     "slug": "alfred",
     "userInterfaceStyle": "light",
-    "version": "0.5.2"
+    "version": "0.6.0",
+    "androidNavigationBar": {
+      "backgroundColor": "#00000000",
+      "barStyle": "light-content"
+    }
   }
 }

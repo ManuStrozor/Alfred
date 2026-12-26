@@ -4,7 +4,7 @@ import { assertCivilDate } from '../domain/dates.ts';
 import { assertCents } from '../domain/money.ts';
 
 export function charges(d: AlfredData, accountId: string) {
-  return d.recurring.filter(f=>f.accountId===accountId && f.kind==='expense' && f.startDate===f.endDate).map(f=>{
+  return d.recurring.filter(f=>!f.id.startsWith('flow-') && f.accountId===accountId && f.kind==='expense' && f.startDate===f.endDate).map(f=>{
     const key=occurrenceId(f.id,f.startDate);
     const paid=d.transactions.find(t=>t.forecastOccurrenceId===key);
     const choices=d.transactions.filter(t=>!t.forecastOccurrenceId && t.accountId===accountId && t.amountCents===f.amountCents && t.source==='manual' && t.status==='booked');

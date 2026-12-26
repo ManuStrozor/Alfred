@@ -40,8 +40,8 @@ export function LiveBankPanel({repo,commit,commitHistory,locked}:{repo:LiveRepos
   note(n+' nouvelle(s) opération(s) historique(s) visible(s). '+result.entries.length+' reçue(s) pour '+from+' → '+to+'. '+(dates.length?'Dates reçues : '+dates[0]+' → '+dates.at(-1)+'.':'Aucune opération reçue.')+' La banque peut fournir une période plus courte ; le solde et les pochettes actuelles restent inchangés.');
  };
  return <View style={{padding:15,backgroundColor:'#20202f',borderRadius:12,gap:5}}><Text accessibilityRole="header" style={{fontSize:20,fontWeight:'700'}}>Ma banque · lecture seule</Text>
- <Text>Enable Banking : solde disponible bancaire si fourni, sinon comptabilisé. Opérations confirmées en euros. Aucune opération de paiement. La banque s’ouvre dans ton navigateur.</Text>
- {!pair?<><Text>Adresse de TON service Alfred et clé d’appairage privée. Aucun compte Google requis. Ne saisis jamais ton mot de passe bancaire ici.</Text>
+ <Text>Enable Banking · lecture seule en euros.</Text>
+ {!pair?<><Text>Service privé Alfred. Jamais de mot de passe bancaire ici.</Text>
  <TextInput value={url} editable={!busy} autoCapitalize="none" autoCorrect={false} onChangeText={v=>setUrl(v.trim())} placeholder="https://alfred.nom.workers.dev" style={{borderWidth:1,padding:8}}/>
  <TextInput value={token} editable={!busy} autoCapitalize="none" autoCorrect={false} autoComplete="off" secureTextEntry onChangeText={v=>secret(v.trim())} placeholder="Clé privée d’appairage" style={{borderWidth:1,padding:8}}/>
  {button('Appairer ce téléphone',()=>run(async()=>{const p={origin:new URL(url).origin,token};await refresh(p);await savePair(p);pairing(p);secret('');note('Téléphone appairé.');}),!originOK(url)||!/^[-\w]{43}$/.test(token)||busy||locked)}</>:
@@ -49,19 +49,19 @@ export function LiveBankPanel({repo,commit,commitHistory,locked}:{repo:LiveRepos
  {status==='none'&&act('Choisir ma banque',async()=>{const r=await rpc(pair,'banks');if(!Array.isArray(r.banks))throw Error('Catalogue indisponible.');setBanks(r.banks);})}
  {!!banks.length&&status==='none'&&<><TextInput placeholder="Rechercher une banque en France" value={query} onChangeText={search}/>{banks.filter(b=>b.toLowerCase().includes(query.toLowerCase())).slice(0,10).map(b=>act('Autoriser '+b,async()=>{const r=await rpc(pair,'begin',{bank:b});if(typeof r.url!=='string'||!/^https:\/\/(?:auth|tilisy)\.enablebanking\.com\/ais\/[^\s\\#]+$/.test(r.url))throw Error('Adresse du fournisseur inattendue.');await Linking.openURL(r.url);setBanks([]);note('Après la banque, reviens ici puis touche « Actualiser les comptes ».');}))}</>}
  {status==='active'&&<>
-  <Text style={{fontWeight:'700'}}>Période du premier import courant</Text>
+  <Text style={{fontWeight:'700'}}>Premier import</Text>
   <View style={{flexDirection:'row',gap:6}}>{([30,60,90] as const).map(d=><Pressable accessibilityRole="radio" accessibilityState={{checked:days===d}} key={d} disabled={busy||locked} onPress={()=>setDays(d)} style={{flex:1,minHeight:44,alignItems:'center',justifyContent:'center',backgroundColor:days===d?'#363655':'#2c2c42',borderRadius:8}}><Text style={{fontWeight:days===d?'700':'400'}}>{d} jours</Text></Pressable>)}</View>
-  <Text>La banque peut limiter la période disponible. Les actualisations habituelles reprennent le dernier relevé.</Text>
+  <Text>Selon historique autorisé par la banque.</Text>
   {button(custom?'Masquer l’import personnalisé':'Importer une période personnalisée',()=>setCustom(!custom),busy||locked)}
   {custom&&<View style={{backgroundColor:'#2c2c42',padding:12,borderRadius:10,gap:8}}>
     <Text style={{fontWeight:'700'}}>Historique personnalisé · dates incluses</Text>
-    <Text>Lecture seule, sans actualiser le solde ni les budgets. Les dates ne sont pas limitées à 90 jours, mais la banque peut refuser une période ou ne fournir qu’une partie.</Text>
+    <Text>Historique seul · solde et budgets inchangés. Limites selon banque.</Text>
     <View style={{flexDirection:'row',gap:6}}>{button('90 derniers jours',()=>{setFromDate(historyStart(parisToday(),90));setToDate(parisToday())},busy||locked)}{button('2 dernières années',()=>{setFromDate(twoYearsBefore(parisToday()));setToDate(parisToday())},busy||locked)}</View>
     <Text>Date de début (AAAA-MM-JJ)</Text><TextInput accessibilityLabel="Date de début" placeholder="AAAA-MM-JJ" autoCapitalize="none" autoCorrect={false} value={fromDate} onChangeText={setFromDate} editable={!busy&&!locked} style={{borderWidth:1,borderColor:'#64647d',padding:10,borderRadius:8}}/>
     <Text>Date de fin (AAAA-MM-JJ)</Text><TextInput accessibilityLabel="Date de fin" placeholder="AAAA-MM-JJ" autoCapitalize="none" autoCorrect={false} value={toDate} onChangeText={setToDate} editable={!busy&&!locked} style={{borderWidth:1,borderColor:'#64647d',padding:10,borderRadius:8}}/>
     {!customHistoryValid(fromDate.trim(),toDate.trim(),parisToday())&&<Text style={{color:'#ffe1a0'}}>Vérifie les dates : début ≤ fin ≤ aujourd’hui.</Text>}
-    {institution.trim().toLowerCase()==='revolut'&&fromDate.trim()<historyStart(parisToday(),90)&&<Text style={{color:'#ffe1a0'}}>Revolut : l’accès aux opérations de plus de 90 jours est possible seulement pendant les 5 minutes suivant l’autorisation. Révoque et reconnecte si nécessaire, puis importe immédiatement.</Text>}
-    <Text>Maximum 3 000 opérations ou 35 pages par lecture. Si la banque refuse ou si la lecture est incomplète, aucune donnée partielle n’est ajoutée. Choisis alors un intervalle plus court.</Text>
+    {institution.trim().toLowerCase()==='revolut'&&fromDate.trim()<historyStart(parisToday(),90)&&<Text style={{color:'#ffe1a0'}}>Revolut &gt; 90 j : 5 minutes après consentement. Révoque/reconnecte si nécessaire.</Text>}
+    <Text>Max. 3 000 opérations / 35 pages. Import incomplet : aucun ajout.</Text>
   </View>}
   {accts.map(a=><View key={a.key} style={{padding:10,gap:6,backgroundColor:'#363655',borderRadius:10}}>
     <Text style={{fontWeight:'700'}}>{a.label}</Text>
@@ -73,6 +73,6 @@ export function LiveBankPanel({repo,commit,commitHistory,locked}:{repo:LiveRepos
  {button(advanced?'Masquer les réglages de connexion':'Réglages de connexion',()=>setAdvanced(!advanced),busy||locked)}
  {advanced&&<>{status!=='none'&&button('Révoquer la lecture bancaire',()=>Alert.alert('Retirer l’autorisation mobile ?','Le budget et les opérations importées resteront sur le téléphone.',[{text:'Annuler'},{text:'Révoquer',onPress:()=>run(async()=>{await rpc(pair,'revoke');await refresh(pair);show(null);note('Autorisation révoquée. Les données locales sont conservées.');})}]),busy||locked)}
  {button('Oublier l’appairage de ce téléphone',()=>Alert.alert('Oublier la clé locale ?','Cela ne révoque pas le consentement auprès de la banque.',[{text:'Annuler'},{text:'Oublier',onPress:()=>run(async()=>{await forget();pairing(null);mark('none');accounts([]);setBanks([]);show(null);note('Clé locale effacée.');})}]),busy||locked)}</>}
- {entries&&<><Text style={{fontWeight:'700'}}>{entries.balanceKind==='available'?'Solde disponible bancaire':'Solde comptabilisé'} : {(entries.balance/100).toFixed(2)} € au {entries.asOf}</Text><Text>Retrouve toutes les opérations dans l’onglet Opérations.</Text></>}</>}
+ {entries&&<><Text style={{fontWeight:'700'}}>{entries.balanceKind==='available'?'Solde disponible bancaire':'Solde comptabilisé'} : {(entries.balance/100).toFixed(2)} € au {entries.asOf}</Text><Text>Opérations → historique.</Text></>}</>}
  {!!msg&&<Text accessibilityLiveRegion="polite">{msg}</Text>}{busy&&<Text>En cours…</Text>}</View>;
 }
