@@ -12,22 +12,29 @@ def main():
     cli=shutil.which('wrangler') or shutil.which('wrangler.cmd')
     if not cli: sys.exit('Installe Wrangler v4, puis exécute wrangler login.')
     os.chdir(Path(__file__).resolve().parent)
-    url=input('Adresse https://alfred-banque.<ton-sous-domaine>.workers.dev : ').strip().rstrip('/')
-    if not re.fullmatch(r'https://alfred-banque\.[a-z0-9-]+\.workers\.dev',url): sys.exit('Adresse workers.dev invalide.')
+    url=input('Adresse https://alfred.<ton-sous-domaine>.workers.dev : ').strip().rstrip('/')
+    if not re.fullmatch(r'https://alfred\.[a-z0-9-]+\.workers\.dev',url): sys.exit('Adresse workers.dev invalide.')
     app=input('ID public de ton application Enable Banking : ').strip()
     if not re.fullmatch(r'[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}',app): sys.exit('ID invalide.')
-    path=input('Chemin local vers ta clé Enable Banking PKCS#8 (ne colle pas la clé) : ').strip()
-    try: private=Path(path).expanduser().read_text().strip()
-    except OSError: sys.exit('Clé non lue.')
-    if not re.fullmatch(r'-----BEGIN PRIVATE KEY-----\s+[A-Za-z0-9+/=\s]+-----END PRIVATE KEY-----',private): sys.exit('Clé PKCS#8 PEM attendue.')
+    mode=input('Clé Enable Banking : FICHIER local ou MIGRATION privée depuis ton ancien Alfred ? ').strip().upper()
+    private=None
+    if mode=='FICHIER':
+        path=input('Chemin local vers ta clé PKCS#8 (ne colle pas la clé) : ').strip()
+        try: private=Path(path).expanduser().read_text().strip()
+        except OSError: sys.exit('Clé non lue.')
+        if not re.fullmatch(r'-----BEGIN PRIVATE KEY-----\s+[A-Za-z0-9+/=\s]+-----END PRIVATE KEY-----',private): sys.exit('Clé PKCS#8 PEM attendue.')
+    elif mode=='MIGRATION':
+        print('Préparation sans clé privée : la banque restera désactivée tant que la migration personnelle ne sera pas terminée.')
+    else: sys.exit('Aucun changement.')
     existing=subprocess.run([cli,'versions','list','--json'],capture_output=True,text=True)
     if existing.returncode==0: sys.exit('Nom de Worker déjà utilisé, ou statut non certain. Aucun changement.')
     # Never assume that DNS, authorization, quotas or account errors mean “not found”.
     if not re.search(r'\b10007\b',existing.stdout+existing.stderr): sys.exit('Absence du Worker non confirmée (10007 requis). Aucun changement. Vérifie le compte et le nom dans Cloudflare.')
-    print('Créer le nouveau Worker alfred-banque + un Durable Object dans ton compte Cloudflare, sans toucher à tes services existants ?')
+    print('Créer le nouveau Worker alfred + un Durable Object dans ton compte Cloudflare, sans toucher à tes services existants ?')
     if input('Tape exactement DEPLOYER pour continuer : ')!='DEPLOYER': sys.exit('Aucun changement.')
     token=enc(secrets.token_bytes(32));state=enc(secrets.token_bytes(32))
-    kv={'OWNER_TOKEN_HASH':enc(hashlib.sha256(token.encode()).digest()),'STATE_KEY':state,'EB_PRIVATE_KEY':private}
+    kv={'OWNER_TOKEN_HASH':enc(hashlib.sha256(token.encode()).digest()),'STATE_KEY':state}
+    if private is not None: kv['EB_PRIVATE_KEY']=private
     subprocess.run([cli,'deploy','--var','PUBLIC_ORIGIN:'+url,'--var','EB_APP_ID:'+app],check=True)
     done=subprocess.run([cli,'secret','bulk'],input=json.dumps(kv),capture_output=True,text=True)
     if done.returncode: sys.exit('Écriture des secrets non confirmée. Ne configure pas le téléphone ; vérifie le nouveau Worker dans Cloudflare. Aucun secret affiché.')
@@ -37,6 +44,7 @@ def main():
         with urlopen(req,timeout=10) as r: ok=json.load(r).get('status')=='none'
     except Exception: ok=False
     print('Contrôle privé sans appel bancaire : '+('OK' if ok else 'non confirmé, vérifie le Worker et ses variables.'))
+    if private is None: print('Il reste à installer le secret EB_PRIVATE_KEY sur ton Worker alfred : voir CLE.md. Pas de connexion bancaire avant cette étape.')
     print('URL de retour à ajouter à ton application Enable Banking : '+url+'/callback')
 
 if __name__=='__main__': main()

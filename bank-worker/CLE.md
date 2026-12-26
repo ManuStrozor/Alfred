@@ -1,0 +1,20 @@
+# Alfred : vérifier la clé sans l’afficher
+
+**Première étape seulement.** Ouvre **l’ancien Alfred**, avec le compte Google qui avait configuré la banque : **Menu → Paramètres → Système → Propriétés Script & User**. Repère `EB_PRIVATE_KEY` et `EB_APP_ID` dans les propriétés utilisateur. Lis seulement l’état **configuré**. Ne modifie pas les champs et ne partage pas de capture, d’identifiant, de clé ni de jeton.
+
+L’ancien Alfred pouvait générer et enregistrer ces deux valeurs directement, sans créer de fichier .pem sur ton ordinateur. Une ligne absente de la liste « toutes les propriétés » peut simplement correspondre à un autre compte ou script. Le [panneau Enable Banking](https://enablebanking.com/docs/api/control-panel/#registering-an-application) enregistre la partie publique ; sa génération dans le navigateur ne lui envoie pas la clé privée.
+
+## Si les deux propriétés sont présentes
+Garde l’ancienne application et sa clé, sans renommer ni révoquer quoi que ce soit chez Enable Banking. Avant toute migration, vérifie que le panneau de **ton application existante** permettra bien d’ajouter l’URL de retour du Worker. Une migration de clé ne vaut pas consentement bancaire.
+
+Le parcours prévu sous ton contrôle :
+1. Dans **ton** compte Cloudflare, confirmer que le nom de Worker `alfred` est libre. L’outil local `activer.py`, mode **MIGRATION**, prépare ce Worker après confirmation sans lire de clé bancaire. Il n’écrase pas de Worker. Vérifier le propriétaire et l’identifiant du compte, le code déployé, l’ID public d’application et l’état vide de la liaison avant de lui confier un secret.
+2. Pour une copie **ponctuelle**, à faire uniquement après ton accord, utiliser l’éditeur privé du script *d’origine*, comme propriétaire. Le transfert doit aller directement de cette propriété utilisateur vers le secret `EB_PRIVATE_KEY` **du Worker alfred de ton compte**, via l’[API officielle Cloudflare des secrets](https://developers.cloudflare.com/api/workers/secrets/methods/update/). Il ne doit rendre ni la clé ni un fichier téléchargeable ; aucun déploiement d’un exporteur Web, journal, e-mail, chat ou fichier Drive. Utiliser uniquement un jeton temporaire Cloudflare à durée courte, limité au compte concerné et à la permission Workers Scripts Write ; ne pas le placer dans le code ou les journaux. Refuser s’il existe déjà un secret de ce nom, si l’application ne correspond pas ou si le compte/Worker n’est pas certain. Aucune ancienne propriété à effacer.
+3. Vérifier *le nom* du secret sur le tableau Cloudflare, révoquer le jeton temporaire et supprimer l’éventuel outil ponctuel. La seule dépendance d’exécution d’Alfred pour la banque est alors son Worker et Enable Banking. Pas de scripts Google à publier, de clé à embarquer dans Android ni de fond à transférer.
+
+Ce dépôt ne contient pas d’exporteur et n’exécute aucun transfert en arrière-plan. Si l’état ou la destination est incertain, arrête-toi. La présence d’une propriété n’est pas une preuve que sa clé est encore valide.
+
+## Si la propriété est absente
+Vérifie d’abord le compte d’origine et les sauvegardes privées (si la clé a été créée dans le navigateur Enable Banking : nom de fichier `ID-DE-L-APPLICATION.pem`). Si aucune copie autorisée ne subsiste, contacte le support Enable Banking pour demander si le **certificat public de l’application existante** peut être remplacé, et l’impact sur les autorisations actives, **avant** de changer quoi que ce soit. La documentation publique ne garantit ni remplacement en place ni conservation des sessions. Une autre voie documentée est d’enregistrer une **nouvelle application dans le même compte**, sans retirer l’ancienne : nouvel identifiant, nouvelle paire de clés et activation en production ; pour l’usage personnel restreint, [lier de nouveau les comptes à la nouvelle application](https://enablebanking.com/docs/api/linked-accounts/), puis donner un nouveau consentement. Aucun compte bancaire réel n’a été lié dans le cadre de ce changement.
+
+La clé Android de signature (keystore) est distincte de la clé Enable Banking. Ne partage aucune des deux.

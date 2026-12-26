@@ -34,5 +34,5 @@
     "test": "node --test tests/domain.test.ts tests/repositories.test.ts tests/period.test.ts tests/pockets-pay.test.ts tests/ui.test.ts tests/reservation.test.mjs tests/portfolio.test.mjs tests/expense.test.mjs tests/match.test.mjs tests/envelopes.test.mjs tests/monthly.test.mjs tests/salary-budget.test.mjs tests/calendar.test.mjs tests/provisions.test.mjs tests/goals.test.mjs tests/booked-transfers.test.mjs tests/savings-book.test.mjs tests/demo-bank.test.mjs tests/live-bank.test.mjs",
     "typecheck": "tsc --noEmit"
   },
-  "version": "0.4.1"
+  "version": "0.4.2"
 }

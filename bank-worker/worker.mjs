@@ -43,7 +43,7 @@ export class BankOwner {
  context(){return {env:this.env,db:this.ctx.storage,cb:www(this.env)+'/callback'};}
  async alarm(){return this.serialized(async()=>{const c=this.context(),p=await load(c,'pending');if(p&&p.deadline<=Date.now())await save(c,'pending',null);});}
  async fetch(req){return this.serialized(async()=>{const c=this.context(),action=route(req,this.env);
- if(action==='callback'){let ok=false;try{ok=await callback(c,new URL(req.url).searchParams);}catch{}return new Response(ok?'Retour reçu. Reviens dans Alfred Banque et touche « Actualiser les comptes ».':'Retour expiré, inconnu ou refusé. Retourne dans Alfred Banque.',{status:ok?200:400,headers:{...headers,'Content-Type':'text/plain; charset=utf-8'}});}
+ if(action==='callback'){let ok=false;try{ok=await callback(c,new URL(req.url).searchParams);}catch{}return new Response(ok?'Retour reçu. Reviens dans Alfred et touche « Actualiser les comptes ».':'Retour expiré, inconnu ou refusé. Retourne dans Alfred.',{status:ok?200:400,headers:{...headers,'Content-Type':'text/plain; charset=utf-8'}});}
  if(!action||!await authenticated(req,this.env))return fail(401);
  try{const arg=await body(req);let result;
  switch(action){case 'status':result=await status(c);break;case 'finish':await finish(c);result=await status(c);break;case 'banks':await production(c);result={banks:(await banks(c)).map(x=>x.name).sort()};break;case 'begin':result=await begin(c,arg.bank);break;case 'sync':result=await sync(c,arg);break;case 'revoke':{const s=await load(c,'session');if(s)await api(c,'/sessions/'+s.id,'delete');await save(c,'session',null);await save(c,'pending',null);result=await status(c);break;}default:return fail(400);}

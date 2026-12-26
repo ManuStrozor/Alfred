@@ -5,19 +5,19 @@
         "backgroundColor": "#0d0d1a"
       },
       "package": "fr.manu.alfred.banque",
-      "versionCode": 18,
+      "versionCode": 19,
       "allowBackup": false
     },
     "backgroundColor": "#0d0d1a",
-    "name": "Alfred Banque",
+    "name": "Alfred",
     "orientation": "portrait",
     "plugins": [
       "expo-sqlite",
       "expo-secure-store"
     ],
-    "scheme": "alfred-banque-prive",
-    "slug": "alfred-banque-prive",
+    "scheme": "alfred-prive",
+    "slug": "alfred",
     "userInterfaceStyle": "dark",
-    "version": "0.4.1"
+    "version": "0.4.2"
   }
 }

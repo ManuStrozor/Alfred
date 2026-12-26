@@ -14,7 +14,7 @@ export function LiveBankPanel({repo,commit,locked}:{repo:LiveRepository;commit:(
  return <View style={{padding:15,backgroundColor:'#edf5ef',borderRadius:12,gap:5}}><Text accessibilityRole="header" style={{fontSize:20,fontWeight:'700'}}>Ma banque · lecture seule</Text>
  <Text>Enable Banking : soldes comptabilisés et opérations en euros. Aucune opération de paiement. La banque s’ouvre dans ton navigateur.</Text>
  {!pair?<><Text>Adresse de TON service Alfred et clé d’appairage privée. Aucun compte Google requis. Ne saisis jamais ton mot de passe bancaire ici.</Text>
- <TextInput value={url} editable={!busy} autoCapitalize="none" autoCorrect={false} onChangeText={v=>setUrl(v.trim())} placeholder="https://alfred-banque.nom.workers.dev" style={{borderWidth:1,padding:8}}/>
+ <TextInput value={url} editable={!busy} autoCapitalize="none" autoCorrect={false} onChangeText={v=>setUrl(v.trim())} placeholder="https://alfred.nom.workers.dev" style={{borderWidth:1,padding:8}}/>
  <TextInput value={token} editable={!busy} autoCapitalize="none" autoCorrect={false} autoComplete="off" secureTextEntry onChangeText={v=>secret(v.trim())} placeholder="Clé privée d’appairage" style={{borderWidth:1,padding:8}}/>
  {button('Appairer ce téléphone',()=>run(async()=>{const p={origin:new URL(url).origin,token};await refresh(p);await savePair(p);pairing(p);secret('');note('Téléphone appairé.');}),!originOK(url)||!/^[-\w]{43}$/.test(token)||busy||locked)}</>:
  <>{act('Actualiser les comptes',async()=>{await refresh(pair,true);note('Liste des comptes actualisée.');})}
