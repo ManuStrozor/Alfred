@@ -4,7 +4,7 @@ import {assertCents} from '../domain/money.ts';
 import {addDays,addMonths,assertCivilDate,monthEnd,monthKeyOf,monthStart} from '../domain/dates.ts';
 import {generateOccurrences} from '../domain/forecast.ts';
 import {validateRecurringForecast,type RecurringForecast,type ForecastOccurrence,type Transaction} from '../domain/types.ts';
-import {euroPortfolio,reservationView} from './reservation.ts';
+import {euroPortfolio,reservationView,monthlyBudgetPortfolio,isSavingsAccount} from './reservation.ts';
 import {forecastMonths} from './budgetTools.ts';
 import {envelopeFigures} from './monthly.ts';
 import {estimatedPayday,suggestedSalaryCredit,budgetPrefs,type PaydaySchedule} from './dailyBudget.ts';
@@ -87,7 +87,7 @@ export async function eraseManualCredit(r:AlfredRepository,id:string){
  * enter only once in the future; past unmatched plans are separate tasks. */
 export function portfolioOutlook(d:AlfredData,day:string,count:number){
  if(!Number.isInteger(count)||count<1||count>24)throw Error('Horizon 1–24 mois.');
- const portfolio=euroPortfolio(d,day),salary=forecastMonths(d,day,count);
+ const portfolio=monthlyBudgetPortfolio(d,day),salary=portfolio.rows.some(r=>r.account.id===d.salary?.accountId)?forecastMonths(d,day,count):null;
  const months=salary?.months.map(m=>m.month)??Array.from({length:count},(_,i)=>addMonths(monthKeyOf(day),i+1));
  const outstanding=remainingCashflows(d,day,monthEnd(months.at(-1)!));
  return months.map((month,i)=>{
@@ -102,7 +102,7 @@ export function portfolioOutlook(d:AlfredData,day:string,count:number){
 }
 export function monthlyAnalysis(d:AlfredData,month:string,accountId:string|null,day:string,pocketRules:Record<string,string>={}){
  const from=monthStart(month),to=monthEnd(month)<day?monthEnd(month):day;
- const ids=new Set(d.accounts.filter(a=>a.currency==='EUR'&&(!accountId||a.id===accountId)).map(a=>a.id));
+ const ids=new Set(d.accounts.filter(a=>a.currency==='EUR'&&(accountId?a.id===accountId:!isSavingsAccount(a))).map(a=>a.id));
  const tx=d.transactions.filter(t=>ids.has(t.accountId)&&t.date>=from&&t.date<=to&&t.status==='booked');
  const out=new Map<string,number>(),categories=new Map<string,number>(),rules=new Map<string,number>();let income=0,expense=0,history=0;
  const plus=(map:Map<string,number>,key:string,n:number)=>map.set(key,assertCents((map.get(key)??0)+n));

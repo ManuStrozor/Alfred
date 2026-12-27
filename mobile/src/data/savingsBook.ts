@@ -15,7 +15,10 @@ function rule(a:string,from:string,bps:number,old?:SavingsRule):SavingsRule{
 export async function createBook(r:AlfredRepository,name:string,opening:number,day:string,bps:number){
   assertCivilDate(day);assertCents(opening);
   if(!name.trim()||opening<0)throw Error('Nom et solde de départ positif ou nul requis.');
-  const p=euroPortfolio(await r.loadAll(),day);assertCents(p.real+opening);assertCents(p.available+opening);
+  const d=await r.loadAll();
+ const normalized=(v:string)=>v.trim().toLowerCase().replace(/\s*·\s*\d{4}$/,'');
+ if(d.accounts.some(a=>!a.archivedAt&&a.id.startsWith('eb:')&&['bank_savings','regulated_savings'].includes(a.type)&&normalized(a.name)===normalized(name)))throw Error('Ce livret semble déjà connecté. Consulte-le dans Comptes.');
+ const p=euroPortfolio(d,day);assertCents(p.real+opening);assertCents(p.available+opening);
   const id=newId('livret');
   await r.addAccount({id,name:name.trim(),type:'regulated_savings',currency:'EUR',openingBalanceCents:opening,openingDate:day,
     savingsRules:[rule(id,quinzaineStart(day),bps)]});

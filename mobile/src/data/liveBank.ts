@@ -11,7 +11,8 @@ import type { AlfredData,BankBalanceReference } from './repositories.ts';
 import type { Transaction,Transfer } from '../domain/types.ts';
 const keyRE=/^[\w-]{43}$/;
 type Row={id:string;date:string;cents:number;label:string;metadata?:unknown};
-export type Statement={key:string;institution:string;accountName:string;currency:'EUR';from:string;asOf:string;balance:number;entries:Row[];metadataVersion?:number;balanceKind?:'available'|'booked';balanceType?:'ITAV'|'CLAV'|'ITBD'|'CLBD';observedAt?:string};
+export type BankAccountKind='savings'|'checking'|'unknown';
+export type Statement={accountKind?:BankAccountKind;key:string;institution:string;accountName:string;currency:'EUR';from:string;asOf:string;balance:number;entries:Row[];metadataVersion?:number;balanceKind?:'available'|'booked';balanceType?:'ITAV'|'CLAV'|'ITBD'|'CLBD';observedAt?:string};
 export type HistoricalStatement={historyOnly:true;key:string;institution:string;accountName:string;currency:'EUR';from:string;to:string;entries:Row[];metadataVersion:1};
 export function checkHistorical(x:HistoricalStatement){
  if(!x||x.historyOnly!==true||x.metadataVersion!==1||'balance' in x||'asOf' in x||'balanceKind' in x||'observedAt' in x)throw Error('Historique sans solde attendu.');
@@ -20,6 +21,7 @@ export function checkHistorical(x:HistoricalStatement){
 }
 export function checkStatement(x:Statement){
  if(!x||typeof x.key!=='string'||!keyRE.test(x.key)||x.currency!=='EUR'||typeof x.institution!=='string'||!x.institution||x.institution.length>180||typeof x.accountName!=='string'||!x.accountName||x.accountName.length>130||!Array.isArray(x.entries)||x.entries.length>3000)throw Error('Relevé incompatible.');
+ if(x.accountKind!==undefined&&!['savings','checking','unknown'].includes(x.accountKind))throw Error('Type de compte incompatible.');
  assertCivilDate(x.from);assertCivilDate(x.asOf);assertCents(x.balance);if(x.from>x.asOf)throw Error('Période incohérente.');
  if(x.balanceKind!==undefined){const permitted=x.balanceKind==='available'?['ITAV','CLAV']:x.balanceKind==='booked'?['ITBD','CLBD']:[];if(!x.balanceType||!permitted.includes(x.balanceType)||typeof x.observedAt!=='string'||!/^\d{4}-\d{2}-\d{2}T/.test(x.observedAt)||!Number.isFinite(Date.parse(x.observedAt)))throw Error('Origine du solde non vérifiable.');}
  else if(x.balanceType!==undefined||x.observedAt!==undefined)throw Error('Origine du solde non vérifiable.');
@@ -216,8 +218,13 @@ export class LiveRepository extends SqliteAlfredRepository{
     if(!existing){
       // Available balance is not a booked opening. The initial booked balance is unknown.
       const opening=available?0:x.entries.reduce((n,t)=>assertCents(n-t.cents),x.balance);
-      const account={id,name:x.accountName,type:'checking' as const,currency:'EUR',institution:x.institution,openingBalanceCents:opening,openingDate:x.from,savingsRules:[]};
+      const account={id,name:x.accountName,type:x.accountKind==='savings'?'bank_savings' as const:'checking' as const,currency:'EUR',institution:x.institution,openingBalanceCents:opening,openingDate:x.from,savingsRules:[]};
       await this.insertAccount(account);d.accounts.push(account);
+    }else if(x.accountKind==='savings'&&existing.type!=='bank_savings'&&existing.type!=='regulated_savings'){
+      // Authoritative type from the consent. Only change the type, never rewrite
+      // account IDs, balance, transactions, savings rules, or prior links.
+      await this.io.runAsync("UPDATE accounts SET type='bank_savings' WHERE id=?",[id]);
+      existing.type='bank_savings';
     }
     for(const entry of x.entries){
       const prior=known.find(t=>t.externalId===entry.id);

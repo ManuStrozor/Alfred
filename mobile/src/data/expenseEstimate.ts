@@ -2,7 +2,7 @@ import type {AlfredData} from './repositories.ts';
 import type {Transaction} from '../domain/types.ts';
 import {assertCents} from '../domain/money.ts';
 import {assertCivilDate} from '../domain/dates.ts';
-import {reservationView} from './reservation.ts';
+import {reservationView,isSavingsAccount} from './reservation.ts';
 import {envelopeFigures} from './monthly.ts';
 import {protectedFuture} from './provisions.ts';
 
@@ -15,6 +15,7 @@ export function estimatePurchase(data:AlfredData,accountId:string,pocketId:strin
  assertCivilDate(day);assertCents(amount);if(amount<=0)throw Error('Indique un montant positif.');
  const before=reservationView(data,accountId,day);
  const account=data.accounts.find(a=>a.id===accountId)!;
+ if(isSavingsAccount(account))throw Error('Choisis un compte du budget, hors épargne.');
  if(day<account.openingDate)throw Error('Ce compte n’est pas encore ouvert à cette date.');
  const pocket=pocketId?before.pockets.find(p=>p.id===pocketId):undefined;
  if(pocketId&&!pocket)throw Error('Pochette indisponible sur ce compte.');

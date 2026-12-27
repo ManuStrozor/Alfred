@@ -3,6 +3,7 @@ import { protectedFuture } from './provisions.ts';
 import { envelopeFigures } from './monthly.ts';
 import { assertCents } from '../domain/money.ts';
 import type { CivilDate } from '../domain/dates.ts';
+import type {Account} from '../domain/types.ts';
 import { newId, toForecastInput } from './repositories.ts';
 import type { AlfredData, AlfredRepository } from './repositories.ts';
 
@@ -101,4 +102,14 @@ export async function recordExpense(repo: AlfredRepository, accountId: string, p
   const projected = next.rows.find(r => r.account.id === accountId)!.view;
   [projected.real, projected.totalReservedCents, projected.unallocatedCents, ...projected.balances.map(b=>b.balanceCents)].forEach(n => assertCents(n));
   await repo.addTransaction(tx);
+}
+
+/** Épargne réelle ≠ pochettes virtuelles. Keep euroPortfolio for accounting
+ * invariants; only these rows fund the monthly living budget. */
+export function isSavingsAccount(a:Pick<Account,'type'>){return a.type==='regulated_savings'||a.type==='bank_savings';}
+export function monthlyBudgetPortfolio(data:AlfredData,day:CivilDate){
+ const full=euroPortfolio(data,day),rows=full.rows.filter(r=>!isSavingsAccount(r.account)),savingsRows=full.rows.filter(r=>isSavingsAccount(r.account));
+ const real=rows.reduce((n,r)=>assertCents(n+r.view.real),0),reserved=rows.reduce((n,r)=>assertCents(n+r.view.totalReservedCents),0);
+ const savings=savingsRows.reduce((n,r)=>assertCents(n+r.view.real),0);
+ return {rows,savingsRows,real,reserved,available:assertCents(real-reserved),savings};
 }

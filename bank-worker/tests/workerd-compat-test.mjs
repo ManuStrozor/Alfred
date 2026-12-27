@@ -22,7 +22,10 @@ export default {async test(controller,env){
  check((await call('begin',token,{bank:'Banque fictive'})).status===200,'consentement simulé non démarré');
  const state=await (await env.STUB.fetch('https://probe.invalid/state')).text();
  check((await worker.fetch(new Request(origin+'/callback?state='+state+'&code=factice'),e)).status===200,'retour simulé refusé');
- const finish=await (await call('finish')).json();check(finish.status==='active'&&finish.accounts.length===1,'session simulée non terminée');
+ const finish=await (await call('finish')).json();check(finish.status==='active'&&finish.accounts.length===2,'session simulée non terminée');
+ check(finish.accounts[0].accountKind==='checking'&&finish.accounts[1].accountKind==='savings'&&!JSON.stringify(finish).includes('SECRET_PRODUCT'),'type de compte sans produit privé');
+ const savings=await (await call('sync',token,{key:finish.accounts[1].key,balanceMode:'available'})).json();
+ check(savings.accountKind==='savings'&&savings.balance===9500&&!JSON.stringify(savings).includes('SECRET_PRODUCT'),'relevé épargne typé et privé');
  const k=finish.accounts[0].key;
  const old=await (await call('sync',token,{key:k})).json();check(old.balance===10000&&old.balanceKind===undefined&&old.entries.length===1,'compatibilité ancien APK');
  const newer=await (await call('sync',token,{key:k,balanceMode:'available'})).json();check(newer.balance===9500&&newer.balanceKind==='available'&&newer.balanceType==='ITAV'&&newer.entries.length===1&&newer.entries[0].cents===-500,'nouvel APK : snapshot / BOOK');

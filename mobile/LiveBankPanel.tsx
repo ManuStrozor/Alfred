@@ -2,9 +2,9 @@ import {historyStart,customHistoryValid,twoYearsBefore} from './src/design/opera
 import React,{useEffect,useRef,useState} from 'react';
 import {Alert,Linking} from 'react-native';
 import {savedPair,savePair,forget,rpc,type Pair,originOK} from './src/data/privateBank';
-import {type LiveRepository,type Statement,type HistoricalStatement} from './src/data/liveBank';
+import {type LiveRepository,type Statement,type HistoricalStatement,type BankAccountKind} from './src/data/liveBank';
 import {Text,TextInput,View,Pressable} from './src/design/nativeTheme';
-type Acct={key:string;label:string;currency:string};
+type Acct={key:string;label:string;currency:string;accountKind?:BankAccountKind};
 const button=(name:string,run:()=>void,disabled=false)=><Pressable key={name} accessibilityRole="button" disabled={disabled} onPress={run} style={{padding:12,minHeight:44,backgroundColor:'#2c2c42',borderRadius:8,opacity:disabled?.5:1}}><Text style={{fontWeight:'700',color:'#a5b4fc'}}>{name}</Text></Pressable>;
 const parisToday=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Paris'}).format(new Date());
 export function LiveBankPanel({repo,commit,commitHistory,locked}:{repo:LiveRepository;commit:(s:Statement)=>Promise<number|null>;commitHistory:(s:HistoricalStatement)=>Promise<number|null>;locked:boolean;hiddenReferences?:string[]}){
@@ -51,7 +51,7 @@ export function LiveBankPanel({repo,commit,commitHistory,locked}:{repo:LiveRepos
  {status==='active'&&<>
   <Text style={{fontWeight:'700'}}>Premier import</Text>
   <View style={{flexDirection:'row',gap:6}}>{([30,60,90] as const).map(d=><Pressable accessibilityRole="radio" accessibilityState={{checked:days===d}} key={d} disabled={busy||locked} onPress={()=>setDays(d)} style={{flex:1,minHeight:44,alignItems:'center',justifyContent:'center',backgroundColor:days===d?'#363655':'#2c2c42',borderRadius:8}}><Text style={{fontWeight:days===d?'700':'400'}}>{d} jours</Text></Pressable>)}</View>
-  <Text>Selon historique autorisé par la banque.</Text>
+  <Text>Les livrets apparaissent seulement si la banque les autorise. Si leur type n’est pas fourni, classe-les dans les réglages du compte.</Text>
   {button(custom?'Masquer l’import personnalisé':'Importer une période personnalisée',()=>setCustom(!custom),busy||locked)}
   {custom&&<View style={{backgroundColor:'#2c2c42',padding:12,borderRadius:10,gap:8}}>
     <Text style={{fontWeight:'700'}}>Historique personnalisé · dates incluses</Text>
@@ -64,7 +64,7 @@ export function LiveBankPanel({repo,commit,commitHistory,locked}:{repo:LiveRepos
     <Text>Max. 3 000 opérations / 35 pages. Import incomplet : aucun ajout.</Text>
   </View>}
   {accts.map(a=><View key={a.key} style={{padding:10,gap:6,backgroundColor:'#363655',borderRadius:10}}>
-    <Text style={{fontWeight:'700'}}>{a.label}</Text>
+    <Text style={{fontWeight:'700'}}>{a.label}{a.accountKind==='savings'?' · Épargne':a.accountKind==='checking'?' · Courant':''}</Text>
     {act('Lire et importer',()=>fetchCurrent(a))}
     {custom&&button('Importer la période personnalisée',()=>run(()=>fetchCustom(a)),busy||locked||!customHistoryValid(fromDate.trim(),toDate.trim(),parisToday()))}
   </View>)}

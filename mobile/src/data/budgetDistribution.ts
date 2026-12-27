@@ -1,6 +1,6 @@
 import type {AlfredData} from './repositories.ts';
 import {budgetRules,type BudgetRule} from './dailyBudget.ts';
-import {euroPortfolio} from './reservation.ts';
+import {monthlyBudgetPortfolio} from './reservation.ts';
 import {protectedFuture} from './provisions.ts';
 import {assertCents} from '../domain/money.ts';
 
@@ -12,7 +12,7 @@ export type BudgetSlice={label:BudgetSliceLabel;amount:number;percent:number|nul
  * explicitly unclassified. The signed remainder makes the partition exact
  * even if the user has over-reserved. */
 export function budgetDistribution(data:AlfredData,day:string,rules:Record<string,BudgetRule>={}){
- const portfolio=euroPortfolio(data,day);
+ const portfolio=monthlyBudgetPortfolio(data,day);
  const values=new Map<BudgetSliceLabel,number>(budgetRules.map(k=>[k,0]));
  let uncategorized=0;
  for(const {view} of portfolio.rows){
