@@ -60,7 +60,20 @@ function route(req,e){
 export default {async fetch(req,e){try{const a=route(req,e);if(!a)return new Response('Not found',{status:404,headers});if(a==='assetlinks')return reply(assetLinks);if(a==='appReturn')return returnPage();if(a!=='callback'&&!(await authenticated(req,e)))return fail(401);return await e.OWNER.get(e.OWNER.idFromName('single-owner-v1')).fetch(req);}catch{return fail(400);}}};
 async function body(req){const reader=req.body?.getReader();if(!reader)return {};let n=0,s='';const dec=new TextDecoder();while(true){const {value,done}=await reader.read();if(done)break;n+=value.length;if(n>2048){await reader.cancel();throw Error('REQUEST');}s+=dec.decode(value,{stream:true});}return JSON.parse(s+dec.decode());}
 async function jwt(e){valid(uuid.test(e.EB_APP_ID),'CONFIG');const pem=e.EB_PRIVATE_KEY||'';valid(pem.includes('-----BEGIN PRIVATE KEY-----'),'CONFIG');const bits=pem.replace(/-----[^\n]+?-----/g,'').replace(/\s/g,'');const key=await crypto.subtle.importKey('pkcs8',un64(bits),{name:'RSASSA-PKCS1-v1_5',hash:'SHA-256'},false,['sign']);const now=Math.floor(Date.now()/1000),part=v=>b64(te.encode(JSON.stringify(v)));const msg=part({alg:'RS256',typ:'JWT',kid:e.EB_APP_ID})+'.'+part({iss:'enablebanking.com',aud:'api.enablebanking.com',iat:now,exp:now+120});return msg+'.'+b64(await crypto.subtle.sign('RSASSA-PKCS1-v1_5',key,te.encode(msg)));}
-async function api(c,path,method='get',data){c.phase=path.endsWith('/balances')?'balances':path.includes('/transactions')?'transactions':path.startsWith('/sessions')?'sessions':path.startsWith('/aspsps')?'banks':path==='/auth'?'auth':path==='/application'?'application':'unknown';c.jwt??=await jwt(c.env);const res=await (c.transport||fetch)('https://api.enablebanking.com'+path,{method,headers:{Authorization:'Bearer '+c.jwt,Accept:'application/json','Content-Type':'application/json'},...(data?{body:JSON.stringify(data)}:{}),redirect:'error',signal:AbortSignal.timeout(15000)});if(method==='delete'&&res.status===404)return null;valid(res.ok,'PROVIDER_'+res.status);return method==='delete'?null:res.json();}
+async function terminalSessionError(res){
+ const reader=res.body?.getReader();if(!reader)return false;
+ const decoder=new TextDecoder();let size=0,text='';
+ try{while(true){const {value,done}=await reader.read();if(done)break;size+=value.length;if(size>8192){await reader.cancel();return false;}text+=decoder.decode(value,{stream:true});}
+  const parsed=JSON.parse(text+decoder.decode());
+  return parsed?.error==='EXPIRED_SESSION'||parsed?.error==='CLOSED_SESSION';
+ }catch{return false;}finally{reader.releaseLock();}
+}
+async function api(c,path,method='get',data){c.phase=path.endsWith('/balances')?'balances':path.includes('/transactions')?'transactions':path.startsWith('/sessions')?'sessions':path.startsWith('/aspsps')?'banks':path==='/auth'?'auth':path==='/application'?'application':'unknown';c.jwt??=await jwt(c.env);const res=await (c.transport||fetch)('https://api.enablebanking.com'+path,{method,headers:{Authorization:'Bearer '+c.jwt,Accept:'application/json','Content-Type':'application/json'},...(data?{body:JSON.stringify(data)}:{}),redirect:'error',signal:AbortSignal.timeout(15000)});if(method==='delete'&&/^\/sessions\/[a-f\d-]+$/i.test(path)){
+ // A consent already expired/closed is terminal; only accept the documented
+ // explicit provider error, never a generic 401 (which can mean invalid JWT).
+ if(res.status===404)return null;
+ if(res.status===401&&await terminalSessionError(res))return null;
+ }valid(res.ok,'PROVIDER_'+res.status);return method==='delete'?null:res.json();}
 async function aes(e){valid(tokenRE.test(e.STATE_KEY||''),'CONFIG');return crypto.subtle.importKey('raw',un64(e.STATE_KEY),'AES-GCM',false,['encrypt','decrypt']);}
 async function load(c,k){const v=await c.db.get(k);if(!v)return null;return JSON.parse(td.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:un64(v.iv),additionalData:te.encode(k)},await aes(c.env),un64(v.v))));}
 async function save(c,k,value){if(!value){await c.db.delete(k);return;}const iv=crypto.getRandomValues(new Uint8Array(12));const data=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:te.encode(k)},await aes(c.env),te.encode(JSON.stringify(value)));await c.db.put(k,{iv:b64(iv),v:b64(data)});}

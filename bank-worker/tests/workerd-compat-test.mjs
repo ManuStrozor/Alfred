@@ -57,6 +57,10 @@ export default {async test(controller,env){
  await env.STUB.fetch('https://probe.invalid/exact-cents');
  const exact=await (await call('sync',token,{...opt,reconcileVersion:3})).json();check(exact.balance===9500&&exact.reconcileVersion===3&&exact.observations.length===3&&exact.observations.some(o=>o.cents===-2500)&&exact.observations.some(o=>o.cents===2500)&&exact.observationGap.amountReasons.amountPrecision===1,'v3 exact signed EUR, no rounding, independent balance');
  console.log('Runtime réel : centimes exacts, signe cohérent, sous-centime retenu.');
+ await env.STUB.fetch('https://probe.invalid/expired-delete');
+ const disconnected=await(await call('revoke',token,{protocol:2,institution:'Banque fictive'})).json();check(disconnected.connections.length===0,'expired DELETE 401 must be terminal');
+ check((await call('begin',token,{protocol:2,bank:'Banque fictive'})).status===200,'renewal after terminal expired consent');
+ console.log('Runtime réel : révocation expirée 401 explicite, nouvelle autorisation possible.');
  const beforeRedirect=await metrics();
  await env.STUB.fetch('https://probe.invalid/redirect');
  const rr=await call('banks'),jj=await rr.json(),nn=await metrics();
