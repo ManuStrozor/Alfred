@@ -18,7 +18,7 @@ function Logo({name,value}:{name:string;value?:string|null}){
  return <View style={{width:36,height:36,borderRadius:9,backgroundColor:'#363655',alignItems:'center',justifyContent:'center',overflow:'hidden'}}>{url&&!failed?<Image accessibilityIgnoresInvertColors source={{uri:url}} style={{width:31,height:31}} resizeMode="contain" onError={()=>setFailed(true)}/>:<Text style={{fontWeight:'700',color:'#c7d2fe'}}>{name.slice(0,2).toUpperCase()}</Text>}</View>;
 }
 export type BankRefreshResult={message:string;warning:boolean};
-export type BankRefreshHandle={sync:()=>Promise<BankRefreshResult|null>};
+export type BankRefreshHandle={sync:(onStart:()=>void)=>Promise<BankRefreshResult|null>};
 export function LiveBankPanel({repo,commit,commitHistory,locked,visible=true,onReturn,refreshRef}:{refreshRef:React.Ref<BankRefreshHandle>;onReturn:()=>void;repo:LiveRepository;commit:(s:Statement)=>Promise<number|null>;commitHistory:(s:HistoricalStatement)=>Promise<number|null>;locked:boolean;visible?:boolean;hiddenReferences?:string[]}){
  const [pair,pairing]=useState<Pair|null>(null),[loaded,setLoaded]=useState(false),[url,setUrl]=useState(''),[token,secret]=useState(''),[busy,wait]=useState(false),latch=useRef(false);
  const [resume,setResume]=useState(1),handledResume=useRef(0),localReturn=useRef<BankReturn|null>(null);
@@ -57,21 +57,21 @@ export function LiveBankPanel({repo,commit,commitHistory,locked,visible=true,onR
   const n=await commit(result);if(n===null)throw Error('Import non appliqué.');
   return {n,history:false,other:result.balanceKind==='other',gap:result.referenceGap};
  };
- const syncAll=async(bs:Connection[])=>{
-  let count=0,n=0;const failures:string[]=[],skipped:string[]=[];
+ const syncAll=async(bs:Connection[],onStart?:()=>void)=>{
+  let count=0,n=0,started=false;const failures:string[]=[],skipped:string[]=[];
   for(const b of bs){
    if(b.status!=='active'){failures.push(b.institution+' : autorisation expirée');continue;}
-   for(const a of b.accounts){try{if((await repo.removedAccounts()).includes('eb:'+a.key))continue;const seconds=await repo.claimBankRead(a.key);if(seconds){skipped.push(b.institution+' : prochaine lecture dans '+Math.ceil(seconds/60)+' min.');continue;}const result=await fetchCurrent(b,a);n+=result.n;if(result.history)failures.push(b.institution+' : opérations seules importées, dernier solde et budget conservés.');else{count++;if(result.gap)failures.push(b.institution+' : solde actualisé, '+result.gap.withheld+' opération(s) non importées (références absentes ou ambiguës).');if(result.other)failures.push(b.institution+' : solde bancaire reçu. Vérifie les liquidités dans les réglages avant de l’inclure au budget.');}}catch(e){failures.push(b.institution+' : '+(e instanceof Error?e.message:'Lecture indisponible'));}}
+   for(const a of b.accounts){try{if((await repo.removedAccounts()).includes('eb:'+a.key))continue;const seconds=await repo.claimBankRead(a.key);if(seconds){skipped.push(b.institution+' : prochaine lecture dans '+Math.ceil(seconds/60)+' min.');continue;}if(!started){started=true;onStart?.();}const result=await fetchCurrent(b,a);n+=result.n;if(result.history)failures.push(b.institution+' : opérations seules importées, dernier solde et budget conservés.');else{count++;if(result.gap)failures.push(b.institution+' : solde actualisé, '+result.gap.withheld+' opération(s) non importées (références absentes ou ambiguës).');if(result.other)failures.push(b.institution+' : solde bancaire reçu. Vérifie les liquidités dans les réglages avant de l’inclure au budget.');}}catch(e){failures.push(b.institution+' : '+(e instanceof Error?e.message:'Lecture indisponible'));}}
   }
-  const message=count+' compte(s) actualisé(s) · '+n+' nouvelle(s) opération(s).'+(failures.length?'\n'+failures.join('\n'):'')+(skipped.length?'\n'+skipped.join('\n'):'');note(message);return {message,warning:failures.length>0};
+  const message=(!started&&!failures.length?(skipped.length?'Synchronisation récente.':'Aucun compte bancaire à synchroniser.'):count+' compte(s) actualisé(s) · '+n+' nouvelle(s) opération(s).')+(failures.length?'\n'+failures.join('\n'):'')+(skipped.length?'\n'+skipped.join('\n'):'');note(message);return {message,warning:failures.length>0};
  };
  // One latch for manual sync, pull-refresh and consent return, across all screens.
- useImperativeHandle(refreshRef,()=>({sync:async()=>{
+ useImperativeHandle(refreshRef,()=>({sync:async(onStart)=>{
   if(!loaded)return {message:'Connexion bancaire en cours de chargement.',warning:true};
-  if(!pair)return null;
+  if(!pair)return {message:'Aucun compte bancaire connecté.',warning:false};
   if(latch.current||locked)return {message:'Une actualisation bancaire est déjà en cours.',warning:true};
   latch.current=true;wait(true);note('');
-  try{return await syncAll(await refresh(pair));}
+  try{return await syncAll(await refresh(pair),onStart);}
   catch(e){const message=e instanceof Error?e.message:'Lecture bancaire indisponible.';note(message);return {message,warning:true};}
   finally{latch.current=false;wait(false);}
  }}));

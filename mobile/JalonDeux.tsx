@@ -14,7 +14,7 @@ import {weatherForRatio} from './src/domain/budget';
 import {estimatePurchase} from './src/data/expenseEstimate';
 import {sections,operationList,historyStart, type Section,type OperationMode} from './src/design/operationList';
 import {movementFields,validCustomRule,customCandidates,isBankMovementCandidate,type CustomMovementRule} from './src/data/customMovementRules';
-import {LiveBankPanel,type BankRefreshHandle,type BankRefreshResult} from './LiveBankPanel';
+import {LiveBankPanel,type BankRefreshHandle} from './LiveBankPanel';
 import {LiveRepository,openLiveRepository} from './src/data/liveBank';
 import { bookOutlook, createBook, saveBookRate } from './src/data/savingsBook';
 import { isCivilDate } from './src/domain/dates';
@@ -667,18 +667,21 @@ function Screen() {
   const [headerHeight,setHeaderHeight]=useState(54),[selectorHeight,setSelectorHeight]=useState(53);
   useEffect(()=>{if(!notice)return;const t=setTimeout(()=>setNotice(''),toastTimeout('notice')!);return ()=>clearTimeout(t)},[notice]);
   useEffect(()=>{if(!error)return;setLastError(error);const t=setTimeout(()=>setError(''),toastTimeout('error')!);return ()=>clearTimeout(t)},[error]);
-  const [day,setDay]=useState(today);
+  const [day,setDay]=useState(today),lastCalendarDay=useRef<string|null>(null);
   const refresh=async(pull=false)=>{
     if(!repo.current||busy.current||pullInFlight.current){if(!pullInFlight.current)setPullProgress(0);return;}
-    let bankResult:BankRefreshResult|null=null;const started=Date.now();
-    if(pull){pullInFlight.current=true;pullStart.current=null;setPullRefreshing(true);setPullProgress(0);setNotice('');setError('');
-      // Bank imports use save(), whose local lock must remain free during the read.
-      try{bankResult=await bankRefresh.current?.sync()??null;}catch(e){bankResult={message:e instanceof Error?e.message:'Lecture bancaire indisponible.',warning:true};}
+    if(pull){
+      pullInFlight.current=true;pullStart.current=null;setPullProgress(0);setNotice('');setError('');
+      // Gesture is bank-only. Defer loader until an eligible bank read is claimed.
+      try{const result=await bankRefresh.current?.sync(()=>{setPullRefreshing(true)})??{message:'Aucun compte bancaire à synchroniser.',warning:false};if(result.warning)setError(result.message);else setNotice(result.message);}
+      catch(e){setError(e instanceof Error?e.message:'Lecture bancaire indisponible.');}
+      finally{pullInFlight.current=false;setPullRefreshing(false);setPullProgress(0);}
+      return;
     }
     busy.current=true;setSaving(true);
-    try{const snapshot=await refreshLocalBudget(repo.current,today());setData(snapshot.data);setPrefs(snapshot.prefs);setDay(snapshot.day);setError('');if(bankResult){if(bankResult.warning)setError(bankResult.message);else setNotice(bankResult.message);}}
+    try{const snapshot=await refreshLocalBudget(repo.current,today());setData(snapshot.data);setPrefs(snapshot.prefs);setDay(snapshot.day);lastCalendarDay.current=snapshot.day;setError('');}
     catch(e){setError(e instanceof Error?e.message:'Impossible d’actualiser les pochettes.');}
-    finally{if(pull){const remaining=550-(Date.now()-started);if(remaining>0)await new Promise(r=>setTimeout(r,remaining));pullInFlight.current=false;setPullRefreshing(false);setPullProgress(0);}busy.current=false;setSaving(false);}
+    finally{busy.current=false;setSaving(false);}
   };
   useEffect(()=>{
     let mounted=true;
@@ -686,7 +689,7 @@ function Screen() {
       .catch(()=>{if(mounted)setError('Impossible d’ouvrir le stockage local. Ferme et rouvre Alfred.');});
     const sub=AppState.addEventListener('change',state=>{if(state==='active')void refresh();});
     // A session left open across midnight is updated, even without background/foreground.
-    let last=today();const timer=setInterval(()=>{const now=today();if(last!==now&&!busy.current){last=now;void refresh();}},15000);
+    const timer=setInterval(()=>{if(AppState.currentState==='active'&&lastCalendarDay.current!==today()&&!busy.current&&!pullInFlight.current)void refresh();},15000);
     return ()=>{mounted=false;sub.remove();clearInterval(timer);repo.current=null;};
   },[]);
   const total = data ? euroPortfolio(data, day) : null, portfolio = data ? monthlyBudgetPortfolio(data,day) : null, rows=total?.rows??[], budgetRows=portfolio?.rows??[], checkingRows=rows.filter(r=>!isSavingsAccount(r.account)), savingsRows=portfolio?.savingsRows??[];
@@ -715,7 +718,7 @@ function Screen() {
     {showSelector&&<AccountSelector rows={selectorRows} selected={isEstimate?estimateScope:scope} allowAll={!isEstimate} expanded={chooseAccount} onExpand={()=>setChooseAccount(!chooseAccount)} onPick={pick} saving={saving} onLayout={setSelectorHeight}/>}
     <ScrollView ref={scroll} style={{flex:1}} contentContainerStyle={[s.page,{paddingBottom:keyboardOpen?24:navHeight+34+insets.bottom}]} keyboardShouldPersistTaps="handled"
       refreshControl={<RefreshControl refreshing={pullRefreshing} enabled={!saving&&!keyboardOpen||pullRefreshing} onRefresh={()=>{void refresh(true)}} colors={['#00000000']} progressBackgroundColor="#00000000" tintColor="transparent"/>}
-      accessibilityActions={[{name:"refresh",label:"Actualiser les comptes et le budget"}]} onAccessibilityAction={e=>{if(e.nativeEvent.actionName==="refresh"&&!saving)void refresh(true)}}
+      accessibilityActions={[{name:"refresh",label:"Synchroniser les comptes bancaires"}]} onAccessibilityAction={e=>{if(e.nativeEvent.actionName==="refresh"&&!saving)void refresh(true)}}
       onScroll={e=>{scrollY.current=e.nativeEvent.contentOffset.y}} scrollEventThrottle={32}
       onTouchStart={e=>{const t=e.nativeEvent.touches;if(t.length===1&&scrollY.current<=1&&!saving&&!keyboardOpen)pullStart.current={x:t[0]!.pageX,y:t[0]!.pageY};else pullStart.current=null;}}
       onTouchMove={e=>{const start=pullStart.current,t=e.nativeEvent.touches[0];if(!start||!t||e.nativeEvent.touches.length!==1)return;const dy=t.pageY-start.y,dx=Math.abs(t.pageX-start.x);if(dy<-5||dx>Math.max(8,dy)){pullStart.current=null;setPullProgress(0);}else if(dy>0)setPullProgress(dy/150);}}
