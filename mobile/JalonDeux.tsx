@@ -1,4 +1,5 @@
 import {SwipeRow} from './src/design/SwipeRow';
+import {estimateAccount,toastTimeout} from './src/design/interaction';
 import {Icon,type IconName} from './src/design/PocketIcons';
 import {pocketPalette,pocketSymbol,pocketColor,symbols,progressRatio,type PocketSymbol} from './src/design/pocketAppearance';
 import {budgetMonthLabel} from './src/data/dailyBudget';
@@ -311,14 +312,14 @@ function LegacyPlans({data,rows,save,saving}:{data:AlfredData;rows:Row[];save:Sa
 }
 function History(props:Shared&{rows:Row[];prefs:BudgetPrefs;initialTx:string|null;scope:string|null}){
  const {data,save,saving,rows}=props;
- const [mode,setMode]=useState<OperationMode>('all'),[query,setQuery]=useState(''),[expanded,setExpanded]=useState<string|null>(props.initialTx),[swiped,setSwiped]=useState<string|null>(null),[editing,setEditing]=useState<string|null>(null),[salaryEditor,setSalaryEditor]=useState<string|null>(null),
+ const [mode,setMode]=useState<OperationMode>('all'),[query,setQuery]=useState(''),[swiped,setSwiped]=useState<string|null>(props.initialTx),[editing,setEditing]=useState<string|null>(null),[salaryEditor,setSalaryEditor]=useState<string|null>(null),
  [limit,setLimit]=useState(()=>props.initialTx?Math.max(25,operationList(data.transactions,null,'all','').findIndex(t=>t.id===props.initialTx)+1):25);
  const scope=props.scope;const [period,setPeriod]=useState<'all'|30|60|90|'month'>('all'),[month,setMonth]=useState(monthKeyOf(props.day)),[group,setGroup]=useState(''),[filters,setFilters]=useState(false),[search,setSearch]=useState(false);
  const included=rows.filter(x=>!scope||x.account.id===scope),allowed=new Set(included.map(x=>x.account.id));
  const owned=(mode==='ignored'?data.bankInternalMovements??[]:data.transactions).filter(t=>allowed.has(t.accountId));
  const names=Object.fromEntries(included.flatMap(x=>x.view.pockets.map(p=>[p.id,p.name])));
  const txs=operationList(owned,scope,mode,query,names,typeof period==='number'?historyStart(props.day,period):undefined).filter(t=>(period!=='month'||t.date.startsWith(month+'-'))&&(!group||(group.startsWith('p:')?t.pocketAssignments.some(x=>x.pocketId===group.slice(2)):t.categoryId===group.slice(2))));
- const reset=()=>{setExpanded(null);setEditing(null);setSalaryEditor(null);setSwiped(null);setLimit(25);};
+ const reset=()=>{setEditing(null);setSalaryEditor(null);setSwiped(null);setLimit(25);};
  const modes:[OperationMode,string][]=[['all','Tout'],['debits','Débits'],['credits','Crédits'],['ignored','Ignorés']];
  return <View style={s.card}><View style={[s.row,{alignItems:'center'}]}><Text style={s.cardTitle}>{mode==='ignored'?'Opérations ignorées':'Relevé'}</Text><View style={{flexDirection:'row',gap:4}}><IconAction icon="search" label="Rechercher" selected={search||!!query} run={()=>{setSearch(!search);if(search){setQuery('');reset();}}}/><IconAction icon="filter" label="Filtres" selected={filters||mode!=='all'||period!=='all'||!!group} run={()=>setFilters(!filters)}/></View></View>
  {search&&<TextInput accessibilityLabel="Rechercher une opération" placeholder="Rechercher" style={s.input} value={query} onChangeText={v=>{setQuery(v);reset()}}/>}
@@ -334,12 +335,12 @@ function History(props:Shared&{rows:Row[];prefs:BudgetPrefs;initialTx:string|nul
  const canEdit=!ignored&&t.status==='booked',salaryEligible=!!eligibleSalaryCredit(data,t.accountId,t.id,props.day),pocket=account.view.pockets.find(p=>p.id===t.pocketAssignments[0]?.pocketId);
  const canIgnore=isBankMovementCandidate(data,t);
  const canRemove=local&&!t.forecastOccurrenceId&&!t.payConfirmed;
- const chooseEdit=canEdit?()=>{setExpanded(t.id);setSalaryEditor(null);setEditing(t.id)}:undefined;
+ const chooseEdit=canEdit?()=>{setSalaryEditor(null);setEditing(t.id)}:undefined;
  const chooseRemove=canIgnore?()=>confirmAction(ignored?'Réintégrer cette opération ?':'Ignorer cette opération ?',ignored?'Le solde bancaire ne change pas.':'Confirme un mouvement entre tes propres comptes ou pochettes, pas une dépense ou un virement externe. Il sera retiré du budget, pas du solde bancaire.',()=>save(r=>r.markCustomMovement(t.id,!ignored),ignored?'Opération réintégrée.':'Déplacement ignoré. Solde bancaire inchangé.'),false):canRemove?()=>confirmAction('Supprimer la saisie manuelle ?','Seule l’écriture locale sera retirée ; aucun mouvement bancaire.',()=>save(r=>t.amountCents>0?eraseManualCredit(r,t.id):r.removeCreated('expense',account.account.id,t.id),'Saisie supprimée.')):undefined;
  return <View key={t.id} style={s.listItem}>
- <SwipeRow open={swiped===t.id} setOpen={v=>setSwiped(v?t.id:null)} edit={chooseEdit} remove={chooseRemove} removeLabel={canIgnore?(ignored?'Réintégrer':'Ignorer'):'Supprimer'} disabled={saving}>
- <Pressable accessibilityRole="button" accessibilityState={{expanded:expanded===t.id}} onPress={()=>{setExpanded(expanded===t.id?null:t.id);setEditing(null);setSalaryEditor(null);setSwiped(null)}} disabled={saving} style={s.txLine}><Text style={s.muted}>{t.date.slice(8)}/{t.date.slice(5,7)}</Text><View style={{flex:1,minWidth:0,gap:2}}><Text numberOfLines={2} style={s.label}>{t.label||'Sans libellé'}</Text><Text style={s.muted}>{account.account.name}</Text></View>{pocket&&<View accessibilityLabel={'Pochette '+pocket.name}><Icon name={pocketSymbol(pocket)} color={pocketColor(pocket)}/></View>}<Text style={[s.amount,t.amountCents>0&&{color:'#34d399'}]}>{formatEUR(t.amountCents)}</Text></Pressable></SwipeRow>
- {expanded===t.id&&<View style={s.entry}><View style={s.chips}>{chooseEdit&&<IconAction icon="edit" label="Modifier" run={chooseEdit}/>} {chooseRemove&&<IconAction icon="close" color="#f87171" label={ignored?'Réintégrer':'Ignorer ou supprimer'} run={chooseRemove}/>} {salaryEligible&&!ignored&&<IconAction icon="wallet" label="Paie" selected={props.prefs.paydaySchedule?.linkedCreditId===t.id} run={()=>{setEditing(null);setSalaryEditor(t.id)}}/>}</View>{editing===t.id&&<HistoryRow key={t.id} {...props} row={account} tx={t} done={()=>setEditing(null)}/>} {salaryEditor===t.id&&<SalaryCredit tx={t} {...props} row={account} key={t.id} initialOpen/>}</View>}</View>})}
+ <SwipeRow tapToReveal open={swiped===t.id} setOpen={v=>{setSwiped(v?t.id:null);if(v){setEditing(null);setSalaryEditor(null)}}} edit={chooseEdit} remove={chooseRemove} removeLabel={canIgnore?(ignored?'Réintégrer':'Ignorer'):'Supprimer'} extra={salaryEligible&&!ignored?{name:'pay',label:'Paie',icon:'wallet',run:()=>{setEditing(null);setSalaryEditor(t.id)}}:undefined} disabled={saving}>
+ <Pressable accessibilityRole="button" accessibilityState={{expanded:swiped===t.id}} onPress={()=>{setEditing(null);setSalaryEditor(null)}} disabled={saving} style={s.txLine}><Text style={s.muted}>{t.date.slice(8)}/{t.date.slice(5,7)}</Text><View style={{flex:1,minWidth:0,gap:2}}><Text numberOfLines={2} style={s.label}>{t.label||'Sans libellé'}</Text><Text style={s.muted}>{account.account.name}</Text></View>{pocket&&<View accessibilityLabel={'Pochette '+pocket.name}><Icon name={pocketSymbol(pocket)} color={pocketColor(pocket)}/></View>}<Text style={[s.amount,t.amountCents>0&&{color:'#34d399'}]}>{formatEUR(t.amountCents)}</Text></Pressable></SwipeRow>
+ {editing===t.id&&<HistoryRow key={t.id} {...props} row={account} tx={t} done={()=>setEditing(null)}/>} {salaryEditor===t.id&&<SalaryCredit tx={t} {...props} row={account} key={t.id} initialOpen/>}</View>})}
  {txs.length>limit&&<Link label="Afficher plus" run={()=>setLimit(limit+25)}/>}</View>;
 }
 function PayPeriod({row,data,day,save,saving}:Shared) {
@@ -390,18 +391,17 @@ function PayPeriod({row,data,day,save,saving}:Shared) {
     </>:null}</View>;
 }
 
-function ExpenseEstimator({data,rows,day,initialAccount,saving,goal,schedule}:{data:AlfredData;rows:Row[];day:string;initialAccount:string;saving:boolean;goal:number;schedule?:PaydaySchedule}){
-  const [accountId,chooseAccount]=useState(initialAccount),[pocketId,choosePocket]=useState<string|null>(null),[amount,setAmount]=useState(''),[choose,setChoose]=useState(false);
-  const target=rows.find(x=>x.account.id===accountId)??rows.find(x=>x.account.id===initialAccount)??rows[0];
+function ExpenseEstimator({data,rows,day,accountId,saving,goal,schedule}:{data:AlfredData;rows:Row[];day:string;accountId:string|null;saving:boolean;goal:number;schedule?:PaydaySchedule}){
+  const [pocketId,choosePocket]=useState<string|null>(null),[amount,setAmount]=useState('');
+  useEffect(()=>choosePocket(null),[accountId]);
+  const target=rows.find(x=>x.account.id===accountId);
   const selected=target?.view.pockets.find(p=>p.id===pocketId);
   const value=readCents(amount);
   let result:ReturnType<typeof estimatePurchase>|null=null,error='';
   if(target&&value!==null&&value>0)try{result=estimatePurchase(data,target.account.id,selected?.id??null,value,day,schedule)}catch(e){error=e instanceof Error?e.message:'Estimation indisponible.'}
-  if(!target)return null;
+  if(!target)return <View style={s.card}><Text>Choisis le compte utilisé pour cette estimation.</Text></View>;
   return <View style={s.card}><Text accessibilityRole="header" style={s.heading}>Estimer une dépense</Text>
 
-    <Pressable accessibilityRole="button" accessibilityState={{expanded:choose}} disabled={saving} onPress={()=>setChoose(!choose)} style={s.accountPicker}><View style={{flex:1,minWidth:0}}><Text style={s.muted}>Compte utilisé</Text><Text style={s.label}>{target.account.name}</Text></View><Text>{choose?'▴':'▾'}</Text></Pressable>
-    {choose&&<View style={s.chips}>{rows.map(x=><Radio key={x.account.id} label={x.account.name} selected={x.account.id===target.account.id} disabled={saving} run={()=>{chooseAccount(x.account.id);choosePocket(null);setChoose(false)}}/>)}</View>}
     <Field label="Montant envisagé (€)" numeric value={amount} set={setAmount}/>
     <Text style={s.label}>Financement</Text>
     <PocketGrid pockets={target.view.pockets} choice={selected?.id??null} set={choosePocket} saving={saving} emptyLabel="Hors pochettes"/>
@@ -638,6 +638,14 @@ function AccountDisplay({row,data,save,saving,prefs}:Shared&{prefs:BudgetPrefs})
  {other&&<Text style={s.note}>OTHR : solde fourni par la banque, nature non précisée. Vérifie qu’il s’agit de liquidités avant de l’inclure.</Text>}
  {edit?<><Field label="Nom du compte" value={name} set={setName}/><Button label="Enregistrer" disabled={saving||!name.trim()||name.length>130} onPress={async()=>{if(await save(r=>r.updateAccount({...row.account,name:name.trim()}),'Compte renommé.'))setEdit(false)}}/><Link label="Annuler" run={()=>setEdit(false)}/></>:<Link label="Renommer" run={()=>{setName(row.account.name);setEdit(true)}}/>}</>;
 }
+function AccountSelector({rows,selected,allowAll,expanded,onExpand,onPick,saving,onLayout}:{rows:Row[];selected:string|null;allowAll:boolean;expanded:boolean;onExpand:()=>void;onPick:(id:string)=>void;saving:boolean;onLayout:(height:number)=>void}){
+ const label=allowAll?'Compte':'Compte utilisé',name=rows.find(r=>r.account.id===selected)?.account.name??(allowAll?'Tous les comptes':'Choisir un compte');
+ const choices=[...(allowAll?[null]:[]),...rows.map(r=>r.account.id)];
+ return <View style={s.accountBar} onLayout={e=>onLayout(e.nativeEvent.layout.height)}>
+  <Pressable accessibilityRole="button" accessibilityLabel={label+' : '+name} accessibilityState={{expanded}} disabled={saving} onPress={onExpand} style={s.accountPicker}><View style={{flex:1}}><Text style={s.muted}>{label}</Text><Text style={s.label} numberOfLines={1}>{name}</Text></View><Text>{expanded?'▴':'▾'}</Text></Pressable>
+  {expanded&&<ScrollView style={{maxHeight:215}} keyboardShouldPersistTaps="handled">{choices.map(id=><Pressable key={id??'all'} accessibilityRole="radio" accessibilityState={{checked:id===selected}} onPress={()=>onPick(id??'')} style={[s.accountPicker,id===selected&&s.active]}><Text style={{flex:1}}>{rows.find(r=>r.account.id===id)?.account.name??'Tous les comptes'}</Text></Pressable>)}</ScrollView>}
+ </View>;
+}
 function Screen() {
   const insets=useSafeAreaInsets(),[navHeight,setNavHeight]=useState(64),[keyboardOpen,setKeyboardOpen]=useState(false);
   useEffect(()=>{const shown=Keyboard.addListener("keyboardDidShow",()=>setKeyboardOpen(true)),hidden=Keyboard.addListener("keyboardDidHide",()=>setKeyboardOpen(false));return ()=>{shown.remove();hidden.remove();};},[]);
@@ -654,7 +662,10 @@ function Screen() {
   useEffect(()=>{const sub=BackHandler.addEventListener('hardwareBackPress',()=>{if(keyboardOpen||section==='home')return false;navigate(['accounts','pockets','operations','plans','analysis','tasks','settings','budget-settings'].includes(section)?'menu':'home');return true});return ()=>sub.remove();},[section,keyboardOpen]);
   const [book,setBook]=useState(false),[rate,setRate]=useState('');
   const [name,setName] = useState(''), [opening,setOpening] = useState('');
-  const [error,setError] = useState(''), [notice,setNotice] = useState('');
+  const [error,setError] = useState(''), [notice,setNotice] = useState(''),[lastError,setLastError]=useState('');
+  const [headerHeight,setHeaderHeight]=useState(54),[selectorHeight,setSelectorHeight]=useState(53);
+  useEffect(()=>{if(!notice)return;const t=setTimeout(()=>setNotice(''),toastTimeout('notice')!);return ()=>clearTimeout(t)},[notice]);
+  useEffect(()=>{if(!error)return;setLastError(error);const t=setTimeout(()=>setError(''),toastTimeout('error')!);return ()=>clearTimeout(t)},[error]);
   const [day,setDay]=useState(today);
   const refresh=async(pull=false)=>{
     if(!repo.current||busy.current){setPullProgress(0);return;}
@@ -677,7 +688,7 @@ function Screen() {
   const duplicateSavings=new Set(savingsRows.some(r=>r.account.id.startsWith('eb:'))?(prefs.duplicateSavingsIds??[]):[]);
   const displayedSavings=savingsRows.filter(r=>!duplicateSavings.has(r.account.id)&&data?.bankBalanceReferences?.[r.account.id]?.balanceType!=='OTHR').reduce((n,r)=>n+r.view.real,0);
   const selectable=section==='estimate'?budgetRows:section==='pockets'?checkingRows:rows;
-  const scope=rows.some(r=>r.account.id===selected)?selected:null;const scopedRows=scope?rows.filter(r=>r.account.id===scope):rows;
+  const scope=rows.some(r=>r.account.id===selected)?selected:null;const estimateScope=estimateAccount(budgetRows.map(r=>r.account.id),scope);const scopedRows=scope?rows.filter(r=>r.account.id===scope):rows;
   const active = selectable.find(row => row.account.id === selected) ?? selectable[0], initial = readCents(opening,true);
   const save: Save = async (fn, message) => {
     if (!repo.current || busy.current) return false;
@@ -692,16 +703,11 @@ function Screen() {
   const dailyRow=budgetRows.find(x=>x.account.id===data?.salary?.accountId)??budgetRows[0];
   const monthLabel=data&&dailyRow?budgetMonthLabel(day,dailyBudget(data,dailyRow.account.id,day,0,prefs.paydaySchedule).payday):budgetMonthLabel(day,null);
   const taskRows=data?localTasks(data,day,prefs.paydaySchedule):[];
-  const commonScope=['pockets','operations','plans','forecast','analysis'].includes(section);
+  const commonScope=['pockets','operations','plans','forecast','analysis'].includes(section),isEstimate=section==='estimate',selectorRows=isEstimate?budgetRows:rows,showSelector=(commonScope||isEstimate)&&selectorRows.length>0;
   const currentTitle=tabs.find(x=>x.id===section)?.label??sections.find(x=>x.id===section)?.label??({plans:'Prévisions',analysis:'Synthèse',tasks:'Tâches',settings:'Paramètres','budget-settings':'Réglages du budget'} as Record<string,string>)[section]??'Budget';
   return <ThemeProvider value={{light:!!prefs.lightTheme,hideAmounts:!!prefs.hideAmounts}}><SafeAreaView edges={['top','left','right']} style={{flex:1,backgroundColor:prefs.lightTheme?'#f8fafc':'#0d0d1a'}}><StatusBar style={prefs.lightTheme?'dark':'light'}/>
-    {section!=='home'&&<View style={s.header}><View style={{flex:1}}><Text style={s.kicker}>ALFRED</Text><Text accessibilityRole="header" style={s.title}>{currentTitle}</Text></View></View>}
-    {commonScope&&rows.length>0&&<View style={s.accountBar}>
-      <Pressable accessibilityRole="button" accessibilityState={{expanded:chooseAccount}} disabled={saving} onPress={()=>setChooseAccount(!chooseAccount)} style={s.accountPicker}><View style={{flex:1}}><Text style={s.muted}>Compte</Text><Text style={s.label} numberOfLines={1}>{rows.find(r=>r.account.id===scope)?.account.name??'Tous les comptes'}</Text></View><Text>{chooseAccount?'▴':'▾'}</Text></Pressable>
-      {chooseAccount&&<ScrollView style={{maxHeight:215}} keyboardShouldPersistTaps="handled">{[null,...rows.map(r=>r.account.id)].map(id=><Pressable key={id??'all'} accessibilityRole="radio" accessibilityState={{checked:id===scope}} onPress={()=>pick(id??'')} style={[s.accountPicker,id===scope&&s.active]}><Text style={{flex:1}}>{rows.find(r=>r.account.id===id)?.account.name??'Tous les comptes'}</Text></Pressable>)}</ScrollView>}
-    </View>}
-    {(error||notice||(saving&&!pullRefreshing))&&<View accessibilityLiveRegion="polite" style={[s.banner,error?{backgroundColor:'#403222'}:{}]}><Text accessibilityRole={error?'alert':undefined} style={{flex:1,color:error?'#ffe1a0':'#ebebf4'}}>{error||notice||'Actualisation…'}</Text>
-      {!saving&&<Pressable accessibilityRole="button" accessibilityLabel="Fermer le message" onPress={()=>{setError('');setNotice('')}} style={{padding:8}}><Text>×</Text></Pressable>}</View>}
+    {section!=='home'&&<View style={s.header} onLayout={e=>setHeaderHeight(e.nativeEvent.layout.height)}><View style={{flex:1}}><Text style={s.kicker}>ALFRED</Text><Text accessibilityRole="header" style={s.title}>{currentTitle}</Text></View></View>}
+    {showSelector&&<AccountSelector rows={selectorRows} selected={isEstimate?estimateScope:scope} allowAll={!isEstimate} expanded={chooseAccount} onExpand={()=>setChooseAccount(!chooseAccount)} onPick={pick} saving={saving} onLayout={setSelectorHeight}/>}
     <ScrollView ref={scroll} style={{flex:1}} contentContainerStyle={[s.page,{paddingBottom:keyboardOpen?24:navHeight+34+insets.bottom}]} keyboardShouldPersistTaps="handled"
       refreshControl={<RefreshControl refreshing={pullRefreshing} enabled={!saving&&!keyboardOpen||pullRefreshing} onRefresh={()=>{void refresh(true)}} colors={['#00000000']} progressBackgroundColor="#00000000" tintColor="transparent"/>}
       accessibilityActions={[{name:"refresh",label:"Actualiser les données locales"}]} onAccessibilityAction={e=>{if(e.nativeEvent.actionName==="refresh"&&!saving)void refresh(true)}}
@@ -709,7 +715,7 @@ function Screen() {
       onTouchStart={e=>{const t=e.nativeEvent.touches;if(t.length===1&&scrollY.current<=1&&!saving&&!keyboardOpen)pullStart.current={x:t[0]!.pageX,y:t[0]!.pageY};else pullStart.current=null;}}
       onTouchMove={e=>{const start=pullStart.current,t=e.nativeEvent.touches[0];if(!start||!t||e.nativeEvent.touches.length!==1)return;const dy=t.pageY-start.y,dx=Math.abs(t.pageX-start.x);if(dy<-5||dx>Math.max(8,dy)){pullStart.current=null;setPullProgress(0);}else if(dy>0)setPullProgress(Math.min(1,dy/150));}}
       onTouchEnd={()=>{pullStart.current=null;setPullProgress(0)}} onTouchCancel={()=>{pullStart.current=null;setPullProgress(0)}}>
-      {!data&&!error&&<Text>Ouverture…</Text>}
+      {!data&&(!lastError&&!error?<Text>Ouverture…</Text>:<View style={s.card}><Text accessibilityRole="alert">{error||lastError}</Text><Link label="Réessayer" disabled={saving} run={()=>{void (async()=>{try{if(!repo.current)repo.current=await openLiveRepository();await refresh()}catch(e){setError(e instanceof Error?e.message:'Impossible d’ouvrir le stockage local. Ferme et rouvre Alfred.')}})()}}/></View>)}
       {section==='home'&&data&&portfolio&&<>
         <View style={s.card}><View style={s.row}><Text style={s.cardTitle}>Budget disponible</Text><Text style={s.muted}>{monthLabel}</Text></View>
          <Text style={[s.heroAmount,portfolio.available<0&&{color:'#f87171'}]}>{formatEUR(portfolio.available)}</Text>
@@ -755,7 +761,7 @@ function Screen() {
       {data&&section!=='home'&&section!=='accounts'&&!['menu','settings','tasks','plans','analysis','budget-settings'].includes(section)&&!active&&<View style={s.card}><Text>Aucun compte pour le moment.</Text><Button label="Ajouter ou connecter un compte" disabled={saving} onPress={()=>{navigate('accounts')}}/></View>}
       {section==='pockets'&&data&&<>{scopedRows.filter(r=>!isSavingsAccount(r.account)).map(row=><PocketList key={'pockets:'+row.account.id} row={row} data={data} day={day} save={save} saving={saving} prefs={prefs} allAccounts={!scope}/>)}{scopedRows.every(r=>isSavingsAccount(r.account))&&<Text>Aucune pochette sur ce compte.</Text>}<Link label="Gérer ma paie et les renouvellements" run={()=>navigate('budget-settings')}/></>}
       {section==='operations'&&shared&&<History key={(scope??'all')+':'+(initialTx??'history')} {...shared} rows={rows} prefs={prefs} initialTx={initialTx} scope={scope}/>}
-      {section==='estimate'&&shared&&<ExpenseEstimator data={data!} rows={budgetRows} day={day} initialAccount={active!.account.id} saving={saving} goal={prefs.dailyGoalEuros} schedule={prefs.paydaySchedule}/>}
+      {section==='estimate'&&data&&budgetRows.length>0&&<ExpenseEstimator data={data} rows={budgetRows} day={day} accountId={estimateScope} saving={saving} goal={prefs.dailyGoalEuros} schedule={prefs.paydaySchedule}/>}
       {section==='menu'&&([['Mon budget',[['tasks','Tâches'+(taskRows.length?' ('+taskRows.length+')':''),'check'],['accounts','Comptes','bank'],['pockets','Pochettes','pockets'],['operations','Opérations','history']]],['Organisation',[['plans','Revenus et dépenses prévus','calendar'],['budget-settings','Réglages du budget','wallet'],['settings','Paramètres','settings']]]] as [string,[NavSection,string,IconName][]][]).map(([title,items])=><View key={title} style={s.card}><Text style={s.cardTitle}>{title}</Text>{items.map(([id,label,icon])=><Pressable key={id} accessibilityRole="button" onPress={()=>navigate(id)} style={s.txLine}><Icon name={icon}/><Text style={[s.label,{flex:1}]}>{label}</Text><Text>›</Text></Pressable>)}</View>)}
       {section==='tasks'&&<View style={s.card}><Text style={s.cardTitle}>Tâches locales</Text>{!taskRows.length&&<Text>Tout est à jour.</Text>}{taskRows.map(t=><Pressable key={t.id} accessibilityRole="button" onPress={()=>{if(t.accountId)pick(t.accountId);navigate(t.section==='forecast'?'budget-settings':t.section);if(t.section==='accounts')setAccountDetail(true);if(t.txId)setInitialTx(t.txId)}} style={[s.txLine,s.listItem]}><Text style={{flex:1}}>{t.title}</Text><Text>›</Text></Pressable>)}</View>}
       {section==='settings'&&<><SettingsPanel prefs={prefs} save={save} saving={saving}/><Text style={[s.muted,{textAlign:'center'}]}>Alfred {Constants.nativeAppVersion??Constants.expoConfig?.version??''}</Text></>}
@@ -765,6 +771,8 @@ function Screen() {
       {section==='budget-settings'&&data&&<><SalaryPanel rows={budgetRows} data={data} day={day} save={save} saving={saving} prefs={prefs}/><DailyGoalSettings prefs={prefs} save={save} saving={saving}/></>}
     </ScrollView>
     {!keyboardOpen&&<View onLayout={e=>setNavHeight(e.nativeEvent.layout.height)} style={[s.nav,{bottom:insets.bottom+10,backgroundColor:prefs.lightTheme?"rgba(255,255,255,0.84)":"rgba(36,36,53,0.82)"}]}>{tabs.map(x=>{const selected=section===x.id||(x.id==='menu'&&['accounts','pockets','operations','plans','analysis','tasks','settings','budget-settings'].includes(section));return <Pressable key={x.id} accessibilityRole="tab" accessibilityLabel={x.label} accessibilityState={{selected}} onPress={()=>navigate(x.id)} style={s.navTab}><NavIcon id={x.id} color={prefs.lightTheme?(selected?'#6366f1':'#64748b'):(selected?'#818cf8':'#aaaabd')}/>{!prefs.hideNavLabels&&<Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={.8} style={[s.navLabel,selected&&s.navSelected]}>{x.label}</Text>}</Pressable>})}</View>}
+    {!!lastError&&!error&&<View style={[s.errorRecall,{bottom:keyboardOpen?12:navHeight+insets.bottom+25}]}><Pressable accessibilityRole="button" accessibilityLabel="Consulter la dernière erreur" onPress={()=>Alert.alert('Dernière erreur',lastError,[{text:'Effacer',onPress:()=>setLastError('')},{text:'Fermer',style:'cancel'}])} style={s.recallButton}><Text style={{color:'#ffe1a0',fontWeight:'700'}}>!</Text></Pressable></View>}
+    {(error||notice||(saving&&!pullRefreshing))&&<View pointerEvents="box-none" style={[s.toastHost,{top:insets.top+(section==='home'?0:headerHeight)+(showSelector?selectorHeight:0)+8}]}><View accessibilityLiveRegion={error?'assertive':'polite'} style={[s.toast,error?{backgroundColor:'#403222',borderColor:'#ffe1a0'}:{}]}><Text accessibilityRole={error?'alert':undefined} style={{flex:1,color:error?'#ffe1a0':'#ebebf4'}}>{error||notice||'Actualisation…'}</Text>{!saving&&<Pressable accessibilityRole="button" accessibilityLabel="Fermer le message" onPress={()=>{setError('');setNotice('')}} style={{minWidth:44,minHeight:44,alignItems:'center',justifyContent:'center'}}><Text>×</Text></Pressable>}</View></View>}
     <PullLoader loading={pullRefreshing} progress={pullProgress} top={insets.top}/>
   </SafeAreaView></ThemeProvider>;
 
@@ -780,7 +788,7 @@ const s = StyleSheet.create({
   header:{flexDirection:'row',alignItems:'center',paddingHorizontal:16,paddingTop:5,paddingBottom:5,backgroundColor:'#0d0d1a'},
   refresh:{minWidth:44,minHeight:44,alignItems:'center',justifyContent:'center',borderRadius:10,backgroundColor:'#222238'},
   accountBar:{backgroundColor:'#20202f',paddingHorizontal:12,paddingBottom:5}, accountPicker:{flexDirection:'row',gap:10,alignItems:'center',padding:9,minHeight:44,backgroundColor:'#222238',borderRadius:9},
-  banner:{flexDirection:'row',alignItems:'center',gap:5,backgroundColor:'#292843',paddingHorizontal:14,paddingVertical:5},
+  toastHost:{position:'absolute',left:14,right:14,zIndex:50},toast:{flexDirection:'row',alignItems:'center',gap:5,backgroundColor:'#292843',paddingHorizontal:14,paddingVertical:5,borderRadius:14,borderWidth:1,borderColor:'#4c4d69',elevation:10,minHeight:50},errorRecall:{position:'absolute',right:16,zIndex:30},recallButton:{minWidth:44,minHeight:44,borderRadius:22,alignItems:'center',justifyContent:'center',backgroundColor:'#403222',elevation:5},
   hero:{backgroundColor:'#3730a3',borderRadius:20,padding:16,gap:10},heroAmount:{color:'#ebebf4',fontSize:40,fontWeight:'800',fontVariant:['tabular-nums']},heroSub:{color:'#b0b0c2',fontSize:13},
   grid:{flexDirection:'row',flexWrap:'wrap',gap:8},shortcut:{flexBasis:'47%',flexGrow:1,backgroundColor:'#222238',borderRadius:10,padding:12,minHeight:60,flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:6},
   muted:{color:'#b0b0c2',fontSize:12},listItem:{borderBottomWidth:1,borderColor:'#3e3d50'},txLine:{flexDirection:'row',alignItems:'center',gap:8,paddingVertical:11,minHeight:48},

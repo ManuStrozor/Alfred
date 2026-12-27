@@ -1,37 +1,39 @@
-import React,{useEffect,useMemo,useRef,type ReactNode} from 'react';
+import React,{useEffect,useMemo,useRef} from 'react';
 import {Animated,PanResponder,StyleSheet,type PressableProps} from 'react-native';
 import {View,Pressable} from './nativeTheme';
-import {Icon} from './PocketIcons';
+import {Icon,type IconName} from './PocketIcons';
 import {shouldSwipe,swipeOffset,swipeShouldOpen,SWIPE_WIDTH} from './swipeGesture';
-
-type Props={children:React.ReactElement<PressableProps>;open:boolean;setOpen:(open:boolean)=>void;edit?:()=>void;remove?:()=>void;editLabel?:string;removeLabel?:string;disabled?:boolean};
-/** A single revealed row is controlled by its list. Actions always require a
- * deliberate press. Vertical scroll and downward refresh remain native. */
-export function SwipeRow({children,open,setOpen,edit,remove,editLabel='Modifier',removeLabel='Supprimer',disabled}:Props){
- const x=useRef(new Animated.Value(open?-SWIPE_WIDTH:0)).current;
+type Action={name:string;label:string;icon:IconName;run:()=>void;color?:string};
+type Props={children:React.ReactElement<PressableProps>;open:boolean;setOpen:(open:boolean)=>void;edit?:()=>void;remove?:()=>void;editLabel?:string;removeLabel?:string;disabled?:boolean;tapToReveal?:boolean;extra?:Action};
+/** The strip is the only action surface, including when a tap reveals it.
+ * Actions are explicit presses; gestures never execute a destructive action. */
+export function SwipeRow({children,open,setOpen,edit,remove,editLabel='Modifier',removeLabel='Supprimer',disabled,tapToReveal=false,extra}:Props){
+ const actions:Action[]=[...(edit?[{name:'edit',label:editLabel,icon:'edit' as const,run:edit}]:[]),...(remove?[{name:'remove',label:removeLabel,icon:'close' as const,color:'#f87171',run:remove}]:[]),...(extra?[extra]:[])];
+ const width=tapToReveal?actions.length*50:SWIPE_WIDTH;
+ const enabled=!disabled&&actions.length>0;
+ const x=useRef(new Animated.Value(open&&enabled?-width:0)).current;
  const dragging=useRef(false);
- const enabled=!disabled&&!!(edit||remove);
- const release=(next:boolean)=>{dragging.current=false;setOpen(next);Animated.spring(x,{toValue:next?-SWIPE_WIDTH:0,useNativeDriver:true,speed:30,bounciness:0}).start();};
- useEffect(()=>{if(!dragging.current)Animated.timing(x,{toValue:open&&enabled?-SWIPE_WIDTH:0,duration:150,useNativeDriver:true}).start();},[open,enabled,x]);
+ const release=(next:boolean)=>{dragging.current=false;const visible=next&&enabled;setOpen(visible);Animated.spring(x,{toValue:visible?-width:0,useNativeDriver:true,speed:30,bounciness:0}).start();};
+ useEffect(()=>{if(!dragging.current)Animated.timing(x,{toValue:open&&enabled?-width:0,duration:150,useNativeDriver:true}).start();},[open,enabled,x,width]);
  const pan=useMemo(()=>PanResponder.create({
   onMoveShouldSetPanResponderCapture:(_,g)=>enabled&&shouldSwipe(g.dx,g.dy)&&(open||g.dx<0),
   onPanResponderGrant:()=>{dragging.current=true;x.stopAnimation();},
-  onPanResponderMove:(_,g)=>x.setValue(swipeOffset(open,g.dx)),
-  onPanResponderRelease:(_,g)=>release(swipeShouldOpen(open,g.dx,g.vx)),
+  onPanResponderMove:(_,g)=>x.setValue(swipeOffset(open,g.dx,width)),
+  onPanResponderRelease:(_,g)=>release(swipeShouldOpen(open,g.dx,g.vx,width)),
   onPanResponderTerminate:()=>release(open),
   onPanResponderTerminationRequest:()=>true,
- }),[enabled,open,setOpen,x]);
+ }),[enabled,open,setOpen,x,width]);
  const act=(fn:()=>void)=>{release(false);fn();};
- const button=(label:string,icon:'edit'|'close',fn:(()=>void)|undefined)=><Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{disabled:!fn||!!disabled}} disabled={!fn||disabled} onPress={()=>fn&&act(fn)} style={[styles.button,{opacity:fn?1:.35,backgroundColor:icon==='close'?'#403222':'#292843'}]}><Icon name={icon} color={icon==='close'?'#f87171':'#a5b4fc'}/></Pressable>;
+ const button=(a:Action)=><Pressable key={a.name} accessibilityRole="button" accessibilityLabel={a.label} accessibilityState={{disabled:!!disabled}} disabled={disabled} onPress={()=>act(a.run)} style={[styles.button,{backgroundColor:a.name==='remove'?'#403222':'#292843'}]}><Icon name={a.icon} color={a.color??'#a5b4fc'}/></Pressable>;
  const child=React.cloneElement(children,{
-  onPress:(e)=>{if(open)release(false);else children.props.onPress?.(e);},
+  onPress:(e)=>{if(tapToReveal&&enabled){release(!open);return;}if(open)release(false);else children.props.onPress?.(e);},
   onLongPress:enabled?()=>release(!open):children.props.onLongPress,
-  accessibilityActions:[...(edit?[{name:'edit',label:editLabel}]:[]),...(remove?[{name:'remove',label:removeLabel}]:[])],
-  onAccessibilityAction:e=>{if(e.nativeEvent.actionName==='edit'&&edit)act(edit);else if(e.nativeEvent.actionName==='remove'&&remove)act(remove);else children.props.onAccessibilityAction?.(e);},
+  accessibilityActions:actions.map(({name,label})=>({name,label})),
+  onAccessibilityAction:e=>{const action=actions.find(a=>a.name===e.nativeEvent.actionName);if(action&&enabled)act(action.run);else children.props.onAccessibilityAction?.(e);},
  });
  return <View style={styles.clip}>
-  <View style={styles.actions} pointerEvents={open?'auto':'none'} accessibilityElementsHidden={!open} importantForAccessibility={open?'auto':'no-hide-descendants'}>{button(editLabel,'edit',edit)}{button(removeLabel,'close',remove)}</View>
+  <View style={[styles.actions,{width}]} pointerEvents={open&&enabled?'auto':'none'} accessibilityElementsHidden={!open||!enabled} importantForAccessibility={open&&enabled?'auto':'no-hide-descendants'}>{actions.map(button)}</View>
   <Animated.View {...pan.panHandlers} style={{transform:[{translateX:x}]}}><View style={styles.front}>{child}</View></Animated.View>
  </View>;
 }
-const styles=StyleSheet.create({clip:{overflow:'hidden',borderRadius:8},actions:{position:'absolute',right:0,top:0,bottom:0,width:SWIPE_WIDTH,flexDirection:'row'},button:{width:50,alignItems:'center',justifyContent:'center',minHeight:44},front:{backgroundColor:'#20202f'}});
+const styles=StyleSheet.create({clip:{overflow:'hidden',borderRadius:8},actions:{position:'absolute',right:0,top:0,bottom:0,flexDirection:'row',justifyContent:'flex-end'},button:{width:50,alignItems:'center',justifyContent:'center',minHeight:44},front:{backgroundColor:'#20202f'}});
