@@ -26,3 +26,9 @@ test('pull refresh: explicit gesture shares bank latch, local refresh runs indep
  assert.match(panel,/useImperativeHandle\(refreshRef/);assert.match(panel,/if\(latch.current\|\|locked\)/);assert.match(panel,/syncAll\(await refresh\(pair\),onStart\)/);assert.match(panel,/claimBankRead\(a.key\)/);
  assert.match(loader,/FeGaussianBlur stdDeviation=\{1.6\}/);assert.match(loader,/duration:900/);assert.match(loader,/Animated.delay\(200\)/);assert.match(loader,/rgba\(0,0,0,0.6\)/);
 });
+
+test('Android pull owns native gesture without stock RefreshControl, gray trace and original colored animation',()=>{
+ const screen=readFileSync(new URL('../JalonDeux.tsx',import.meta.url),'utf8'),loader=readFileSync(new URL('../src/design/PullLoader.tsx',import.meta.url),'utf8'),surface=readFileSync(new URL('../src/design/PullSurface.tsx',import.meta.url),'utf8'),native=readFileSync(new URL('../native/pull/AlfredPullPackage.java',import.meta.url),'utf8');
+ assert.doesNotMatch(screen,/RefreshControl/);assert.match(screen,/<PullSurface/);assert.match(screen,/overScrollMode="never"/);assert.match(screen,/phase==='release'&&armed/);assert.match(screen,/distance\/150/);assert.match(surface,/requireNativeComponent<Props>\('AlfredPullSurface'\)/);assert.match(native,/canScrollVertically\(-1\)/);assert.match(native,/gesture.release\(dy,pullEnabled\)/);assert.match(native,/MotionEvent.ACTION_CANCEL/);assert.match(loader,/stroke=\{loading\?"url\(#alfredPull\)":grey\}/);
+ const original=readFileSync(new URL('../../gas/scripts/Constantes.html',import.meta.url),'utf8').replace(/\\\r?\n/g,' ').replace(/\s+/g,' ');for(const name of ['Mark','Shield']){const path=loader.match(new RegExp("const "+name+"='([^']+)'"))[1];assert.ok(original.includes(path),name+' exact');}
+});

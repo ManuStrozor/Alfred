@@ -43,6 +43,12 @@ jobs:
           done
           grep -q '"status":"none"' "$RUNNER_TEMP/alfred-status.json" || { cat "$RUNNER_TEMP/alfred-dev.log"; exit 1; }
           test "$(curl -ksS -X POST -H 'Content-Type: application/json' -d '{}' -o /dev/null -w '%{http_code}' https://127.0.0.1:8789/api/status)" = 401
+      - name: Tester le geste natif du logo Alfred
+        working-directory: mobile
+        run: |
+          mkdir -p "$RUNNER_TEMP/alfred-pull-test"
+          javac -d "$RUNNER_TEMP/alfred-pull-test" native/pull/PullGesture.java native/pull/PullGestureTest.java
+          java -cp "$RUNNER_TEMP/alfred-pull-test" fr.manu.alfred.banque.PullGestureTest
       - name: Tests et typage mobile
         working-directory: mobile
         run: npm ci && npm run typecheck && npm test
@@ -60,6 +66,9 @@ jobs:
           grep -Fq 'name="navigationBarColor">#00000000' android/app/src/main/res/values/colors.xml
           grep -Fq 'window.isNavigationBarContrastEnforced = false' android/app/src/main/java/fr/manu/alfred/banque/MainActivity.kt
           grep -Fq 'WindowCompat.setDecorFitsSystemWindows(window, false)' android/app/src/main/java/fr/manu/alfred/banque/MainActivity.kt
+          grep -Fq 'add(AlfredPullPackage())' android/app/src/main/java/fr/manu/alfred/banque/MainApplication.kt
+          cmp native/pull/PullGesture.java android/app/src/main/java/fr/manu/alfred/banque/PullGesture.java
+          cmp native/pull/AlfredPullPackage.java android/app/src/main/java/fr/manu/alfred/banque/AlfredPullPackage.java
           grep -Fq 'android:autoVerify="true"' android/app/src/main/AndroidManifest.xml
           grep -Fq 'android:host="alfred.manustrozor.workers.dev"' android/app/src/main/AndroidManifest.xml
           grep -Fq 'android:path="/app/return"' android/app/src/main/AndroidManifest.xml
@@ -89,10 +98,10 @@ jobs:
         run: |
           set -euo pipefail
           A="$ANDROID_HOME/build-tools/36.0.0"
-          APK="Alfred-0.9.4-unsigned.apk"
+          APK="Alfred-0.9.5-unsigned.apk"
           cp mobile/android/app/build/outputs/apk/release/app-release-unsigned.apk "$APK"
           "$A/aapt" dump badging "$APK" > package.txt
-          grep -q "^package: name='fr.manu.alfred.banque' versionCode='39' versionName='0.9.4'" package.txt
+          grep -q "^package: name='fr.manu.alfred.banque' versionCode='40' versionName='0.9.5'" package.txt
           grep -Fxq "application-label:'Alfred'" package.txt
           grep -Eq "^application-icon-[0-9]+:'res/" package.txt
           grep '^application-icon-' package.txt
@@ -129,6 +138,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tag="apk-alfred-0.9.4-${GITHUB_RUN_NUMBER}"
-          gh release create "$tag" Alfred-0.9.4-unsigned.apk{,.sha256} --target "$GITHUB_SHA" --prerelease --latest=false \
-            --title "Alfred 0.9.4 — non signé" --notes "Binaire arm64 non installable avant signature par le propriétaire. Pas une démonstration. Nécessite le service privé et le consentement personnel (bank-worker/README.md). Sans Google Apps Script. Aucun service Cloudflare n’a été déployé."
+          tag="apk-alfred-0.9.5-${GITHUB_RUN_NUMBER}"
+          gh release create "$tag" Alfred-0.9.5-unsigned.apk{,.sha256} --target "$GITHUB_SHA" --prerelease --latest=false \
+            --title "Alfred 0.9.5 — non signé" --notes "Binaire arm64 non installable avant signature par le propriétaire. Pas une démonstration. Nécessite le service privé et le consentement personnel (bank-worker/README.md). Sans Google Apps Script. Aucun service Cloudflare n’a été déployé."
