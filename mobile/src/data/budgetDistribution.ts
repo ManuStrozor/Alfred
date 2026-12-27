@@ -21,6 +21,7 @@ export function budgetDistribution(data:AlfredData,day:string,rules:Record<strin
  const eligible=new Set(portfolio.rows.map(r=>r.account.id));
  const history=new Set(data.bankHistoryOnlyIds??[]);
  const ignored=new Set((data.bankInternalMovements??[]).map(t=>t.id));
+ const transferIds=new Set(data.recurring.filter(f=>f.kind==='transfer').map(f=>f.id));
  const values=new Map<BudgetSliceLabel,{reserved:number;spent:number}>(budgetRules.map(k=>[k,{reserved:0,spent:0}]));
  const category=(rule:BudgetRule|undefined):BudgetSliceLabel=>budgetRules.includes(rule!)?rule!:'À classer';
  const plus=(label:BudgetSliceLabel,field:'reserved'|'spent',amount:number)=>{if(amount<=0)return;const v=values.get(label)??{reserved:0,spent:0};v[field]=assertCents(v[field]+amount);values.set(label,v);};
@@ -32,7 +33,7 @@ export function budgetDistribution(data:AlfredData,day:string,rules:Record<strin
  }
  let spent=0;
  for(const t of data.transactions){
-  if(t.status!=='booked'||t.amountCents>=0||t.date<from||t.date>day||!eligible.has(t.accountId)||history.has(t.id)||ignored.has(t.id)||before.has(t.id))continue;
+  if(t.status!=='booked'||t.amountCents>=0||t.date<from||t.date>day||!eligible.has(t.accountId)||history.has(t.id)||ignored.has(t.id)||before.has(t.id)||t.forecastOccurrenceId&&transferIds.has(t.forecastOccurrenceId.slice(0,t.forecastOccurrenceId.lastIndexOf('@'))))continue;
   const amount=assertCents(-t.amountCents);spent=assertCents(spent+amount);
   const explicit=operationRules[t.id];
   if(budgetRules.includes(explicit!)){plus(category(explicit),'spent',amount);continue;}
