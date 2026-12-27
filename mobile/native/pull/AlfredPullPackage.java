@@ -32,7 +32,11 @@ public final class AlfredPullPackage implements ReactPackage {
     @Override public String getName() { return "AlfredPullSurface"; }
     @Override public ReactViewGroup createViewInstance(ThemedReactContext context) { return new Surface(context); }
     @ReactProp(name="pullEnabled", defaultBoolean=true)
-    public void setPullEnabled(ReactViewGroup view, boolean enabled) { ((Surface)view).pullEnabled = enabled; }
+    public void setPullEnabled(ReactViewGroup view, boolean enabled) { ((Surface)view).setPullEnabled(enabled); }
+    @ReactProp(name="pullTop", defaultFloat=0f)
+    public void setPullTop(ReactViewGroup view, float top) { ((Surface)view).pullTop=top; }
+    @ReactProp(name="pullEpoch", defaultInt=0)
+    public void setPullEpoch(ReactViewGroup view, int epoch) { ((Surface)view).settle(epoch); }
     @Override public Map<String,Object> getExportedCustomDirectEventTypeConstants() {
       Map<String,Object> inherited=super.getExportedCustomDirectEventTypeConstants();
       Map<String,Object> events = inherited==null?new HashMap<>():new HashMap<>(inherited);
@@ -48,7 +52,7 @@ public final class AlfredPullPackage implements ReactPackage {
       super(surface, tag);this.phase=phase;this.distance=distance;this.armed=armed;
     }
     @Override public String getEventName(){return "topAlfredPull";}
-    // Never coalesce a release with a move; preserves ordering of the finger trace.
+    // There is only one bridge event per armed release, never one per move.
     @Override public boolean canCoalesce(){return false;}
     @Override protected WritableMap getEventData(){
       WritableMap data=Arguments.createMap();
@@ -58,8 +62,44 @@ public final class AlfredPullPackage implements ReactPackage {
   private static final class Surface extends ReactViewGroup {
     private final ThemedReactContext reactContext;
     private final PullGesture gesture=new PullGesture();
-    private float startX,startY;
-    private boolean pullEnabled=true;
+    private float startX,startY,pullTop;
+    private boolean pullEnabled=true, awaitingDecision=false;
+    private int pullEpoch;
+    private final PullTrace trace=new PullTrace();
+    private ViewGroup traceHost;
+    void setPullEnabled(boolean enabled){
+      pullEnabled=enabled;
+      if(!enabled&&!awaitingDecision){gesture.cancel();clearTrace();}
+    }
+    void settle(int epoch){
+      if(epoch==pullEpoch)return;
+      pullEpoch=epoch;
+      if(awaitingDecision){awaitingDecision=false;clearTrace();}
+    }
+    private void showTrace(float distance,float density){
+      if(distance<=0){clearTrace();return;}
+      // Direct native parent is the full SafeAreaView screen. The overlay
+      // paints above its children without participating in layout or touch.
+      if(!(getParent() instanceof ViewGroup))return;
+      ViewGroup host=(ViewGroup)getParent();
+      if(traceHost!=host){
+        clearTrace();traceHost=host;
+        host.getOverlay().add(trace);
+      }
+      if(trace.getBounds().width()!=host.getWidth()||trace.getBounds().height()!=host.getHeight())
+        trace.setBounds(0,0,host.getWidth(),host.getHeight());
+      trace.update(distance,pullTop,density);
+    }
+    private void clearTrace(){
+      if(traceHost!=null){traceHost.getOverlay().remove(trace);traceHost=null;}
+    }
+    @Override protected void onDetachedFromWindow(){
+      clearTrace();awaitingDecision=false;gesture.reset();super.onDetachedFromWindow();
+    }
+    @Override protected void onWindowVisibilityChanged(int visibility){
+      super.onWindowVisibilityChanged(visibility);
+      if(visibility!=View.VISIBLE&&gesture!=null){clearTrace();awaitingDecision=false;gesture.reset();}
+    }
     Surface(ThemedReactContext context){super(context);reactContext=context;}
     private ReactScrollView findScroll(View view) {
       if(view instanceof ReactScrollView)return (ReactScrollView)view;
@@ -69,9 +109,11 @@ public final class AlfredPullPackage implements ReactPackage {
       }
       return null;
     }
-    private void emit(String phase,float distance,boolean armed){
+    private boolean emitRelease(float distance){
       EventDispatcher dispatcher=UIManagerHelper.getEventDispatcherForReactTag(reactContext,getId());
-      if(dispatcher!=null)dispatcher.dispatchEvent(new PullEvent(UIManagerHelper.getSurfaceId(this),getId(),phase,Math.max(0,distance),armed));
+      if(dispatcher==null)return false;
+      dispatcher.dispatchEvent(new PullEvent(UIManagerHelper.getSurfaceId(this),getId(),"release",Math.max(0,distance),true));
+      return true;
     }
     @Override public boolean dispatchTouchEvent(MotionEvent event){
       final int action=event.getActionMasked();
@@ -79,7 +121,7 @@ public final class AlfredPullPackage implements ReactPackage {
       if(action==MotionEvent.ACTION_DOWN){
         ReactScrollView scroll=findScroll(this);
         startX=event.getX();startY=event.getY();
-        gesture.down(pullEnabled&&scroll!=null&&!scroll.canScrollVertically(-1)&&scroll.getScrollY()<=1);
+        gesture.down(pullEnabled&&!awaitingDecision&&scroll!=null&&!scroll.canScrollVertically(-1)&&scroll.getScrollY()<=1);
       }
       final float dx=(event.getX()-startX)/density,dy=(event.getY()-startY)/density;
       if(action==MotionEvent.ACTION_MOVE){
@@ -92,17 +134,23 @@ public final class AlfredPullPackage implements ReactPackage {
           NativeGestureUtil.notifyNativeGestureStarted(this,event);
         }
         if(gesture.captured()){
-          emit(next==PullGesture.State.PULLING?"move":"cancel",next==PullGesture.State.PULLING?dy:0,false);
+          if(next==PullGesture.State.PULLING)showTrace(dy,density);else clearTrace();
           return true;
         }
       } else if(action==MotionEvent.ACTION_POINTER_DOWN){
-        gesture.cancel();if(gesture.captured()){emit("cancel",0,false);return true;}
+        gesture.cancel();if(gesture.captured()){clearTrace();return true;}
       } else if(gesture.captured()){
         if(action==MotionEvent.ACTION_UP){
           boolean armed=gesture.release(dy,pullEnabled);
-          emit("release",dy,armed);NativeGestureUtil.notifyNativeGestureEnded(this,event);
+          if(armed){
+            // Keep the last grey frame until the same React commit either
+            // mounts the loading logo (eligible bank claimed) or clears it.
+            awaitingDecision=true;showTrace(dy,density);
+            if(!emitRelease(dy)){awaitingDecision=false;clearTrace();}
+          }else clearTrace();
+          NativeGestureUtil.notifyNativeGestureEnded(this,event);
         }else if(action==MotionEvent.ACTION_CANCEL){
-          gesture.reset();emit("cancel",0,false);NativeGestureUtil.notifyNativeGestureEnded(this,event);
+          gesture.reset();clearTrace();NativeGestureUtil.notifyNativeGestureEnded(this,event);
         }
         return true;
       }

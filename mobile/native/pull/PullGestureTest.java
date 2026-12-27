@@ -22,6 +22,13 @@ public final class PullGestureTest {
     g.down(true);g.move(0,180,1,true);expect(g.move(0,180,2,true)==PullGesture.State.CANCELLED,"multi-touch");
     expect(!g.release(180,true),"multi-touch no refresh");
     g.down(true);g.move(0,180,1,true);expect(!g.release(180,false),"disabled");
-    System.out.println("Native pull gesture: 16 checks passed.");
+    expect(PullGesture.progress(-20)==0f,"reversal hides trace");
+    expect(PullGesture.progress(75)==.5f,"half trace at 75dp");
+    expect(PullGesture.progress(150)==1f&&PullGesture.progress(999)==1f,"full trace clamps");
+    expect(PullGesture.displacement(75)==37.5f,"GAS half-distance");
+    expect(PullGesture.displacement(999)==210f&&PullGesture.displacement(-10)==0f,"translation clamps");
+    expect(Math.abs(PullGesture.logoScale(75)-.9f)<.00001f,"scale follows GAS");
+    expect(PullGesture.logoScale(150)==1f,"full logo size");
+    System.out.println("Native pull gesture and drawing geometry checks passed.");
   }
 }

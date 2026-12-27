@@ -9,7 +9,7 @@
 | `node --test bank-worker/tests/*.test.mjs sandbox/enable-banking/adapter.test.mjs` | Contrats Worker et adaptateur simulé |
 | `python3 bank-worker/tests/activation_test.py` | Activation locale fictive et sans clé/déploiement |
 | `cd bank-worker && npx --yes --package workerd@1.20261223.1 workerd test tests/workerd-compat.capnp` | Régression runtime Cloudflare (versions épinglées à vérifier dans workflow) |
-| `cd mobile && javac -d /tmp/alfred-pull-test native/pull/PullGesture.java native/pull/PullGestureTest.java && java -cp /tmp/alfred-pull-test fr.manu.alfred.banque.PullGestureTest` | Automate natif de traction (0.9.5), sans émulateur |
+| `cd mobile && javac -d /tmp/alfred-pull-test native/pull/PullGesture.java native/pull/PullGestureTest.java && java -cp /tmp/alfred-pull-test fr.manu.alfred.banque.PullGestureTest` | Automate natif et géométrie de traction, sans émulateur |
 | root `npm test` | GAS historique (Jest), si périmètre GAS touché seulement |
 
 Source d'autorité pour la liste exacte : [mobile/package.json](../mobile/package.json) et [enable-banking-cloudflare.yml](../.github/workflows/enable-banking-cloudflare.yml). Les tests Node n'émulent pas l'APK ni la banque réelle ; le workflow exécute aussi wrangler dry-run et serveur HTTPS local avec faux jeton : pas de production. Utiliser uniquement données synthétiques ; aucune activation de consentement réel.

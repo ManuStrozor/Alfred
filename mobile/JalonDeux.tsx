@@ -667,7 +667,9 @@ function Screen() {
   useEffect(()=>{const shown=Keyboard.addListener("keyboardDidShow",()=>setKeyboardOpen(true)),hidden=Keyboard.addListener("keyboardDidHide",()=>setKeyboardOpen(false));return ()=>{shown.remove();hidden.remove();};},[]);
   const repo = useRef<LiveRepository | null>(null), busy = useRef(false);
   const [data,setData] = useState<AlfredData | null>(null), [saving,setSaving] = useState(false);
-  const [pullRefreshing,setPullRefreshing]=useState(false),[pullProgress,setPullProgress]=useState(0);
+  const [{loading:pullRefreshing,epoch:pullEpoch},setPullView]=useState({loading:false,epoch:0});
+  // One render at the bank decision, never one render per touch sample.
+  const settlePull=(loading:boolean)=>setPullView(v=>({loading,epoch:v.epoch+1}));
   const bankRefresh=useRef<BankRefreshHandle>(null),pullInFlight=useRef(false);
   const [prefs,setPrefs]=useState<BudgetPrefs>(()=>budgetPrefs(null));
   useEffect(()=>{if(Platform.OS==='android')NavigationBar.setStyle(prefs.lightTheme?'dark':'light');},[prefs.lightTheme]);
@@ -684,13 +686,13 @@ function Screen() {
   useEffect(()=>{if(!error)return;setLastError(error);const t=setTimeout(()=>setError(''),toastTimeout('error')!);return ()=>clearTimeout(t)},[error]);
   const [day,setDay]=useState(today),lastCalendarDay=useRef<string|null>(null);
   const refresh=async(pull=false)=>{
-    if(!repo.current||busy.current||pullInFlight.current){if(!pullInFlight.current)setPullProgress(0);return;}
+    if(!repo.current||busy.current||pullInFlight.current){if(pull&&!pullInFlight.current)settlePull(false);return;}
     if(pull){
-      pullInFlight.current=true;setPullProgress(0);setNotice('');setError('');
+      pullInFlight.current=true;setNotice('');setError('');
       // Gesture is bank-only. Defer loader until an eligible bank read is claimed.
-      try{const result=await bankRefresh.current?.sync(()=>{setPullRefreshing(true)})??{message:'Aucun compte bancaire à synchroniser.',warning:false};if(result.warning)setError(result.message);else setNotice(result.message);}
+      try{const result=await bankRefresh.current?.sync(()=>settlePull(true))??{message:'Aucun compte bancaire à synchroniser.',warning:false};if(result.warning)setError(result.message);else setNotice(result.message);}
       catch(e){setError(e instanceof Error?e.message:'Lecture bancaire indisponible.');}
-      finally{pullInFlight.current=false;setPullRefreshing(false);setPullProgress(0);}
+      finally{pullInFlight.current=false;settlePull(false);}
       return;
     }
     busy.current=true;setSaving(true);
@@ -731,7 +733,7 @@ function Screen() {
   return <ThemeProvider value={{light:!!prefs.lightTheme,hideAmounts:!!prefs.hideAmounts}}><SafeAreaView edges={['top','left','right']} style={{flex:1,backgroundColor:prefs.lightTheme?'#f8fafc':'#0d0d1a'}}><StatusBar style={prefs.lightTheme?'dark':'light'}/>
     {section!=='home'&&<View style={s.header} onLayout={e=>setHeaderHeight(e.nativeEvent.layout.height)}><View style={{flex:1}}><Text style={s.kicker}>ALFRED</Text><Text accessibilityRole="header" style={s.title}>{currentTitle}</Text></View></View>}
     {showSelector&&<AccountSelector rows={selectorRows} selected={isEstimate?estimateScope:scope} allowAll={!isEstimate} expanded={chooseAccount} onExpand={()=>setChooseAccount(!chooseAccount)} onPick={pick} saving={saving} onLayout={setSelectorHeight}/>}
-    <PullSurface style={{flex:1}} collapsable={false} pullEnabled={!saving&&!keyboardOpen&&!pullRefreshing} onAlfredPull={e=>{const {phase,distance,armed}=e.nativeEvent;if(phase==='move'&&!pullInFlight.current){setPullProgress(distance/150);return;}setPullProgress(0);if(phase==='release'&&armed&&!saving&&!keyboardOpen)void refresh(true);}}>
+    <PullSurface style={{flex:1}} collapsable={false} pullTop={insets.top} pullEpoch={pullEpoch} pullEnabled={!saving&&!keyboardOpen&&!pullRefreshing} onAlfredPull={e=>{if(e.nativeEvent.phase==='release'&&e.nativeEvent.armed){if(!saving&&!keyboardOpen)void refresh(true);else settlePull(false);}}}>
     <ScrollView ref={scroll} style={{flex:1}} contentContainerStyle={[s.page,{paddingBottom:keyboardOpen?24:navHeight+34+insets.bottom}]} keyboardShouldPersistTaps="handled" overScrollMode="never" bounces={false}
       accessibilityActions={[{name:"refresh",label:"Synchroniser les comptes bancaires"}]} onAccessibilityAction={e=>{if(e.nativeEvent.actionName==="refresh"&&!saving)void refresh(true)}}>
       {!data&&(!lastError&&!error?<Text>Ouverture…</Text>:<View style={s.card}><Text accessibilityRole="alert">{error||lastError}</Text><Link label="Réessayer" disabled={saving} run={()=>{void (async()=>{try{if(!repo.current)repo.current=await openLiveRepository();await refresh()}catch(e){setError(e instanceof Error?e.message:'Impossible d’ouvrir le stockage local. Ferme et rouvre Alfred.')}})()}}/></View>)}
@@ -794,7 +796,7 @@ function Screen() {
     {!keyboardOpen&&<View onLayout={e=>setNavHeight(e.nativeEvent.layout.height)} style={[s.nav,{bottom:insets.bottom+10,backgroundColor:prefs.lightTheme?"rgba(255,255,255,0.84)":"rgba(36,36,53,0.82)"}]}>{tabs.map(x=>{const selected=section===x.id||(x.id==='menu'&&['accounts','pockets','operations','plans','analysis','tasks','settings','budget-settings'].includes(section));return <Pressable key={x.id} accessibilityRole="tab" accessibilityLabel={x.label} accessibilityState={{selected}} onPress={()=>navigate(x.id)} style={s.navTab}><NavIcon id={x.id} color={prefs.lightTheme?(selected?'#6366f1':'#64748b'):(selected?'#818cf8':'#aaaabd')}/>{!prefs.hideNavLabels&&<Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={.8} style={[s.navLabel,selected&&s.navSelected]}>{x.label}</Text>}</Pressable>})}</View>}
     {!!lastError&&!error&&<View style={[s.errorRecall,{bottom:keyboardOpen?12:navHeight+insets.bottom+25}]}><Pressable accessibilityRole="button" accessibilityLabel="Consulter la dernière erreur" onPress={()=>Alert.alert('Dernière erreur',lastError,[{text:'Effacer',onPress:()=>setLastError('')},{text:'Fermer',style:'cancel'}])} style={s.recallButton}><Text style={{color:'#ffe1a0',fontWeight:'700'}}>!</Text></Pressable></View>}
     {(error||notice||(saving&&!pullRefreshing))&&<View pointerEvents="box-none" style={[s.toastHost,{top:insets.top+(section==='home'?0:headerHeight)+(showSelector?selectorHeight:0)+8}]}><View accessibilityLiveRegion={error?'assertive':'polite'} style={[s.toast,error?{backgroundColor:'#403222',borderColor:'#ffe1a0'}:{}]}><Text accessibilityRole={error?'alert':undefined} style={{flex:1,color:error?'#ffe1a0':'#ebebf4'}}>{error||notice||'Actualisation…'}</Text>{!saving&&<Pressable accessibilityRole="button" accessibilityLabel="Fermer le message" onPress={()=>{setError('');setNotice('')}} style={{minWidth:44,minHeight:44,alignItems:'center',justifyContent:'center'}}><Text>×</Text></Pressable>}</View></View>}
-    <PullLoader loading={pullRefreshing} progress={pullProgress} top={insets.top}/>
+    <PullLoader loading={pullRefreshing} top={insets.top}/>
   </SafeAreaView></ThemeProvider>;
 
 }
