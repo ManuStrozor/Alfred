@@ -53,3 +53,16 @@ test('swipe left reveals, right closes, diagonal/vertical not captured; bounded 
  assert.equal(shouldSwipe(-10,1),false);assert.equal(shouldSwipe(-30,60),false);assert.equal(shouldSwipe(-30,25),false);assert.equal(shouldSwipe(-40,10),true);
  assert.equal(swipeOffset(false,-900),-100);assert.equal(swipeOffset(true,900),0);assert.equal(swipeShouldOpen(false,-30,0),false);assert.equal(swipeShouldOpen(false,-60,0),true);assert.equal(swipeShouldOpen(true,60,0),false);
 });
+test('several connected banks preserve existing account, pocket, and separately keyed bank operations',async()=>{
+ const {io}=storage(),r=new LiveRepository(io);await r.enableLive();
+ const first=stmt('A','checking','Courant',100000,[{id:'P'.repeat(43),date:day,cents:-1000,label:'Courses'}]);
+ await r.importStatement({...first,institution:'Banque A'});
+ await saveEnvelope(r,'eb:'+first.key,{id:'food',name:'Courses',budget:30000,frequency:'monthly',words:[]},day,true);
+ const second=stmt('B','savings','Livret',500000,[{id:'Q'.repeat(43),date:day,cents:-1000,label:'Courses'}]);
+ await r.importStatement({...second,institution:'Banque B'});
+ await r.importStatement({...first,institution:'Banque A',observedAt:day+'T11:00:00Z'});
+ const reopened=new LiveRepository(io);await reopened.enableLive();
+ const d=await reopened.loadAll(),budget=monthlyBudgetPortfolio(d,day);
+ assert.equal(d.accounts.length,2);assert.equal(d.transactions.length,2);
+ assert.equal(budget.available,70000);assert.equal(budget.savings,500000);assert.equal(budget.reserved,30000);
+});

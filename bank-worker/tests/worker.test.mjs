@@ -41,3 +41,55 @@ test('custom historical request exact inclusive dates across 2+ years, no balanc
 });
 
 test('account kind is an allowlist, never forwards arbitrary bank data',()=>{assert.equal(bankAccountKind('SVGS'),'savings');assert.equal(bankAccountKind('CACC'),'checking');assert.equal(bankAccountKind(undefined),'unknown');assert.equal(bankAccountKind('PERSONAL_SECRET'),'unknown');});
+
+test('two independent authorizations, stable identities, legacy isolation, encrypted state and targeted renewal',async()=>{
+ const f=fixture(),base=f.obj.context.bind(f.obj),bank2='Deuxième banque fictive',sid2=randomUUID(),uid2=randomUUID();
+ let bank=f.bank,empty=false,expired=false,fail=false;
+ f.obj.context=()=>{const c=base(),old=c.transport;c.transport=async(url,opt)=>{
+ const u=new URL(url),p=u.pathname;
+ if(p==='/aspsps'){const j=await(await old(url,opt)).json();j.aspsps.push({name:bank2,country:'FR',maximum_consent_validity:86400,logo:'https://enablebanking.com/brands/FR/Deuxieme%20banque/'});return Response.json(j);}
+ if(p==='/auth'){bank=JSON.parse(opt.body).aspsp.name;return old(url,opt);}
+ if(p==='/sessions'&&bank===bank2){f.calls.push([p,opt.method]);return Response.json({session_id:sid2,aspsp:{name:bank2,country:'FR'},accounts:empty?[]:[{uid:uid2,identification_hash:'synthetic',currency:'EUR',name:'Compte test'}],access:{valid_until:new Date(Date.now()+(expired?-1:86400000)).toISOString()}});}
+ if(p==='/sessions/'+sid2&&opt.method==='delete'){f.calls.push([p,opt.method]);return new Response(null,{status:204});}
+ if(p.includes(uid2)&&fail)return new Response('private',{status:429});
+ return old(url,opt);
+ };return c};
+ const modern=(a,arg={})=>f.call(a,{protocol:2,...arg}),json=async p=>await(await p).json();
+ async function authorize(b,legacy=false){const call=legacy?f.call:modern;assert.equal((await call('begin',{bank:b})).status,200);const state=f.calls.filter(x=>x[0]==='/auth').at(-1)[2].state;assert.equal((await f.ret(state)).status,200);return json(call('finish'));}
+ const old=await authorize(f.bank,true),k1=old.accounts[0].key;
+ assert.equal((await json(modern('status'))).connections[0].accounts[0].key,k1);
+ assert.equal((await modern('begin',{bank:bank2})).status,200);
+ const state=f.calls.filter(x=>x[0]==='/auth').at(-1)[2].state;
+ assert.deepEqual(await json(modern('begin',{bank:bank2})),{error:'PENDING'});
+ assert.equal((await f.ret('X'.repeat(43))).status,400);
+ assert.equal((await f.ret(state)).status,200);
+ assert.equal((await json(f.call('finish'))).institution,f.bank);
+ const both=await json(modern('finish'));assert.equal(both.connections.length,2);
+ const second=both.connections.find(b=>b.institution===bank2),k2=second.accounts[0].key;
+ assert.notEqual(k1,k2);assert.ok(second.logo.startsWith('https://enablebanking.com/brands/FR/'));
+ assert.ok(!JSON.stringify([...f.kv]).includes(sid2));assert.ok(!JSON.stringify(both).includes(uid2));
+ assert.deepEqual(await json(f.call('sync',{key:k2})),{error:'NO_SESSION'});
+ assert.deepEqual(await json(modern('sync',{institution:f.bank,key:k2})),{error:'NO_SESSION'});
+ const a=await json(modern('sync',{institution:f.bank,key:k1})),b=await json(modern('sync',{institution:bank2,key:k2}));
+ assert.equal(a.balance,b.balance);assert.notEqual(a.entries[0].id,b.entries[0].id);
+ fail=true;assert.deepEqual(await json(modern('sync',{institution:bank2,key:k2})),{error:'PROVIDER_429'});
+ assert.equal((await json(modern('sync',{institution:f.bank,key:k1}))).balance,a.balance);fail=false;
+ assert.equal((await json(modern('history',{institution:bank2,key:k2,from:'2024-01-01',to:'2024-01-02'}))).historyOnly,true);
+ const rem=await json(modern('revoke',{institution:bank2}));assert.equal(rem.connections.length,1);assert.equal(rem.connections[0].accounts[0].key,k1);
+ assert.equal(f.calls.filter(x=>x[0]==='/sessions/'+f.sid).length,0);
+ const renewed=await authorize(bank2);assert.equal(renewed.connections.find(x=>x.institution===bank2).accounts[0].key,k2);
+ assert.equal((await json(f.call('revoke'))).status,'none');
+ assert.equal((await json(modern('status'))).connections[0].institution,bank2);
+ assert.deepEqual(await json(f.call('begin',{bank:f.bank})),{error:'REVOKE_FIRST'});
+ await modern('revoke',{institution:bank2});
+ empty=true;assert.deepEqual(await authorize(bank2),{error:'ACCOUNT_NOT_LINKED'});
+ const missing=await json(modern('status'));assert.equal(missing.connections[0].status,'expired');assert.equal(missing.connections[0].accounts.length,0);
+ await modern('revoke',{institution:bank2});empty=false;expired=true;
+ assert.deepEqual(await authorize(bank2),{error:'SESSION'});assert.equal((await json(modern('status'))).connections[0].status,'expired');
+});
+
+test('logo allowlist only official public brand paths',async()=>{
+ const {bankLogo}=await import('../worker.mjs');
+ assert.equal(bankLogo('https://enablebanking.com/brands/FR/Revolut/'),'https://enablebanking.com/brands/FR/Revolut/');
+ for(const url of ['https://evil.invalid/brands/FR/Revolut/','https://enablebanking.com/cp/applications','https://enablebanking.com/brands/FR/Revolut/?token=secret','https://name:pw@enablebanking.com/brands/FR/Revolut/','https://enablebanking.com/brands/FR/a%2fb/','http://enablebanking.com/brands/FR/Revolut/'])assert.equal(bankLogo(url),null);
+});

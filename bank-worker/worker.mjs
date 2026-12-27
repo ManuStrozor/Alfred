@@ -39,7 +39,7 @@ const hash=async s=>b64(await crypto.subtle.digest('SHA-256',te.encode(s)));
 const random=()=>b64(crypto.getRandomValues(new Uint8Array(32)));
 const uuid=/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i;
 const tokenRE=/^[a-zA-Z0-9_-]{43}$/;
-const methods=new Set(['status','banks','begin','finish','sync','history','revoke']);
+const methods=new Set(['status','banks','begin','finish','sync','history','revoke','cancel']);
 const headers={'Cache-Control':'no-store, private','Pragma':'no-cache','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'"};
 const reply=(s,code=200)=>Response.json(s,{status:code,headers});
 const fail=(code)=>reply({error:code},code===401?401:400);
@@ -61,12 +61,94 @@ async function load(c,k){const v=await c.db.get(k);if(!v)return null;return JSON
 async function save(c,k,value){if(!value){await c.db.delete(k);return;}const iv=crypto.getRandomValues(new Uint8Array(12));const data=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:te.encode(k)},await aes(c.env),te.encode(JSON.stringify(value)));await c.db.put(k,{iv:b64(iv),v:b64(data)});}
 async function production(c){const a=await api(c,'/application');valid(a.kid===c.env.EB_APP_ID&&a.environment==='PRODUCTION'&&a.active===true&&a.services?.includes('AIS'),'NOT_PRODUCTION');valid(a.redirect_urls?.includes(c.cb),'CALLBACK_MISSING');}
 async function banks(c){const v=await api(c,'/aspsps?country=FR&service=AIS&psu_type=personal');return v.aspsps.filter(a=>a.country==='FR'&&typeof a.name==='string'&&!a.sandbox&&!/mock|sandbox/i.test(a.name));}
-async function begin(c,bank){valid(!await load(c,'session'),'REVOKE_FIRST');await production(c);const a=(await banks(c)).find(x=>x.name===bank);valid(a,'BANK');const sec=Math.min(86400,Number(a.maximum_consent_validity)||86400);valid(sec>600);const until=Date.now()+(sec-60)*1000,state=random();const r=await api(c,'/auth','post',{access:{valid_until:new Date(until).toISOString(),balances:true,transactions:true},aspsp:{name:a.name,country:'FR'},state,redirect_url:c.cb,psu_type:'personal'});valid(/^https:\/\/(?:auth|tilisy)\.enablebanking\.com\/ais\/[^\s\\#]+$/.test(r.url),'BANK_URL');const deadline=Date.now()+600000;await save(c,'pending',{stateHash:await hash(state),bank:a.name,deadline,until});await c.db.setAlarm(deadline+1000);return {url:r.url};}
-async function callback(c,q){const p=await load(c,'pending');valid(p&&!p.code&&p.deadline>Date.now()&&strEQ(p.stateHash,await hash(q.get('state')||'')),'STATE');if(q.has('error')){await save(c,'pending',null);return false;}const code=q.get('code');valid(typeof code==='string'&&code.length>0&&code.length<2049,'CODE');delete p.stateHash;p.code=code;await save(c,'pending',p);return true;}
-// Only coarse type, no proprietary product names or personal metadata.
+// Keep the deployed encrypted primary session at its original key. Additional
+// connections have their own bounded encrypted collection; old clients never see them.
+const maxBanks=12;
+const multi=arg=>arg.protocol===2;
+export function bankLogo(value){
+ if(typeof value!=='string'||value.length>512)return null;
+ try{const u=new URL(value);return u.protocol==='https:'&&u.hostname==='enablebanking.com'&&!u.username&&!u.password&&!u.port&&!u.search&&!u.hash&&/^\/brands\/FR\/[^/]+\/$/.test(u.pathname)&&!/%(?:2f|5c|00|0a|0d)/i.test(u.pathname)?u.href:null;}catch{return null;}
+}
+async function sessions(c){
+ const primary=await load(c,'session'),extra=await load(c,'extra_sessions')||[];
+ valid(Array.isArray(extra)&&extra.length<=maxBanks,'SESSION');
+ const all=[...(primary?[primary]:[]),...extra];
+ valid(all.length<=maxBanks&&new Set(all.map(x=>x.bank)).size===all.length,'SESSION');
+ return {primary,extra,all};
+}
+async function pending(c){
+ for(const k of ['pending','pending_multi']){
+  const p=await load(c,k);if(p&&p.deadline>Date.now())return {k,p};if(p)await save(c,k,null);
+ }
+ return null;
+}
+async function begin(c,bank,arg){
+ const ss=await sessions(c),modern=multi(arg);
+ valid(modern?!ss.all.some(x=>x.bank===bank):!ss.all.length,'REVOKE_FIRST');
+ valid(ss.all.length<maxBanks,'BANK_LIMIT');
+ valid(!await pending(c),'PENDING');
+ await production(c);const a=(await banks(c)).find(x=>x.name===bank);valid(a,'BANK');
+ const sec=Math.min(86400,Number(a.maximum_consent_validity)||86400);valid(sec>600);
+ const until=Date.now()+(sec-60)*1000,state=random();
+ const r=await api(c,'/auth','post',{access:{valid_until:new Date(until).toISOString(),balances:true,transactions:true},aspsp:{name:a.name,country:'FR'},state,redirect_url:c.cb,psu_type:'personal'});
+ valid(/^https:\/\/(?:auth|tilisy)\.enablebanking\.com\/ais\/[^\s\\#]+$/.test(r.url),'BANK_URL');
+ const deadline=Date.now()+600000;await save(c,modern?'pending_multi':'pending',{stateHash:await hash(state),bank:a.name,logo:bankLogo(a.logo),deadline,until});await c.db.setAlarm(deadline+1000);return {url:r.url};
+}
+async function callback(c,q){
+ const pp=await pending(c);const p=pp?.p;
+ valid(p&&!p.code&&strEQ(p.stateHash,await hash(q.get('state')||'')),'STATE');
+ if(q.has('error')){await save(c,pp.k,null);return false;}
+ const code=q.get('code');valid(typeof code==='string'&&code.length>0&&code.length<2049,'CODE');
+ delete p.stateHash;p.code=code;await save(c,pp.k,p);return true;
+}
 export function bankAccountKind(v){return v==='SVGS'?'savings':v==='CACC'?'checking':'unknown';}
-async function finish(c){const p=await load(c,'pending');if(!p||!p.code||p.deadline<=Date.now())return;valid(!await load(c,'session'),'REVOKE_FIRST');await save(c,'pending',null);const s=await api(c,'/sessions','post',{code:p.code});valid(uuid.test(s.session_id),'SESSION');const sn={id:s.session_id,until:0,bank:p.bank,accounts:[]};await save(c,'session',sn);valid(s.aspsp?.name===p.bank&&s.aspsp.country==='FR'&&s.psu_type!=='business','SESSION');sn.until=Math.min(p.until,Date.parse(s.access?.valid_until));valid(sn.until>Date.now(),'SESSION');const seen=new Set();for(const a of s.accounts||[]){if(a.currency!=='EUR'||!uuid.test(a.uid)||!a.identification_hash)continue;const key=await hash('FR|'+p.bank+'|'+a.identification_hash);valid(!seen.has(key),'ACCOUNT');seen.add(key);const suffix=String(a.account_id?.iban||'').slice(-4);sn.accounts.push({key,uid:a.uid,currency:'EUR',accountKind:bankAccountKind(a.cash_account_type),label:((a.name||'Compte en euros').slice(0,55))+(suffix?' · '+suffix:'')});}valid(sn.accounts.length&&sn.accounts.length<=18,'ACCOUNT');await save(c,'session',sn);}
-async function status(c){const s=await load(c,'session');return s?{status:s.until>Date.now()?'active':'expired',institution:s.bank,until:s.until,accounts:s.accounts.map(({key,label,currency,accountKind})=>({key,label,currency,...(accountKind?{accountKind}:{})}))}:{status:'none',accounts:[]};}
+async function finish(c,arg){
+ const pp=await pending(c);if(!pp?.p.code||(!multi(arg)&&pp.k!=='pending'))return;
+ const p=pp.p,ss=await sessions(c);
+ valid(!ss.all.some(x=>x.bank===p.bank)&&ss.all.length<maxBanks,'REVOKE_FIRST');
+ await save(c,pp.k,null);
+ const s=await api(c,'/sessions','post',{code:p.code});valid(uuid.test(s.session_id),'SESSION');
+ // Persist a revocable placeholder first, so a malformed provider response cannot orphan an authorization.
+ // It contains no usable account until the complete response is validated.
+ const sn={id:s.session_id,until:0,bank:p.bank,logo:p.logo||null,accounts:[]};
+ const put=async row=>ss.primary||ss.extra.length?save(c,'extra_sessions',[...ss.extra,row]):save(c,'session',row);
+ await put(sn);
+ valid(s.aspsp?.name===p.bank&&s.aspsp.country==='FR'&&s.psu_type!=='business','SESSION');
+ sn.until=Math.min(p.until,Date.parse(s.access?.valid_until));valid(sn.until>Date.now(),'SESSION');
+ const seen=new Set(ss.all.flatMap(x=>x.accounts.map(a=>a.key)));
+ for(const a of s.accounts||[]){
+  if(a.currency!=='EUR'||!uuid.test(a.uid)||!a.identification_hash)continue;
+  const key=await hash('FR|'+p.bank+'|'+a.identification_hash);valid(!seen.has(key),'ACCOUNT');seen.add(key);
+  const suffix=String(a.account_id?.iban||'').slice(-4);
+  sn.accounts.push({key,uid:a.uid,currency:'EUR',accountKind:bankAccountKind(a.cash_account_type),label:((a.name||'Compte en euros').slice(0,55))+(suffix?' · '+suffix:'')});
+ }
+ valid(sn.accounts.length,'ACCOUNT_NOT_LINKED');valid(sn.accounts.length<=18,'ACCOUNT');await put(sn);
+}
+const summary=s=>({status:s.until>Date.now()?'active':'expired',institution:s.bank,until:s.until,accounts:s.accounts.map(({key,label,currency,accountKind})=>({key,label,currency,...(accountKind?{accountKind}:{})}))});
+async function status(c,arg){
+ const ss=await sessions(c);
+ if(!multi(arg))return ss.primary?summary(ss.primary):{status:'none',accounts:[]};
+ const pp=await pending(c);
+ return {protocol:2,connections:ss.all.map(s=>({...summary(s),logo:bankLogo(s.logo)})),pending:pp?{institution:pp.p.bank,ready:!!pp.p.code}:null};
+}
+async function accountSession(c,arg){
+ const ss=await sessions(c);
+ const selected=multi(arg)?ss.all.find(s=>s.bank===arg.institution):ss.primary;
+ const a=selected?.accounts.find(x=>x.key===arg.key);
+ valid(a&&selected.until>Date.now(),'NO_SESSION');
+ return {s:selected,a};
+}
+async function revoke(c,arg){
+ const ss=await sessions(c);
+ if(multi(arg))valid(typeof arg.institution==='string'&&ss.all.some(s=>s.bank===arg.institution),'BANK');
+ const s=multi(arg)?ss.all.find(x=>x.bank===arg.institution):ss.primary;
+ if(s){await api(c,'/sessions/'+s.id,'delete');
+  if(s===ss.primary)await save(c,'session',null);else{const next=ss.extra.filter(x=>x!==s);await save(c,'extra_sessions',next.length?next:null);}
+ }
+ const pp=await pending(c);
+ if(pp&&(multi(arg)?pp.p.bank===s?.bank:pp.k==='pending'))await save(c,pp.k,null);
+ return status(c,arg);
+}
 function cents(b){valid(b?.currency==='EUR'&&typeof b.amount==='string'&&/^-?\d{1,12}(?:\.\d{1,2})?$/.test(b.amount),'AMOUNT');const [w,f='']=b.amount.replace('-','').split('.');return (b.amount.startsWith('-')?-1:1)*(Number(w)*100+Number(f.padEnd(2,'0')));}
 const dateRe=/^\d{4}-\d{2}-\d{2}$/;
 const aliases={ITAV:'ITAV',CLAV:'CLAV',ITBD:'ITBD',CLBD:'CLBD',InterimAvailable:'ITAV',interimAvailable:'ITAV',ClosingAvailable:'CLAV',closingAvailable:'CLAV',InterimBooked:'ITBD',interimBooked:'ITBD',ClosingBooked:'CLBD',closingBooked:'CLBD'};
@@ -118,7 +200,7 @@ async function readRows(c,s,a,day,end,metadata){
  throw Error('VOLUME');
 }
 async function sync(c,arg){
- const s=await load(c,'session'),a=s?.accounts.find(x=>x.key===arg.key);valid(a&&s.until>Date.now(),'NO_SESSION');
+ const {s,a}=await accountSession(c,arg);
  const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Paris'}).format(new Date()),day=arg.from||new Date(Date.parse(today)-29*864e5).toISOString().slice(0,10);
  valid(civil(day)&&day<=today&&Date.parse(day)>=Date.parse(today)-89*864e5,'RANGE');
  const path='/accounts/'+a.uid;valid(arg.balanceMode===undefined||arg.balanceMode==='available','BALANCE');
@@ -128,7 +210,7 @@ async function sync(c,arg){
 }
 // Historical read does not call balances or return a balance at the requested end.
 async function history(c,arg){
- const s=await load(c,'session'),a=s?.accounts.find(x=>x.key===arg.key);valid(a&&s.until>Date.now(),'NO_SESSION');
+ const {s,a}=await accountSession(c,arg);
  const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Paris'}).format(new Date()),{from,to}=arg;
  valid(civil(from)&&civil(to)&&from>='0001-01-01'&&from<=to&&to<=today,'RANGE');
  const entries=await readRows(c,s,a,from,to,true);
@@ -138,13 +220,21 @@ export class BankOwner {
  constructor(ctx,env){this.ctx=ctx;this.env=env;this.queue=Promise.resolve();}
  serialized(fn){const run=this.queue.then(fn,fn);this.queue=run.catch(()=>{});return run;}
  context(){return {env:this.env,db:this.ctx.storage,cb:www(this.env)+'/callback'};}
- async alarm(){return this.serialized(async()=>{const c=this.context(),p=await load(c,'pending');if(p&&p.deadline<=Date.now())await save(c,'pending',null);});}
+ async alarm(){return this.serialized(async()=>{const c=this.context();await pending(c);});}
  async fetch(req){return this.serialized(async()=>{const c=this.context(),action=route(req,this.env);
- if(action==='callback'){let ok=false;try{ok=await callback(c,new URL(req.url).searchParams);}catch{}return new Response(ok?'Retour reçu. Reviens dans Alfred et touche « Actualiser les comptes ».':'Retour expiré, inconnu ou refusé. Retourne dans Alfred.',{status:ok?200:400,headers:{...headers,'Content-Type':'text/plain; charset=utf-8'}});}
+ if(action==='callback'){let ok=false;try{ok=await callback(c,new URL(req.url).searchParams);}catch{}return new Response(ok?'Retour reçu. Reviens dans Alfred pour terminer la connexion.':'Retour expiré, inconnu ou refusé. Retourne dans Alfred.',{status:ok?200:400,headers:{...headers,'Content-Type':'text/plain; charset=utf-8'}});}
  if(!action||!await authenticated(req,this.env))return fail(401);
- try{const arg=await body(req);let result;
- switch(action){case 'status':result=await status(c);break;case 'finish':await finish(c);result=await status(c);break;case 'banks':await production(c);result={banks:(await banks(c)).map(x=>x.name).sort()};break;case 'begin':result=await begin(c,arg.bank);break;case 'sync':result=await sync(c,arg);break;case 'history':result=await history(c,arg);break;case 'revoke':{const s=await load(c,'session');if(s)await api(c,'/sessions/'+s.id,'delete');await save(c,'session',null);await save(c,'pending',null);result=await status(c);break;}default:return fail(400);}
+ try{const arg=await body(req);valid(arg&&typeof arg==='object'&&(arg.protocol===undefined||arg.protocol===2),'REQUEST');let result;
+ switch(action){case 'status':result=await status(c,arg);break;
+ case 'finish':await finish(c,arg);result=await status(c,arg);break;
+ case 'banks':{await production(c);const list=await banks(c);result={banks:list.map(x=>x.name).sort(),...(multi(arg)?{institutions:list.map(x=>({name:x.name,logo:bankLogo(x.logo)}))}:{})};break;}
+ case 'begin':result=await begin(c,arg.bank,arg);break;
+ case 'sync':result=await sync(c,arg);break;
+ case 'history':result=await history(c,arg);break;
+ case 'revoke':result=await revoke(c,arg);break;
+ case 'cancel':{valid(multi(arg),'REQUEST');const pp=await pending(c);if(pp&&pp.p.bank===arg.institution){valid(!pp.p.code,'PENDING');await save(c,pp.k,null);}result=await status(c,arg);break;}
+ default:return fail(400);}
  return reply(result);
- }catch(e){let code=String(e?.message||'');if(!/^(?:CONFIG|NOT_PRODUCTION|CALLBACK_MISSING|REVOKE_FIRST|BANK|BANK_URL|SESSION|ACCOUNT|NO_SESSION|RANGE|BALANCE|PAGE|REFERENCE|VOLUME|PROVIDER_\d{3})$/.test(code))code='UNAVAILABLE';return reply({error:code},422);}
+ }catch(e){let code=String(e?.message||'');if(!/^(?:CONFIG|NOT_PRODUCTION|CALLBACK_MISSING|REVOKE_FIRST|BANK_LIMIT|PENDING|BANK|BANK_URL|SESSION|ACCOUNT_NOT_LINKED|ACCOUNT|NO_SESSION|RANGE|BALANCE|PAGE|REFERENCE|VOLUME|PROVIDER_\d{3})$/.test(code))code='UNAVAILABLE';return reply({error:code},422);}
  });}
 }
