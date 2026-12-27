@@ -19,7 +19,7 @@
 ## Tables bancaires locales (préfixe mb_)
 - `mb_watermark` : début de suivi et dernière date de lecture valide ; `mb_available_balance` : instantané indépendant, type/date/heure et date OTHR connue ou non.
 - `mb_reconcile_state` : observations ambiguës, occurrences/alias et décisions locales par compte ; cascade avec le compte. Une empreinte candidate n'est pas une identité bancaire.
-- `mb_history_only` : opérations historiques hors horizon comptable ; `mb_reference_gap` : période incomplète à reprendre ; `mb_bank_sync_rate` : dernier essai par clé.
+- `mb_history_only` : opérations historiques hors horizon comptable ; `mb_reference_gap` : période incomplète à reprendre ; colonne additive `observation_gap` (0.9.7), compteurs de normalisation sans donnée brute ; `mb_bank_sync_rate` : dernier essai par clé.
 - `mb_transaction_metadata`, `mb_pocket_movement_rules`, `mb_pocket_movements`, `mb_custom_movement_rules`, `mb_custom_movement_marks` : classification réversible ; opérations masquées rendues séparément dans `bankInternalMovements`, jamais détruites.
 - `mb_removed_accounts` : empêche une résynchronisation automatique de recréer un compte supprimé ; `mb_test_copies` : copies fictives isolées et sans effet réel.
 

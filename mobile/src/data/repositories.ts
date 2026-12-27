@@ -23,12 +23,12 @@ import { dueOpenings, type CalendarOpening } from './calendarPeriods.ts';
 import { planMonthly } from './monthly.ts';
 import type { MonthlyRenewal } from './monthly.ts';
 
-import type {ReconcileState} from './bankReconcile.ts';
+import type {ReconcileState,ObservationGap} from './bankReconcile.ts';
 export type BankBalanceReference={amountCents:number;asOf:string;observedAt:string;balanceType:'ITAV'|'CLAV'|'ITBD'|'CLBD'|'XPCD'|'OTHR';referenceDateKnown?:boolean};
 export interface AlfredData {
   bankBalanceReferences?:Record<string,BankBalanceReference>;
   bankReconciliation?:Record<string,ReconcileState>;
-  bankReferenceGaps?:Record<string,{from:string;to:string;missing:number;ambiguous:number;withheld:number}>;
+  bankReferenceGaps?:Record<string,{from:string;to:string;missing:number;ambiguous:number;withheld:number;observationGap?:ObservationGap}>;
   /** Confirmed internal bank movements kept for continuity and actual balance only. */
   bankInternalMovements?:Transaction[];
   /** Rows from a custom date read, not yet reconciled against a live balance. */

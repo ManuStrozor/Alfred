@@ -8,7 +8,7 @@ const forbidden=/credential|password|token|secret|authorization|signature|sessio
 const classifier=/(code|type|category|status|purpose|description|classification|kind|method|channel|indicator)$/i;
 export function classificationMetadata(t){
  const out={};let characters=0;
- const add=(path,v)=>{if(Object.keys(out).length>=80||characters+path.length+String(v).length>4096)return;
+ const add=(path,v)=>{if(!['string','boolean','number'].includes(typeof v))return;if(Object.keys(out).length>=80||characters+path.length+String(v).length>4096)return;
   characters+=path.length+String(v).length;
   if(typeof v==='string'&&v.length<=250&&!/[\u0000-\u001f]/.test(v))out[path]=v;
   else if(typeof v==='boolean'||(typeof v==='number'&&Number.isSafeInteger(v)))out[path]=v;
@@ -60,7 +60,7 @@ function route(req,e){
 export default {async fetch(req,e){try{const a=route(req,e);if(!a)return new Response('Not found',{status:404,headers});if(a==='assetlinks')return reply(assetLinks);if(a==='appReturn')return returnPage();if(a!=='callback'&&!(await authenticated(req,e)))return fail(401);return await e.OWNER.get(e.OWNER.idFromName('single-owner-v1')).fetch(req);}catch{return fail(400);}}};
 async function body(req){const reader=req.body?.getReader();if(!reader)return {};let n=0,s='';const dec=new TextDecoder();while(true){const {value,done}=await reader.read();if(done)break;n+=value.length;if(n>2048){await reader.cancel();throw Error('REQUEST');}s+=dec.decode(value,{stream:true});}return JSON.parse(s+dec.decode());}
 async function jwt(e){valid(uuid.test(e.EB_APP_ID),'CONFIG');const pem=e.EB_PRIVATE_KEY||'';valid(pem.includes('-----BEGIN PRIVATE KEY-----'),'CONFIG');const bits=pem.replace(/-----[^\n]+?-----/g,'').replace(/\s/g,'');const key=await crypto.subtle.importKey('pkcs8',un64(bits),{name:'RSASSA-PKCS1-v1_5',hash:'SHA-256'},false,['sign']);const now=Math.floor(Date.now()/1000),part=v=>b64(te.encode(JSON.stringify(v)));const msg=part({alg:'RS256',typ:'JWT',kid:e.EB_APP_ID})+'.'+part({iss:'enablebanking.com',aud:'api.enablebanking.com',iat:now,exp:now+120});return msg+'.'+b64(await crypto.subtle.sign('RSASSA-PKCS1-v1_5',key,te.encode(msg)));}
-async function api(c,path,method='get',data){c.jwt??=await jwt(c.env);const res=await (c.transport||fetch)('https://api.enablebanking.com'+path,{method,headers:{Authorization:'Bearer '+c.jwt,Accept:'application/json','Content-Type':'application/json'},...(data?{body:JSON.stringify(data)}:{}),redirect:'error',signal:AbortSignal.timeout(15000)});if(method==='delete'&&res.status===404)return null;valid(res.ok,'PROVIDER_'+res.status);return method==='delete'?null:res.json();}
+async function api(c,path,method='get',data){c.phase=path.endsWith('/balances')?'balances':path.includes('/transactions')?'transactions':path.startsWith('/sessions')?'sessions':path.startsWith('/aspsps')?'banks':path==='/auth'?'auth':path==='/application'?'application':'unknown';c.jwt??=await jwt(c.env);const res=await (c.transport||fetch)('https://api.enablebanking.com'+path,{method,headers:{Authorization:'Bearer '+c.jwt,Accept:'application/json','Content-Type':'application/json'},...(data?{body:JSON.stringify(data)}:{}),redirect:'error',signal:AbortSignal.timeout(15000)});if(method==='delete'&&res.status===404)return null;valid(res.ok,'PROVIDER_'+res.status);return method==='delete'?null:res.json();}
 async function aes(e){valid(tokenRE.test(e.STATE_KEY||''),'CONFIG');return crypto.subtle.importKey('raw',un64(e.STATE_KEY),'AES-GCM',false,['encrypt','decrypt']);}
 async function load(c,k){const v=await c.db.get(k);if(!v)return null;return JSON.parse(td.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:un64(v.iv),additionalData:te.encode(k)},await aes(c.env),un64(v.v))));}
 async function save(c,k,value){if(!value){await c.db.delete(k);return;}const iv=crypto.getRandomValues(new Uint8Array(12));const data=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:te.encode(k)},await aes(c.env),te.encode(JSON.stringify(value)));await c.db.put(k,{iv:b64(iv),v:b64(data)});}
@@ -196,21 +196,36 @@ export function selectBankBalance(raw,today,preferAvailable,allowInstant=false,a
 }
 
 // A single complete bounded read. No synthetic data, retries or partial pages.
-async function readRows(c,s,a,day,end,metadata,referenceGap=false,reconcile=false){
- const path='/accounts/'+a.uid,rows=new Map(),seen=new Set(),duplicates=new Map();let cursor='',total=0,missing=0;const observations=[],referenceCounts=new Map();
- const fingerprintKey=reconcile?await crypto.subtle.importKey('raw',un64(c.env.STATE_KEY),{name:'HMAC',hash:'SHA-256'},false,['sign']):null;
+const reconcileMode=arg=>multi(arg)&&(arg.reconcileVersion===1||arg.reconcileVersion===2)?arg.reconcileVersion:0;
+async function readRows(c,s,a,day,end,metadata,referenceGap=false,reconcile=0){
+ const path='/accounts/'+a.uid,rows=new Map(),seen=new Set(),duplicates=new Map();let cursor='',total=0,missing=0;const observations=[],referenceCounts=new Map();const observationGap={withheld:0,missingDate:0,invalidDate:0,invalidAmount:0,invalidDirection:0,invalidStatus:0};
+ const quarantine=reason=>{observationGap.withheld++;observationGap[reason]++;};
+ c.phase='transactions';let fingerprintKey=null;if(reconcile){try{fingerprintKey=await crypto.subtle.importKey('raw',un64(c.env.STATE_KEY),{name:'HMAC',hash:'SHA-256'},false,['sign']);}catch{throw Error(reconcile===2?'OBSERVATION_CRYPTO':'UNAVAILABLE');}}
  for(let i=0;i<35;i++){
   valid(s.until>Date.now(),'NO_SESSION');
   const q='?transaction_status=BOOK&date_from='+day+'&date_to='+end+(cursor?'&continuation_key='+encodeURIComponent(cursor):'');
   const p=await api(c,path+'/transactions'+q);valid(Array.isArray(p.transactions),'PAGE');
   for(const t of p.transactions){
-   valid(typeof t.status==='string','ENTRY');if(t.status!=='BOOK')continue;
+   if(reconcile===2&&typeof t?.status!=='string'){valid(++total<=3000,'VOLUME');quarantine('invalidStatus');continue;}
+   valid(typeof t?.status==='string','ENTRY');if(t.status!=='BOOK')continue;
    const usable=typeof t.entry_reference==='string'&&t.entry_reference.trim().length>0&&t.entry_reference.length<=512;
    if(reconcile){valid(++total<=3000,'VOLUME');}else if(referenceGap){valid(++total<=3000,'VOLUME');if(!usable){missing++;continue;}}else valid(usable,'REFERENCE');
-   const date=t.booking_date,amt=cents(t.transaction_amount);
-   valid(civil(date)&&date>=day&&date<=end&&amt>=0&&['CRDT','DBIT'].includes(t.credit_debit_indicator),'ENTRY');
-   const id=usable?await hash(a.key+'|'+t.entry_reference):null,counter=t.credit_debit_indicator==='DBIT'?t.creditor:t.debtor;
-   const row={id,date,cents:amt*(t.credit_debit_indicator==='DBIT'?-1:1),label:String(t.remittance_information?.[0]||counter?.name||'Opération bancaire').slice(0,130),...(metadata?{metadata:classificationMetadata(t)}:{})};
+   const id=usable?await hash(a.key+'|'+t.entry_reference):null;
+   if(reconcile===2&&id)referenceCounts.set(id,(referenceCounts.get(id)||0)+1);
+   let date=t.booking_date,dateSource='booking',amt;
+   if(reconcile===2){
+    const inRange=d=>civil(d)&&d>=day&&d<=end;
+    if(date==null||date===''){
+     if(inRange(t.transaction_date)){date=t.transaction_date;dateSource='transaction';}
+     else if(inRange(t.value_date)){date=t.value_date;dateSource='value';}
+     else{quarantine('missingDate');continue;}
+    }else if(!inRange(date)){quarantine('invalidDate');continue;}
+    try{amt=cents(t.transaction_amount);}catch{quarantine('invalidAmount');continue;}
+    if(amt<0){quarantine('invalidAmount');continue;}
+    if(!['CRDT','DBIT'].includes(t.credit_debit_indicator)){quarantine('invalidDirection');continue;}
+   }else{amt=cents(t.transaction_amount);valid(civil(date)&&date>=day&&date<=end&&amt>=0&&['CRDT','DBIT'].includes(t.credit_debit_indicator),'ENTRY');}
+   const counter=t.credit_debit_indicator==='DBIT'?t.creditor:t.debtor;
+   const row={id,date,cents:amt*(t.credit_debit_indicator==='DBIT'?-1:1),label:(reconcile===2?(typeof t.remittance_information?.[0]==='string'&&t.remittance_information[0]||typeof counter?.name==='string'&&counter.name||'Opération bancaire'):String(t.remittance_information?.[0]||counter?.name||'Opération bancaire')).slice(0,130),...(metadata?{metadata:classificationMetadata(t)}:{})};
    if(reconcile){
     // Account-bound evidence, not an identifier: observations can be identical.
     // Only the normal sanitized projection crosses the Worker boundary.
@@ -219,13 +234,13 @@ async function readRows(c,s,a,day,end,metadata,referenceGap=false,reconcile=fals
     const safeLabel=redact(row.label).slice(0,130);
     const evidence=JSON.stringify(['alfred-reconcile-v1',a.key,date,row.cents,normalize(safeLabel),normalize(t.reference_number),normalize(t.reference_number_schema),normalize(t.value_date),normalize(t.transaction_date)]);
     const fingerprint=b64(await crypto.subtle.sign('HMAC',fingerprintKey,te.encode(evidence)));
-    if(id)referenceCounts.set(id,(referenceCounts.get(id)||0)+1);
-    observations.push({reference:id,fingerprint,date,cents:row.cents,label:safeLabel,...(metadata?{metadata:Object.fromEntries(Object.entries(row.metadata??{}).map(([k,v])=>[k,typeof v==='string'?redact(v):v]))}:{})});continue;
+    if(id&&reconcile!==2)referenceCounts.set(id,(referenceCounts.get(id)||0)+1);
+    observations.push({reference:id,fingerprint,date,...(reconcile===2?{dateSource}:{}),cents:row.cents,label:safeLabel,...(metadata?{metadata:Object.fromEntries(Object.entries(row.metadata??{}).map(([k,v])=>[k,typeof v==='string'?redact(v):v]))}:{})});continue;
    }
    if(referenceGap&&rows.has(id)){duplicates.set(id,(duplicates.get(id)||1)+1);continue;}
    valid(!rows.has(id)||JSON.stringify(rows.get(id))===JSON.stringify(row),'REFERENCE');rows.set(id,row);valid(rows.size<=3000,'VOLUME');
   }
-  cursor=p.continuation_key;if(!cursor){if(reconcile)return {entries:[],reconcileVersion:1,observations:observations.map(o=>({...o,duplicate:!!o.reference&&referenceCounts.get(o.reference)>1,reference:o.reference&&referenceCounts.get(o.reference)===1?o.reference:null}))};const ambiguous=[...duplicates.values()].reduce((n,x)=>n+x,0);return referenceGap&&(missing||ambiguous)?{entries:[],referenceGap:{missing,ambiguous,withheld:total}}:{entries:[...rows.values()]};}
+  cursor=p.continuation_key;if(!cursor){if(reconcile)return {entries:[],reconcileVersion:reconcile,observations:observations.map(o=>({...o,duplicate:!!o.reference&&referenceCounts.get(o.reference)>1,reference:o.reference&&referenceCounts.get(o.reference)===1?o.reference:null})),...(reconcile===2&&observationGap.withheld?{observationGap}:{})};const ambiguous=[...duplicates.values()].reduce((n,x)=>n+x,0);return referenceGap&&(missing||ambiguous)?{entries:[],referenceGap:{missing,ambiguous,withheld:total}}:{entries:[...rows.values()]};}
   valid(typeof cursor==='string'&&cursor.length<4096&&!seen.has(cursor),'PAGE');seen.add(cursor);
  }
  throw Error('VOLUME');
@@ -235,9 +250,9 @@ async function sync(c,arg){
  const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Paris'}).format(new Date()),day=arg.from||new Date(Date.parse(today)-29*864e5).toISOString().slice(0,10);
  valid(civil(day)&&day<=today&&Date.parse(day)>=Date.parse(today)-89*864e5,'RANGE');
  const path='/accounts/'+a.uid;valid(arg.balanceMode===undefined||arg.balanceMode==='available','BALANCE');
- const raw=(await api(c,path+'/balances')).balances;let selected;try{selected=selectBankBalance(raw,today,arg.balanceMode==='available',arg.instantBalance===true,arg.otherBalance===true);}catch(e){if(arg.otherBalance===true&&arg.historyIfBalanceUnavailable===true&&arg.metadata===true&&/^BALANCE(?:_TYPES:[A-Z,]*)?$/.test(String(e?.message))&&Array.isArray(raw)&&raw.length<=128){const types=[...new Set(raw.map(b=>['CLAV','CLBD','FWAV','INFO','ITAV','ITBD','OPAV','OPBD','OTHR','PRCD','VALU','XPCD'].includes(b?.balance_type)?b.balance_type:'UNKNOWN'))].sort();return {historyOnly:true,key:a.key,institution:s.bank,accountName:a.label,currency:'EUR',from:day,to:today,...(await readRows(c,s,a,day,today,true,arg.referenceGap===true,arg.reconcileVersion===1&&multi(arg))),metadataVersion:1,balanceUnavailable:types};}if(arg.instantBalance===true&&String(e?.message)==='BALANCE'&&Array.isArray(raw)&&raw.length<=128){const types=[...new Set(raw.map(b=>['CLAV','CLBD','FWAV','INFO','ITAV','ITBD','OPAV','OPBD','OTHR','PRCD','VALU','XPCD'].includes(b?.balance_type)?b.balance_type:'UNKNOWN'))].sort();throw Error('BALANCE_TYPES:'+types.join(','));}throw e;}const observedAt=new Date().toISOString();
+ const raw=(await api(c,path+'/balances')).balances;let selected;try{selected=selectBankBalance(raw,today,arg.balanceMode==='available',arg.instantBalance===true,arg.otherBalance===true);}catch(e){if(arg.otherBalance===true&&arg.historyIfBalanceUnavailable===true&&arg.metadata===true&&/^BALANCE(?:_TYPES:[A-Z,]*)?$/.test(String(e?.message))&&Array.isArray(raw)&&raw.length<=128){const types=[...new Set(raw.map(b=>['CLAV','CLBD','FWAV','INFO','ITAV','ITBD','OPAV','OPBD','OTHR','PRCD','VALU','XPCD'].includes(b?.balance_type)?b.balance_type:'UNKNOWN'))].sort();return {historyOnly:true,key:a.key,institution:s.bank,accountName:a.label,currency:'EUR',from:day,to:today,...(await readRows(c,s,a,day,today,true,arg.referenceGap===true,reconcileMode(arg))),metadataVersion:1,balanceUnavailable:types};}if(arg.instantBalance===true&&String(e?.message)==='BALANCE'&&Array.isArray(raw)&&raw.length<=128){const types=[...new Set(raw.map(b=>['CLAV','CLBD','FWAV','INFO','ITAV','ITBD','OPAV','OPBD','OTHR','PRCD','VALU','XPCD'].includes(b?.balance_type)?b.balance_type:'UNKNOWN'))].sort();throw Error('BALANCE_TYPES:'+types.join(','));}throw e;}const observedAt=new Date().toISOString();
  const {asOf,balance}=selected;valid(civil(asOf)&&asOf>=day&&asOf<=today,'RANGE');
- const rows=await readRows(c,s,a,day,asOf,arg.metadata===true,arg.referenceGap===true&&arg.metadata===true&&arg.balanceMode==='available',arg.reconcileVersion===1&&multi(arg)&&arg.metadata===true&&arg.balanceMode==='available');
+ const rows=await readRows(c,s,a,day,asOf,arg.metadata===true,arg.referenceGap===true&&arg.metadata===true&&arg.balanceMode==='available',arg.metadata===true&&arg.balanceMode==='available'?reconcileMode(arg):0);
  return {key:a.key,institution:s.bank,accountName:a.label,currency:'EUR',...(a.accountKind?{accountKind:a.accountKind}:{}),from:day,asOf,balance,...rows,...(arg.metadata===true?{metadataVersion:1}:{}),...(arg.balanceMode==='available'?{balanceKind:selected.kind,balanceType:selected.type,observedAt,...(selected.kind==='other'?{referenceDateKnown:selected.referenceDateKnown}:{})}:{})};
 }
 // Historical read does not call balances or return a balance at the requested end.
@@ -245,7 +260,7 @@ async function history(c,arg){
  const {s,a}=await accountSession(c,arg);
  const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Paris'}).format(new Date()),{from,to}=arg;
  valid(civil(from)&&civil(to)&&from>='0001-01-01'&&from<=to&&to<=today,'RANGE');
- const rows=await readRows(c,s,a,from,to,true,arg.referenceGap===true,arg.reconcileVersion===1&&multi(arg));
+ const rows=await readRows(c,s,a,from,to,true,arg.referenceGap===true,reconcileMode(arg));
  return {historyOnly:true,key:a.key,institution:s.bank,accountName:a.label,currency:'EUR',from,to,...rows,metadataVersion:1};
 }
 export class BankOwner {
@@ -256,7 +271,7 @@ export class BankOwner {
  async fetch(req){return this.serialized(async()=>{const c=this.context(),action=route(req,this.env);
  if(action==='callback'){let result={ok:false,appReturn:false};try{result=await callback(c,new URL(req.url).searchParams);}catch{}if(result.appReturn&&www(c.env)===appOrigin)return new Response(null,{status:303,headers:{...headers,Location:appOrigin+appReturnPath}});return new Response(result.ok?'Retour reçu. Reviens dans Alfred pour terminer la connexion.':'Retour expiré, inconnu ou refusé. Retourne dans Alfred.',{status:result.ok?200:400,headers:{...headers,'Content-Type':'text/plain; charset=utf-8'}});}
  if(!action||!await authenticated(req,this.env))return fail(401);
- try{const arg=await body(req);valid(arg&&typeof arg==='object'&&(arg.protocol===undefined||arg.protocol===2),'REQUEST');let result;
+ try{const arg=await body(req);valid(arg&&typeof arg==='object'&&(arg.protocol===undefined||arg.protocol===2),'REQUEST');c.diagnostics=arg.reconcileVersion===2&&multi(arg);let result;
  switch(action){case 'status':result=await status(c,arg);break;
  case 'finish':await finish(c,arg);result=await status(c,arg);break;
  case 'banks':{await production(c);const list=await banks(c);result={banks:list.map(x=>x.name).sort(),...(multi(arg)?{institutions:list.map(x=>({name:x.name,logo:bankLogo(x.logo)}))}:{})};break;}
@@ -267,6 +282,6 @@ export class BankOwner {
  case 'cancel':{valid(multi(arg),'REQUEST');const pp=await pending(c);if(pp&&pp.p.bank===arg.institution){valid(!pp.p.code,'PENDING');await save(c,pp.k,null);}result=await status(c,arg);break;}
  default:return fail(400);}
  return reply(result);
- }catch(e){let code=String(e?.message||'');if(/^BALANCE_TYPES:(?:[A-Z]+(?:,[A-Z]+)*)?$/.test(code))return reply({error:'BALANCE',balanceTypes:code.slice(14).split(',').filter(Boolean)},422);if(!/^(?:CONFIG|NOT_PRODUCTION|CALLBACK_MISSING|REVOKE_FIRST|BANK_LIMIT|PENDING|BANK|BANK_URL|SESSION|ACCOUNT_NOT_LINKED|ACCOUNT|NO_SESSION|RANGE|BALANCE|PAGE|REFERENCE|VOLUME|PROVIDER_\d{3})$/.test(code))code='UNAVAILABLE';return reply({error:code},422);}
+ }catch(e){let code=String(e?.message||'');if(/^BALANCE_TYPES:(?:[A-Z]+(?:,[A-Z]+)*)?$/.test(code))return reply({error:'BALANCE',balanceTypes:code.slice(14).split(',').filter(Boolean)},422);if(c.diagnostics&&code==='OBSERVATION_CRYPTO')return reply({error:code,phase:'transactions'},422);if(!/^(?:CONFIG|NOT_PRODUCTION|CALLBACK_MISSING|REVOKE_FIRST|BANK_LIMIT|PENDING|BANK|BANK_URL|SESSION|ACCOUNT_NOT_LINKED|ACCOUNT|NO_SESSION|RANGE|BALANCE|PAGE|REFERENCE|VOLUME|PROVIDER_\d{3})$/.test(code))code='UNAVAILABLE';return reply({error:code,...(c.diagnostics&&['balances','transactions','sessions','banks','auth','application'].includes(c.phase)?{phase:c.phase}:{})},422);}
  });}
 }

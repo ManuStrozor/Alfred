@@ -50,6 +50,10 @@ export default {async test(controller,env){
  const opt={protocol:2,institution:'Banque fictive',key:k,balanceMode:'available',metadata:true,referenceGap:true,reconcileVersion:1};
  const recon=await (await call('sync',token,opt)).json();check(recon.reconcileVersion===1&&recon.entries.length===0&&recon.observations.length===3&&recon.observations.filter(o=>!o.reference).length===2&&new Set(recon.observations.filter(o=>!o.reference).map(o=>o.fingerprint)).size===1,'observations complètes / multiplicité HMAC');
  console.log('Runtime réel : observations BOOK versionnées, HMAC et multiplicité sans identité inventée.');
+ await env.STUB.fetch('https://probe.invalid/missing-booking');
+ const priorGap=await (await call('sync',token,opt)).json();check(priorGap.error==='UNAVAILABLE','régression v1 date manquante non reproduite');
+ const corrected=await (await call('sync',token,{...opt,reconcileVersion:2})).json();check(corrected.balance===9500&&corrected.observations.length===2&&corrected.observations.some(o=>o.dateSource==='transaction')&&corrected.observationGap.withheld===1&&corrected.observationGap.missingDate===1,'v2 preserve snapshot and date source diagnostic');
+ console.log('Runtime réel : date comptable manquante, observation à vérifier, solde indépendant et diagnostic v2.');
  const beforeRedirect=await metrics();
  await env.STUB.fetch('https://probe.invalid/redirect');
  const rr=await call('banks'),jj=await rr.json(),nn=await metrics();

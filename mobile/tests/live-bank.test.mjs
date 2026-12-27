@@ -241,3 +241,28 @@ test('two late references for one prior local occurrence require choice; manual 
  d=await r.loadAll();assert.equal(d.transactions.length,2);assert.equal(d.bankReconciliation[id].slots.filter(s=>s.status==='superseded').length,1);
  await r.importStatement(batch);d=await r.loadAll();assert.equal(d.transactions.length,2);assert.equal(d.bankReferenceGaps,undefined);assert.equal(reservationView(d,id,day).real,30000);
 });
+test('v2 alternate date candidate requires manual confirmation, repeat stable, independent 300€ balance and persistent coverage',async()=>{
+ const r=await setup(),alt=obs('F',null,{dateSource:'transaction'}),x=observationStatement([alt],{reconcileVersion:2});
+ assert.equal(await r.importStatement(x),0);let d=await r.loadAll();assert.equal(reservationView(d,id,day).real,30000);assert.equal(d.transactions.length,0);assert.equal(d.bankReferenceGaps[id].withheld,1);
+ const slot=d.bankReconciliation[id].slots[0];assert.equal(slot.observation.dateSource,'transaction');assert.equal(await r.importStatement(x),0);
+ await r.resolveBankReview(id,slot.id,'distinct');d=await r.loadAll();assert.equal(d.transactions.length,1);assert.equal(reservationView(d,id,day).real,30000);
+ assert.equal(await r.importStatement(x),0);d=await r.loadAll();assert.equal(d.bankReferenceGaps,undefined);assert.equal(d.transactions.length,1);
+ // A later booking date different from the one manually confirmed is not silently accepted.
+ const later=obs('G','R',{date:'2026-12-24',dateSource:'booking'});
+ await r.importStatement(observationStatement([later],{reconcileVersion:2,balance:31000,observedAt:'2026-12-25T11:00:00Z'}));
+ d=await r.loadAll();assert.equal(d.transactions.length,1);assert.equal(d.bankReconciliation[id].slots.filter(s=>s.status==='pending').length,1);assert.equal(reservationView(d,id,day).real,31000);
+});
+test('v2 malformed observations: reliable stable lines and balance applied, unknown rows keep diagnostics and watermark, no false duplicate',async()=>{
+ const r=await setup(),gap={withheld:1,missingDate:1,invalidDate:0,invalidAmount:0,invalidDirection:0,invalidStatus:0};
+ const x=observationStatement([obs('F','R',{dateSource:'booking'}),obs('G',null,{dateSource:'booking',label:'Autre',cents:-2000})],{reconcileVersion:2,observationGap:gap});
+ assert.equal(await r.importStatement(x),1);let d=await r.loadAll();assert.equal(reservationView(d,id,day).real,30000);assert.equal(d.transactions.length,1);assert.deepEqual(d.bankReferenceGaps[id].observationGap,gap);assert.equal(d.bankReferenceGaps[id].withheld,2);const since=await r.since(key);
+ await r.enableLive();assert.equal(await r.importStatement(x),0);d=await r.loadAll();assert.deepEqual(d.bankReferenceGaps[id].observationGap,gap);assert.equal(await r.since(key),since);
+ await assert.rejects(r.importStatement({...x,observationGap:{...gap,withheld:2}}));
+ assert.equal(reservationView(await r.loadAll(),id,day).real,30000);
+});
+test('migration from 0.9.6 reference gap preserves existing gap and adds reason-only diagnostics',async()=>{
+ const db=new DatabaseSync(':memory:');const r=new LiveRepository({execAsync:async s=>db.exec(s),runAsync:async(s,a=[])=>db.prepare(s).run(...a),getAllAsync:async(s,a=[])=>db.prepare(s).all(...a),withTransactionAsync:async f=>{db.exec('BEGIN');try{await f();db.exec('COMMIT')}catch(e){db.exec('ROLLBACK');throw e}}});
+ await r.enableLive();const x=observationStatement([obs(),obs()]);await r.importStatement(x);const before=(await r.loadAll()).bankReferenceGaps[id];
+ db.exec('ALTER TABLE mb_reference_gap RENAME TO temp_gap; CREATE TABLE mb_reference_gap(account_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,from_day TEXT NOT NULL,to_day TEXT NOT NULL,missing INTEGER NOT NULL,ambiguous INTEGER NOT NULL,withheld INTEGER NOT NULL); INSERT INTO mb_reference_gap SELECT account_id,from_day,to_day,missing,ambiguous,withheld FROM temp_gap; DROP TABLE temp_gap;');
+ await r.enableLive();const d=await r.loadAll();assert.deepEqual(d.bankReferenceGaps[id],before);assert.equal(reservationView(d,id,day).real,30000);
+});

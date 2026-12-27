@@ -170,3 +170,22 @@ test('reconciliation capability returns all BOOK occurrences, only unique hashed
  rows=rows.map((t,i)=>({...t,transaction_id:'another-'+i}));const again=await(await f.call('sync',{...args,reconcileVersion:1})).json();assert.deepEqual(again.observations,result.observations);
  badPage=true;assert.deepEqual(await(await f.call('sync',{...args,reconcileVersion:1})).json(),{error:'PROVIDER_503'});
 });
+test('regression 0.9.6: OTHR 300 EUR + BOOK without reference or booking_date',async()=>{
+ const f=fixture(),base=f.obj.context.bind(f.obj),today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Paris'}).format(new Date());
+ f.obj.context=()=>{const c=base(),old=c.transport;c.transport=async(url,opt)=>{const u=new URL(url);if(u.pathname.endsWith('/balances'))return Response.json({balances:[{balance_type:'OTHR',balance_amount:{amount:'300.00',currency:'EUR'}}]});if(u.pathname.endsWith('/transactions'))return Response.json({transactions:[{status:'BOOK',transaction_amount:{amount:'25.00',currency:'EUR'},credit_debit_indicator:'DBIT',transaction_date:today,remittance_information:['Virement synthétique']}]});return old(url,opt);};return c;};
+ await f.call('begin',{bank:f.bank,protocol:2});await f.ret(f.calls.find(x=>x[0]==='/auth')[2].state);const k=(await(await f.call('finish',{protocol:2})).json()).connections[0].accounts[0].key;
+ const args={protocol:2,institution:f.bank,key:k,balanceMode:'available',metadata:true,instantBalance:true,otherBalance:true,referenceGap:true,from:today};
+ const v095=await(await f.call('sync',args)).json();assert.equal(v095.balance,30000);assert.equal(v095.referenceGap.withheld,1);
+ const v096=await(await f.call('sync',{...args,reconcileVersion:1})).json();assert.deepEqual(v096,{error:'UNAVAILABLE'});
+ const v097=await(await f.call('sync',{...args,reconcileVersion:2})).json();assert.equal(v097.balance,30000);assert.equal(v097.reconcileVersion,2);assert.equal(v097.observations.length,1);assert.equal(v097.observations[0].dateSource,'transaction');assert.equal(v097.observations[0].reference,null);assert.equal(v097.observationGap,undefined);
+});
+test('v2 quarantines only nonexploitable BOOK rows, retains genuine balance, typed reasons, and marks duplicate refs spanning invalid rows',async()=>{
+ const f=fixture(),base=f.obj.context.bind(f.obj),today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Paris'}).format(new Date());let failPage=false;
+ const good={status:'BOOK',entry_reference:'unique',booking_date:today,transaction_amount:{amount:'12.00',currency:'EUR'},credit_debit_indicator:'DBIT',remittance_information:['Synthétique']};
+ const rows=[good,{...good,entry_reference:'dup'},{...good,entry_reference:'dup',booking_date:undefined},{...good,entry_reference:null,booking_date:undefined,value_date:today},{...good,entry_reference:null,booking_date:'0000-00-00'},{...good,entry_reference:null,transaction_amount:{amount:'0.001',currency:'EUR'}},{...good,entry_reference:null,transaction_amount:{amount:'12.00',currency:'USD'}},{...good,entry_reference:null,credit_debit_indicator:'UNKNOWN'},null];
+ f.obj.context=()=>{const c=base(),old=c.transport;c.transport=async(url,opt)=>{const u=new URL(url);if(u.pathname.endsWith('/balances'))return Response.json({balances:[{balance_type:'OTHR',balance_amount:{amount:'300.00',currency:'EUR'}}]});if(u.pathname.endsWith('/transactions'))return failPage?new Response('private response body',{status:503}):Response.json({transactions:rows});return old(url,opt);};return c;};
+ await f.call('begin',{bank:f.bank,protocol:2});await f.ret(f.calls.find(x=>x[0]==='/auth')[2].state);const k=(await(await f.call('finish',{protocol:2})).json()).connections[0].accounts[0].key;
+ const args={protocol:2,institution:f.bank,key:k,balanceMode:'available',metadata:true,instantBalance:true,otherBalance:true,referenceGap:true,reconcileVersion:2,from:today};
+ const result=await(await f.call('sync',args)).json();assert.equal(result.balance,30000);assert.equal(result.observations.length,3);assert.equal(result.observations[1].duplicate,true);assert.equal(result.observations[1].reference,null);assert.equal(result.observations[2].dateSource,'value');assert.deepEqual(result.observationGap,{withheld:6,missingDate:1,invalidDate:1,invalidAmount:2,invalidDirection:1,invalidStatus:1});
+ failPage=true;assert.deepEqual(await(await f.call('sync',args)).json(),{error:'PROVIDER_503',phase:'transactions'});
+});

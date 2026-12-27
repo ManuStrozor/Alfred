@@ -31,3 +31,5 @@ Ce registre est orienté invariants et reprise, non une transcription de convers
 
 
 - **0.9.6 — rapprochement bancaire** : décision utilisateur : automatique si preuve suffisante, vérification locale sinon, générique à toutes les banques. Solde fiable indépendant des opérations, multiplicité conservée, aucun identifiant bancaire fabriqué. Une ambiguïté non résolue ne doit pas faire avancer le watermark.
+
+- **0.9.7 — normalisation** : une ligne sans date comptable ne doit pas bloquer un solde reçu et valide. Date alternative fournie uniquement sur confirmation explicite ; aucun champ inventé, compteurs de motifs sinon. Régression reproduite sur fixture, cause exacte du relevé réel non prouvée avant diagnostic sur téléphone.

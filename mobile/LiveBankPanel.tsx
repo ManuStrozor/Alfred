@@ -1,3 +1,4 @@
+import {observationGapLabel} from './src/data/bankReconcile';
 import {historyStart,customHistoryValid,twoYearsBefore} from './src/design/operationList';
 import React,{useEffect,useRef,useState,useImperativeHandle} from 'react';
 import {Alert,Linking,Image,AppState} from 'react-native';
@@ -47,13 +48,13 @@ export function LiveBankPanel({repo,commit,commitHistory,locked,visible=true,onR
   if(!pair)return {n:0,history:false,other:false};
   const today=parisToday(),since=await repo.since(a.key),from=since??historyStart(today,days);
   if(from<historyStart(today,90))throw Error('Dernière lecture trop ancienne pour la limite de 90 jours.');
-  const result:Statement|HistoricalStatement=await request(pair,'sync',{institution:b.institution,key:a.key,balanceMode:'available',instantBalance:true,otherBalance:true,historyIfBalanceUnavailable:!!since,metadata:true,referenceGap:true,reconcileVersion:1,from});
+  const result:Statement|HistoricalStatement=await request(pair,'sync',{institution:b.institution,key:a.key,balanceMode:'available',instantBalance:true,otherBalance:true,historyIfBalanceUnavailable:!!since,metadata:true,referenceGap:true,reconcileVersion:2,from});
   if(result.key!==a.key||result.institution!==b.institution||result.from!==from)throw Error('Relevé incompatible.');
   if(result.referenceGap&&'historyOnly' in result)throw Error(result.referenceGap.withheld+' opération(s) non importées : références bancaires absentes ou ambiguës. Dernier solde conservé.');
   if('historyOnly' in result){if(!since||result.historyOnly!==true||result.to!==today||!Array.isArray(result.balanceUnavailable))throw Error('Solde non vérifiable.');const n=await commitHistory(result);if(n===null)throw Error('Import historique non appliqué.');return {n,history:true,other:false};}
   if(!result.balanceKind)throw Error('Relevé incompatible.');
   if(result.referenceGap&&result.balanceKind==='booked')throw Error(result.referenceGap.withheld+' opération(s) non rapprochées : solde communiqué '+(result.balance/100).toLocaleString('fr-FR',{style:'currency',currency:'EUR'})+' ; dernier solde comptabilisé conservé.');
-  if(since&&((await repo.syncedBalanceKind(a.key))==='other')!==(result.balanceKind==='other')){if(result.referenceGap)throw Error('Nature du solde différente et historique incomplet. Dernier état conservé.');if(result.metadataVersion!==1)throw Error('Nature du solde différente. Dernier solde conservé.');const history:HistoricalStatement={historyOnly:true,key:result.key,institution:result.institution,accountName:result.accountName,currency:result.currency,from:result.from,to:result.asOf,entries:result.entries,metadataVersion:1,...(result.reconcileVersion===1?{reconcileVersion:1,observations:result.observations}:{})};const n=await commitHistory(history);if(n===null)throw Error('Import historique non appliqué.');return {n,history:true,other:false};}
+  if(since&&((await repo.syncedBalanceKind(a.key))==='other')!==(result.balanceKind==='other')){if(result.referenceGap)throw Error('Nature du solde différente et historique incomplet. Dernier état conservé.');if(result.metadataVersion!==1)throw Error('Nature du solde différente. Dernier solde conservé.');const history:HistoricalStatement={historyOnly:true,key:result.key,institution:result.institution,accountName:result.accountName,currency:result.currency,from:result.from,to:result.asOf,entries:result.entries,metadataVersion:1,...(result.reconcileVersion?{reconcileVersion:result.reconcileVersion,observations:result.observations,observationGap:result.observationGap}:{})};const n=await commitHistory(history);if(n===null)throw Error('Import historique non appliqué.');return {n,history:true,other:false};}
   const n=await commit(result);if(n===null)throw Error('Import non appliqué.');
   const saved=await repo.loadAll(),gap=saved.bankReferenceGaps?.['eb:'+a.key];
   return {n,history:false,other:result.balanceKind==='other',gap};
@@ -62,7 +63,7 @@ export function LiveBankPanel({repo,commit,commitHistory,locked,visible=true,onR
   let count=0,n=0,started=false;const failures:string[]=[],skipped:string[]=[];
   for(const b of bs){
    if(b.status!=='active'){failures.push(b.institution+' : autorisation expirée');continue;}
-   for(const a of b.accounts){try{if((await repo.removedAccounts()).includes('eb:'+a.key))continue;const seconds=await repo.claimBankRead(a.key);if(seconds){skipped.push(b.institution+' : prochaine lecture dans '+Math.ceil(seconds/60)+' min.');continue;}if(!started){started=true;onStart?.();}const result=await fetchCurrent(b,a);n+=result.n;if(result.history)failures.push(b.institution+' : opérations seules importées, dernier solde et budget conservés.');else{count++;if(result.gap)failures.push(b.institution+' : solde actualisé, '+result.gap.withheld+' élément(s) à vérifier dans Opérations.');if(result.other)failures.push(b.institution+' : solde bancaire reçu. Vérifie les liquidités dans les réglages avant de l’inclure au budget.');}}catch(e){failures.push(b.institution+' : '+(e instanceof Error?e.message:'Lecture indisponible'));}}
+   for(const a of b.accounts){try{if((await repo.removedAccounts()).includes('eb:'+a.key))continue;const seconds=await repo.claimBankRead(a.key);if(seconds){skipped.push(b.institution+' : prochaine lecture dans '+Math.ceil(seconds/60)+' min.');continue;}if(!started){started=true;onStart?.();}const result=await fetchCurrent(b,a);n+=result.n;if(result.history)failures.push(b.institution+' : opérations seules importées, dernier solde et budget conservés.');else{count++;if(result.gap)failures.push(b.institution+' : solde actualisé. '+(result.gap.observationGap?result.gap.observationGap.withheld+' ligne(s) inexploitable(s) : '+observationGapLabel(result.gap.observationGap)+'. Vérifie les opérations.':result.gap.withheld+' élément(s) à vérifier dans Opérations.'));if(result.other)failures.push(b.institution+' : solde bancaire reçu. Vérifie les liquidités dans les réglages avant de l’inclure au budget.');}}catch(e){failures.push(b.institution+' : '+(e instanceof Error?e.message:'Lecture indisponible'));}}
   }
   const message=(!started&&!failures.length?(skipped.length?'Synchronisation récente.':'Aucun compte bancaire à synchroniser.'):count+' compte(s) actualisé(s) · '+n+' nouvelle(s) opération(s).')+(failures.length?'\n'+failures.join('\n'):'')+(skipped.length?'\n'+skipped.join('\n'):'');note(message);return {message,warning:failures.length>0};
  };
@@ -82,12 +83,12 @@ export function LiveBankPanel({repo,commit,commitHistory,locked,visible=true,onR
   if(!customHistoryValid(from,to,today))throw Error('Dates invalides : AAAA-MM-JJ.');
   if(!await repo.since(a.key))throw Error('Synchronise d’abord ce compte.');
   const seconds=await repo.claimBankRead(a.key);if(seconds){note('Prochaine lecture de ce compte dans '+Math.ceil(seconds/60)+' min.');return;}
-  const result:HistoricalStatement=await request(pair,'history',{institution:b.institution,key:a.key,from,to,referenceGap:true,reconcileVersion:1});
+  const result:HistoricalStatement=await request(pair,'history',{institution:b.institution,key:a.key,from,to,referenceGap:true,reconcileVersion:2});
   if(result.referenceGap)throw Error(result.referenceGap.withheld+' opération(s) non importées : références bancaires absentes ou ambiguës.');
   if(!result.historyOnly||result.key!==a.key||result.institution!==b.institution||result.from!==from||result.to!==to||result.metadataVersion!==1)throw Error('Historique incompatible. Aucun import.');
   const n=await commitHistory(result);if(n===null)throw Error('Import historique non appliqué.');
   const dates=(result.observations??result.entries).map(t=>t.date).sort();
-  note(n+' nouvelle(s) opération(s) · '+(result.observations?.length??result.entries.length)+' reçue(s). '+(dates.length?dates[0]+' → '+dates.at(-1):'Aucune opération.')+' Solde inchangé. La banque peut limiter l’historique.');
+  note(n+' nouvelle(s) opération(s) · '+(result.observations?.length??result.entries.length)+' reçue(s). '+(dates.length?dates[0]+' → '+dates.at(-1):'Aucune opération.')+' Solde inchangé. La banque peut limiter l’historique.'+(result.observationGap?' '+result.observationGap.withheld+' ligne(s) inexploitable(s) : '+observationGapLabel(result.observationGap)+'.':''));
  };
  const begin=async(name:string)=>{
   if(!pair)return;
