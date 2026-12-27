@@ -7,6 +7,7 @@
 | Secteur / symptôme | Fiche de référence |
 |---|---|
 | Point d'entrée, composants, héritage GAS | [Architecture](docs/architecture.md) |
+| Actualisation après action, invalidation, changement de jour, matrice des dérivés | [Actualisation locale](docs/actualisation-locale.md) |
 | SQLite, migration, intégrité, suppression | [Données](docs/donnees.md) |
 | Budget, paie, météo, pochettes, renouvellements, objectifs | [Budget et provisions](docs/budget.md) |
 | Opérations, rapprochement, filtres, historique, doublons | [Opérations](docs/operations.md) |

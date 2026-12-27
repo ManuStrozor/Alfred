@@ -9,6 +9,8 @@
 - Paie importée déjà créditée : `associateSalaryCredit` associe l'opération réelle à la configuration et au jour de paie ; aucun crédit fictif en plus. Le renouvellement est confirmé, non déclenché arbitrairement par un jour par défaut. `planMonthly` et `confirmSalaryPeriod` assurent le snapshot idempotent.
 - `refreshLocalBudget` ([localRefresh.ts](../mobile/src/data/localRefresh.ts)) applique les échéances calendrier locales, charge données/préférences, indépendamment de la banque. Ouverture/reprise/changement de jour au premier plan ; échéance locale `dueOpenings` crée le dernier jalon dû uniquement s'il n'existe pas déjà. Timer 15 s pour changement de jour ; aucune interrogation bancaire de fond. Les dépenses présentes le jour d'une paie confirmée (snapshot `previousToday`) restent dans la période précédente ; ouverture calendaire à minuit, confirmation de paie du même jour prioritaire.
 
+0.10.0 : après toute action la même vue est actualisée, échéances incluses, sans réseau. Les prévisions futures et dates estimées d’objectifs utilisent le jour habituel configuré quand disponible ; confirmation de paie et sommes véritablement provisionnées restent distinctes. Voir [matrice](actualisation-locale.md).
+
 ## Pochettes
 | Fréquence | Règle |
 |---|---|

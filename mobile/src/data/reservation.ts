@@ -107,8 +107,8 @@ export async function recordExpense(repo: AlfredRepository, accountId: string, p
 /** Épargne réelle ≠ pochettes virtuelles. Keep euroPortfolio for accounting
  * invariants; only these rows fund the monthly living budget. */
 export function isSavingsAccount(a:Pick<Account,'type'>){return a.type==='regulated_savings'||a.type==='bank_savings';}
-export function monthlyBudgetPortfolio(data:AlfredData,day:CivilDate){
- const full=euroPortfolio(data,day),rows=full.rows.filter(r=>!isSavingsAccount(r.account)&&!r.account.excludedFromBudget),savingsRows=full.rows.filter(r=>isSavingsAccount(r.account));
+export function monthlyBudgetPortfolio(data:AlfredData,day:CivilDate,full=euroPortfolio(data,day)){
+ const rows=full.rows.filter(r=>!isSavingsAccount(r.account)&&!r.account.excludedFromBudget),savingsRows=full.rows.filter(r=>isSavingsAccount(r.account));
  const real=rows.reduce((n,r)=>assertCents(n+r.view.real),0),reserved=rows.reduce((n,r)=>assertCents(n+r.view.totalReservedCents),0);
  const savings=savingsRows.filter(r=>data.bankBalanceReferences?.[r.account.id]?.balanceType!=='OTHR').reduce((n,r)=>assertCents(n+r.view.real),0);
  return {rows,savingsRows,real,reserved,available:assertCents(real-reserved),savings};

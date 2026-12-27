@@ -6,6 +6,7 @@ import { protectedFuture,weeklyDates,annualInstalment,lastPay,nextPay } from './
 import { legacyAvailable } from './monthly.ts';
 import { nextBoundary } from '../domain/calendar.ts';
 import { addMonths, monthKeyOf, monthEnd,dateInMonth } from '../domain/dates.ts';
+import {estimatedPayday,type PaydaySchedule} from './dailyBudget.ts';
 import { charges } from './reconciliation.ts';
 
 export type Salary = {accountId:string; monthlyCents:number};
@@ -17,7 +18,7 @@ export function validateSalary(d:AlfredData, s:Salary) {
 export function checkReceiver(d:AlfredData,id:string) {
   if(!d.salary||d.salary.accountId!==id)throw Error('Le compte de paie a changé. Vérifie les réglages.');
 }
-export function forecastMonths(d:AlfredData,day:string, count:number) {
+export function forecastMonths(d:AlfredData,day:string, count:number,schedule?:PaydaySchedule) {
   if(!Number.isInteger(count)||count<1||count>24)throw Error('Choisis entre 1 et 24 mois.');
   if(!d.salary)return null;
   validateSalary(d,d.salary);
@@ -29,8 +30,10 @@ export function forecastMonths(d:AlfredData,day:string, count:number) {
   const pending=calendar.filter(p=>!p.schedule).map(p=>p.name);
   let previous=day;
   const endDate=monthEnd(addMonths(start,count)), expected=lastPay(d,accountId,day)?.until;
-  const anchor=Number((expected??day).slice(8));
-  let next=expected&&expected>day?expected:nextPay(day), payMonth=addMonths(start,1);
+  const configured=schedule?.accountId===accountId?schedule:undefined;
+  const nextEstimated=configured?estimatedPayday(d,accountId,day,configured)?.date:undefined;
+  const anchor=configured?.dayOfMonth??Number((expected??day).slice(8));
+  let next=expected&&expected>day?expected:nextEstimated??nextPay(day), payMonth=addMonths(start,1);
   const pays:{date:string;period:string}[]=[];
   while(next<=endDate){pays.push({date:next,period:payMonth});next=dateInMonth(addMonths(monthKeyOf(next),1),anchor);payMonth=addMonths(payMonth,1);}
   const projected:{day:string;cost:number}[]=[];

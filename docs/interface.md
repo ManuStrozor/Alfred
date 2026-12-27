@@ -2,6 +2,8 @@
 
 **Entrée effective :** [JalonDeux.tsx](../mobile/JalonDeux.tsx). Référence visuelle historique : [Styles.html](../gas/styles/Styles.html), [Script.html](../gas/scripts/Script.html), [Helpers.html](../gas/scripts/Helpers.html), [App.html](../gas/App.html), nav [Nav.html](../gas/shared/Nav.html).
 
+0.10.0 : les écrans lisent l’instantané local unique et recalculent leurs valeurs automatiquement après les actions, voir [matrice](actualisation-locale.md).
+
 ## Design et écrans
 - Menu flottant en pilule, arrière-plan translucide, barres système transparentes (edge-to-edge [app.json](../mobile/app.json), [withTransparentBars.js](../mobile/plugins/withTransparentBars.js)), safe area et espace défilement. Thème original GAS, sombre par défaut selon préférences, clair possible. [nativeTheme.tsx](../mobile/src/design/nativeTheme.tsx), [tokens.ts](../mobile/src/design/tokens.ts), [preferences.ts](../mobile/src/design/preferences.ts), [privacy.ts](../mobile/src/design/privacy.ts). Utiliser composants visuels cohérents, concision, états vides courts.
 - Budget : carte disponible/météo, période du mois financé, donut Besoins/Envies/Épargne/Dette/Reste (À classer si nécessaire), lien pochettes, comptes, dernières opérations (cinq par défaut). Détails météo via icône, objectif quotidien dans menu, pas de paramètres au milieu de l'accueil.

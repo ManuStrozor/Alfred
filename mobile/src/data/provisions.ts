@@ -31,13 +31,13 @@ export function protectedFuture(d:AlfredData,p:Pocket,day:string) {
   if(p.budgetFrequency==='yearly')return annualCredits(d,p,day,nextBoundary(p.schedule,day));
   return 0;
 }
-export function annualOutlook(d:AlfredData,p:Pocket,day:string,legacy:number) {
+export function annualOutlook(d:AlfredData,p:Pocket,day:string,legacy:number,projectedPay?:string,configuredDay?:number) {
   if(!p.schedule)return null;
   const target=p.budgetCents??0,due=nextBoundary(p.schedule,day),saved=annualCredits(d,p,day,due);
   const event=lastPay(d,p.accountId,day);
-  let at=event?.until, projected=Math.min(target,saved+legacy);
+  let at=event?.until&&event.until>day?event.until:projectedPay, projected=Math.min(target,saved+legacy);
   // Only an estimate: assume confirmation on the expected payday, then the same day each month.
-  if(at&&at>day){const anchor=Number(at.slice(8));let m=event!.month;
+  if(at&&at>day){const anchor=configuredDay??Number(at.slice(8));let m=event?.until&&event.until>day?event.month:monthKeyOf(day);
     while(at<due){m=addMonths(m,1);projected=Math.min(target,projected+annualInstalment(target,m));at=dateInMonth(addMonths(monthKeyOf(at),1),anchor);}
   }
   return {due,saved,monthly:annualInstalment(target,monthKeyOf(day)),reserved:saved+Math.max(0,legacy),shortfall:Math.max(0,target-projected)};

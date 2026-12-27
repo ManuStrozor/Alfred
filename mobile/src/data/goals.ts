@@ -8,13 +8,13 @@ import { envelopeFigures } from './monthly.ts';
 import { lastPay } from './provisions.ts';
 import { reservationView, euroPortfolio } from './reservation.ts';
 
-export function goalProgress(d:AlfredData,p:Pocket,day:string){
+export function goalProgress(d:AlfredData,p:Pocket,day:string,projectedPay?:string,configuredDay?:number){
   const saved=Math.max(0,envelopeFigures(d,p,day).left),target=p.targetCents!,remaining=Math.max(0,target-saved);
   const step=p.accountId===d.salary?.accountId?p.paydayFundingCents??0:0;
   const periods=remaining===0?0:step?Math.ceil(remaining/step):null;
-  const next=lastPay(d,p.accountId,day)?.until;
+  const confirmed=lastPay(d,p.accountId,day)?.until,next=confirmed&&confirmed>day?confirmed:projectedPay;
   const estimate=next&&next>day&&periods!==null&&periods>0&&periods<=1200?
-    dateInMonth(addMonths(monthKeyOf(next),periods-1),Number(next.slice(8))):null;
+    dateInMonth(addMonths(monthKeyOf(next),periods-1),configuredDay??Number(next.slice(8))):null;
   return {saved,target,remaining,step,periods,estimate};
 }
 

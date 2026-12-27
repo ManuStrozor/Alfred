@@ -2,6 +2,8 @@
 
 **Sources canoniques :** [schema.ts](../mobile/src/data/schema.ts), [repositories.ts](../mobile/src/data/repositories.ts), [sqliteRepository.ts](../mobile/src/data/sqliteRepository.ts), [liveBank.ts](../mobile/src/data/liveBank.ts).
 
+Les mutations UI et accès bancaires locaux passent par `LocalBudgetLifecycle` ; publication atomique d’un instantané cohérent (données, préférences et jour) après chaque action, voir [matrice](actualisation-locale.md). En cas d’échec de relecture après écriture, seule la relecture est retentée.
+
 ## Source de vérité
 `openLiveRepository()` ouvre `alfred-jalon1.db` via Expo SQLite et appelle `enableLive()`. Ne jamais renommer le fichier dans une mise à jour. Le stockage des préférences est local (`app_preferences`, JSON via get/setPreferencesJson). Distinct de SecureStore (appairage/retour de consentement). Les répertoires et helpers tests ne doivent jamais être confondus avec cette base réellement installée.
 

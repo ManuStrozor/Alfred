@@ -27,6 +27,8 @@ Un Worker Cloudflare privé + Durable Object `BankOwner` singleton (`OWNER`). Le
 ## Renouvellement d'une session expirée (Worker 0.9.9 ; APK 0.9.8 inchangée)
 Le bouton Renouveler révoque la session ciblée, puis démarre un nouveau consentement. Régression constatée : DELETE /sessions retourne HTTP 401 avec `EXPIRED_SESSION` quand le consentement est dépassé. La révocation est désormais idempotente uniquement si la réponse confirme explicitement `EXPIRED_SESSION` ou `CLOSED_SESSION` sur ce DELETE (ou 404, déjà traité). Le corps est lu dans une limite de 8192 octets, aucune donnée fournisseur ni détail n'est propagé. Un 401 générique ou autre code reste une erreur et la session locale est conservée. Le nouveau consentement conserve l'identité de compte via identification_hash ; autres connexions et données locales inchangées. Aucun renouvellement automatique. [FAQ officielle](https://enablebanking.com/docs/faq/#how-should-re-authorisation-be-performed-and-how-to-match-accounts-across-sessions).
 
+0.10.0 Android : les écritures d’import et accès SQLite locaux (watermark, cooldown, tombstone) partagent la file locale ; aucune nouvelle requête bancaire n’est déclenchée par un changement de donnée locale. Un relevé valide arrivé après minuit conserve sa date bancaire et ne perd pas son commit à cause d’une mutation UI en cours. [Matrice](actualisation-locale.md).
+
 ## Diagnostic (sans données réelles)
 - 401 : appairage / jeton, origine ou configuration. Ne jamais demander token en chat. 
 - 422 `UNAVAILABLE` : erreur fournisseur ou format rejeté ; vérifier configuration via noms/présence des secrets et logs synthétiques, pas afficher valeurs ni traces.

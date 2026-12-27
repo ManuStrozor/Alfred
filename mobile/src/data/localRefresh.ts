@@ -9,3 +9,43 @@ export async function refreshLocalBudget(repo:Pick<LiveRepository,'refreshCalend
  const data=await repo.loadAll(),copies=await repo.listTestCopies(),prefs=budgetPrefs(await repo.getPreferencesJson());
  return {data,copies,prefs,day};
 }
+
+export type LocalSnapshot=Awaited<ReturnType<typeof refreshLocalBudget>>;
+export type LocalMutationResult={applied:boolean;dayChanged:boolean;mutationError?:unknown;refreshError?:unknown};
+/** One ordered local writer and snapshot publisher. All user-visible reads
+ * follow a completed action, even a failed multi-step action. A bank statement
+ * is already dated by the provider: unlike a manual form it need not be
+ * rejected merely because the date changed while the HTTP request was pending. */
+export class LocalBudgetLifecycle<R extends Parameters<typeof refreshLocalBudget>[0]>{
+ private tail:Promise<unknown>=Promise.resolve();
+ private repo:R;private now:()=>string;private publish:(s:LocalSnapshot)=>void;
+ constructor(repo:R,now:()=>string,publish:(s:LocalSnapshot)=>void){this.repo=repo;this.now=now;this.publish=publish;}
+ private enqueue<T>(f:()=>Promise<T>):Promise<T>{const run=this.tail.then(f,f);this.tail=run.catch(()=>{});return run;}
+ private async read(){
+  let snapshot=await refreshLocalBudget(this.repo,this.now());
+  // If midnight occurs inside SQLite reads, publish only a consistent current-day snapshot.
+  for(let i=0;i<2&&snapshot.day!==this.now();i++)snapshot=await refreshLocalBudget(this.repo,this.now());
+  this.publish(snapshot);
+  return snapshot;
+ }
+ refresh(){return this.enqueue(()=>this.read());}
+ /** Local bookkeeping (cooldown, prior watermark) shares the same SQLite lane,
+  * but does not publish or trigger a bank request. */
+ access<T>(action:(repo:R)=>Promise<T>){return this.enqueue(()=>action(this.repo));}
+ mutate(action:(repo:R)=>Promise<void>,expectedDay?:string):Promise<LocalMutationResult>{
+  return this.enqueue(async()=>{
+   const result:LocalMutationResult={applied:false,dayChanged:expectedDay!==undefined&&expectedDay!==this.now()};
+   if(!result.dayChanged)try{await action(this.repo);result.applied=true;}catch(e){result.mutationError=e;}
+   try{await this.read();}catch(e){result.refreshError=e;}
+   return result;
+  });
+ }
+}
+/** Null means follow the current calendar month; explicit historical choice
+ * survives midnight, including a device clock moving backwards. */
+export function displayedMonth(day:string,explicit:string|null){
+ const current=day.slice(0,7);return explicit&&explicit<current?explicit:current;
+}
+
+/** Budget civil date matches the Worker even if Android timezone changes. */
+export function parisBudgetDay(now=new Date()){return new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Paris'}).format(now);}

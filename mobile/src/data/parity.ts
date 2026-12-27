@@ -85,9 +85,9 @@ export async function eraseManualCredit(r:AlfredRepository,id:string){
 }
 /** Current bank snapshots and realized transactions form the baseline. Plans
  * enter only once in the future; past unmatched plans are separate tasks. */
-export function portfolioOutlook(d:AlfredData,day:string,count:number){
+export function portfolioOutlook(d:AlfredData,day:string,count:number,schedule?:PaydaySchedule){
  if(!Number.isInteger(count)||count<1||count>24)throw Error('Horizon 1–24 mois.');
- const portfolio=monthlyBudgetPortfolio(d,day),salary=portfolio.rows.some(r=>r.account.id===d.salary?.accountId)?forecastMonths(d,day,count):null;
+ const portfolio=monthlyBudgetPortfolio(d,day),salary=portfolio.rows.some(r=>r.account.id===d.salary?.accountId)?forecastMonths(d,day,count,schedule):null;
  const months=salary?.months.map(m=>m.month)??Array.from({length:count},(_,i)=>addMonths(monthKeyOf(day),i+1));
  const outstanding=remainingCashflows(d,day,monthEnd(months.at(-1)!));
  return months.map((month,i)=>{

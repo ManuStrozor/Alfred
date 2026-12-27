@@ -3,7 +3,7 @@ import {estimateAccount,toastTimeout} from './src/design/interaction';
 import {Icon,type IconName} from './src/design/PocketIcons';
 import {pocketPalette,pocketSymbol,pocketColor,symbols,progressRatio,type PocketSymbol} from './src/design/pocketAppearance';
 import {budgetMonthLabel} from './src/data/dailyBudget';
-import {refreshLocalBudget} from './src/data/localRefresh';
+import {LocalBudgetLifecycle,displayedMonth,parisBudgetDay,type LocalSnapshot} from './src/data/localRefresh';
 import {budgetDistribution,type BudgetSliceLabel} from './src/data/budgetDistribution';
 import {candidateMatches,observationGapLabel,type ReconcileSlot} from './src/data/bankReconcile';
 import {PullSurface} from './src/design/PullSurface';
@@ -11,7 +11,7 @@ import {PullLoader} from './src/design/PullLoader';
 import {extras,saveCashflow,eraseCashflow,stopCashflow,linkedFlow,matchingCashflowCredits,linkCashflow,recordManualCredit,eraseManualCredit,editManualOperation,portfolioOutlook,monthlyAnalysis,localTasks} from './src/data/parity';
 import {generateOccurrences} from './src/domain/forecast';
 import * as NavigationBar from 'expo-navigation-bar';
-import {dailyBudget,budgetRules,budgetPrefs,saveBudgetPrefs,associateSalaryCredit,eligibleSalaryCredit,type BudgetPrefs,type PaydaySchedule,type BudgetRule} from './src/data/dailyBudget';
+import {dailyBudget,budgetRules,budgetPrefs,saveBudgetPrefs,associateSalaryCredit,eligibleSalaryCredit,estimatedPayday,type BudgetPrefs,type PaydaySchedule,type BudgetRule} from './src/data/dailyBudget';
 import {weatherForRatio} from './src/domain/budget';
 import {estimatePurchase} from './src/data/expenseEstimate';
 import {sections,operationList,historyStart, type Section,type OperationMode} from './src/design/operationList';
@@ -22,7 +22,7 @@ import { bookOutlook, createBook, saveBookRate } from './src/data/savingsBook';
 import { isCivilDate } from './src/domain/dates';
 import { quinzaineStart } from './src/domain/interest';
 import { bookTransfer, eraseTransfer, previewTransfer } from './src/data/bookedTransfers';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Constants from 'expo-constants';
 import { Switch, Alert, AppState, BackHandler, Keyboard, Platform, ScrollView, StyleSheet } from 'react-native';
 import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -39,7 +39,7 @@ import { rhythm, suggestions, envelopeFigures, saveEnvelope, resolveEnvelope, re
 import type { Choice } from './src/data/envelopes';
 import { goalProgress,saveGoal } from './src/data/goals';
 import { inferFundsMonth } from './src/domain/period';
-import { monthKeyOf, addMonths, monthEnd,addDays } from './src/domain/dates';
+import { monthKeyOf, addMonths, monthEnd,addDays,dateInMonth } from './src/domain/dates';
 import { annualRule, nextBoundary, frenchDate, ruleLabel, weekNames, validRule } from './src/domain/calendar';
 import { formatEUR } from './src/domain/money';
 
@@ -50,10 +50,7 @@ function NavIcon({id,color}:{id:string;color:string}){
  const props={stroke:color,strokeWidth:2,fill:'none',strokeLinecap:'round' as const,strokeLinejoin:'round' as const};
  return <Svg width={23} height={23} viewBox="0 0 24 24">{id==='home'?<><Path {...props} d="M20 12V8H6a2 2 0 0 1 0-4h12v4"/><Path {...props} d="M4 6v12a2 2 0 0 0 2 2h14v-4"/><Path {...props} d="M18 12a2 2 0 0 0 0 4h4v-4Z"/></>:id==='estimate'?<><Rect {...props} x={3} y={4} width={18} height={18} rx={2}/>{[10,14,18].map(y=><Line key={y} {...props} x1={4} x2={20} y1={y} y2={y}/>)}</>:id==='forecast'?<><Rect {...props} x={3} y={4} width={18} height={18} rx={2}/><Path {...props} d="M16 2v4 M8 2v4 M4 10h16"/></>:<Path {...props} d="M3 6h18 M3 12h18 M3 18h18"/>}</Svg>;
 }
-function today() {
-  const d = new Date();
-  return [String(d.getFullYear()), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-');
-}
+function today(){return parisBudgetDay();}
 function Field({ label, value, set, numeric }: { label: string; value: string; set: (s: string) => void; numeric?: boolean }) {
   return <View style={s.field}><Text style={s.label}>{label}</Text><TextInput style={s.input} accessibilityLabel={label}
     keyboardType={numeric ? 'decimal-pad' : 'default'} value={value} onChangeText={set} /></View>;
@@ -170,17 +167,21 @@ function GoalForm({row,data,day,save,saving,pocket,close}:{pocket?:Pocket;close:
 }
 function PocketRule({id,prefs,save,saving}:{id:string;prefs:BudgetPrefs;save:Save;saving:boolean}){
  const value=prefs.pocketRules?.[id];
- return <><Text style={s.muted}>Règle budgétaire</Text><View style={s.chips}>{[undefined,...budgetRules].map(rule=><Radio key={rule??'none'} label={rule??'Aucune'} selected={rule===value} disabled={saving} run={()=>{const pocketRules={...prefs.pocketRules};if(rule)pocketRules[id]=rule;else delete pocketRules[id];void save(r=>saveBudgetPrefs(r,{pocketRules}),'Règle enregistrée.')}}/>)}</View></>;
+ return <><Text style={s.muted}>Règle budgétaire</Text><View style={s.chips}>{[undefined,...budgetRules].map(rule=><Radio key={rule??'none'} label={rule??'Aucune'} selected={rule===value} disabled={saving} run={()=>{void save(async r=>{const pocketRules={...budgetPrefs(await r.getPreferencesJson()).pocketRules};if(rule)pocketRules[id]=rule;else delete pocketRules[id];await saveBudgetPrefs(r,{pocketRules})},'Règle enregistrée.')}}/>)}</View></>;
 }
 function PocketList(props:Shared&{prefs:BudgetPrefs;allAccounts?:boolean}){
   const [detail,setDetail]=useState<string|null>(null),[swiped,setSwiped]=useState<string|null>(null);
   const {row,data,day,saving}=props, [editor,setEditor]=useState<string|null>(null),[preview,setPreview]=useState<string|null>(null);
+  const configured=props.prefs.paydaySchedule?.accountId===row.account.id?props.prefs.paydaySchedule:undefined;
+  const projectedPay=configured?estimatedPayday(data,row.account.id,day,configured)?.date:undefined;
+  const missingEditor=!!editor&&editor!=='new'&&editor!=='goal'&&!row.view.pockets.some(p=>p.id===editor);
+  useEffect(()=>{if(missingEditor)setEditor(null)},[missingEditor]);
   return <View style={s.card}><Text style={s.heading}>{props.allAccounts?row.account.name:'Mes pochettes'}</Text>
     {!row.view.pockets.length&&!editor&&<Text>Exemples : Courses pour l’alimentation, Internet pour la box.</Text>}
-    {row.view.pockets.map(p=>{const f=envelopeFigures(data,p,day),future=protectedFuture(data,p,day),annual=p.budgetFrequency==='yearly'?annualOutlook(data,p,day,legacyAvailable(data,p,day)):null;
+    {row.view.pockets.map(p=>{const f=envelopeFigures(data,p,day),future=protectedFuture(data,p,day),annual=p.budgetFrequency==='yearly'?annualOutlook(data,p,day,legacyAvailable(data,p,day),projectedPay,configured?.dayOfMonth):null;
       if(p.budgetFrequency==='goal'){
         if(editor===p.id)return <GoalForm key={p.id} pocket={p} {...props} close={()=>setEditor(null)}/>;
-        const g=goalProgress(data,p,day);
+        const g=goalProgress(data,p,day,projectedPay,configured?.dayOfMonth);
         return <View key={p.id} style={s.entry}><SwipeRow open={swiped===p.id} setOpen={v=>setSwiped(v?p.id:null)} edit={()=>{setEditor(p.id);setDetail(null)}} remove={()=>confirmAction('Supprimer cet objectif ?','Les opérations réelles resteront.',()=>props.save(r=>r.removeCreated('pocket',row.account.id,p.id),'Objectif supprimé, paiements conservés.'))} disabled={saving}><Pressable accessibilityRole="button" accessibilityState={{expanded:detail===p.id}} onPress={()=>{setSwiped(null);setDetail(x=>x===p.id?null:p.id)}} style={s.txLine}><PocketBadge p={p}/><View style={{flex:1}}><Text style={s.heading}>{p.name}</Text><Text style={s.muted}>Objectif · {formatEUR(g.target)}</Text><Progress amount={g.saved} total={g.target} color={pocketColor(p)} hidden={props.prefs.hideAmounts}/></View><Text>{detail===p.id?"▴":"▾"}</Text></Pressable></SwipeRow>{detail===p.id&&<>
           <Text style={s.label}>Déjà de côté : {formatEUR(g.saved)} · Reste à constituer : {formatEUR(g.remaining)}</Text>
           <Text>{g.step?formatEUR(g.step)+' par paie confirmée.':'Alimentation manuelle.'} {g.periods===0?'Objectif atteint.':g.periods!==null?g.periods+' paie(s) restante(s).':'Pas de date estimée.'}</Text>
@@ -330,11 +331,13 @@ function History(props:Shared&{rows:Row[];prefs:BudgetPrefs;initialTx:string|nul
  const {data,save,saving,rows}=props;
  const [mode,setMode]=useState<OperationMode>('all'),[query,setQuery]=useState(''),[swiped,setSwiped]=useState<string|null>(props.initialTx),[editing,setEditing]=useState<string|null>(null),[salaryEditor,setSalaryEditor]=useState<string|null>(null),
  [limit,setLimit]=useState(()=>props.initialTx?Math.max(25,operationList(data.transactions,null,'all','').findIndex(t=>t.id===props.initialTx)+1):25);
- const scope=props.scope;const [period,setPeriod]=useState<'all'|30|60|90|'month'>('all'),[month,setMonth]=useState(monthKeyOf(props.day)),[group,setGroup]=useState(''),[filters,setFilters]=useState(false),[search,setSearch]=useState(false);
- const included=rows.filter(x=>!scope||x.account.id===scope),allowed=new Set(included.map(x=>x.account.id));
+ const scope=props.scope;const [period,setPeriod]=useState<'all'|30|60|90|'month'>('all'),[explicitMonth,setMonth]=useState<string|null>(null),[group,setGroup]=useState(''),[filters,setFilters]=useState(false),[search,setSearch]=useState(false);
+ const month=displayedMonth(props.day,explicitMonth),included=rows.filter(x=>!scope||x.account.id===scope),allowed=new Set(included.map(x=>x.account.id));
  const owned=(mode==='ignored'?data.bankInternalMovements??[]:data.transactions).filter(t=>allowed.has(t.accountId));
  const names=Object.fromEntries(included.flatMap(x=>x.view.pockets.map(p=>[p.id,p.name])));
- const txs=operationList(owned,scope,mode,query,names,typeof period==='number'?historyStart(props.day,period):undefined).filter(t=>(period!=='month'||t.date.startsWith(month+'-'))&&(!group||(group.startsWith('p:')?t.pocketAssignments.some(x=>x.pocketId===group.slice(2)):t.categoryId===group.slice(2))));
+ const validGroup=!group||(group.startsWith('p:')?Object.hasOwn(names,group.slice(2)):owned.some(t=>t.categoryId===group.slice(2)));
+ useEffect(()=>{if(!validGroup)setGroup('')},[validGroup]);
+ const txs=operationList(owned,scope,mode,query,names,typeof period==='number'?historyStart(props.day,period):undefined).filter(t=>(period!=='month'||t.date.startsWith(month+'-'))&&(!group||!validGroup||(group.startsWith('p:')?t.pocketAssignments.some(x=>x.pocketId===group.slice(2)):t.categoryId===group.slice(2))));
  const reset=()=>{setEditing(null);setSalaryEditor(null);setSwiped(null);setLimit(25);};
  const modes:[OperationMode,string][]=[['all','Tout'],['debits','Débits'],['credits','Crédits'],['ignored','Ignorés']];
  return <View style={s.card}><View style={[s.row,{alignItems:'center'}]}><Text style={s.cardTitle}>{mode==='ignored'?'Opérations ignorées':'Relevé'}</Text><View style={{flexDirection:'row',gap:4}}><IconAction icon="search" label="Rechercher" selected={search||!!query} run={()=>{setSearch(!search);if(search){setQuery('');reset();}}}/><IconAction icon="filter" label="Filtres" selected={filters||mode!=='all'||period!=='all'||!!group} run={()=>setFilters(!filters)}/></View></View>
@@ -342,9 +345,9 @@ function History(props:Shared&{rows:Row[];prefs:BudgetPrefs;initialTx:string|nul
  {filters&&<View style={s.entry}>
  <Text style={s.muted}>Type</Text><View style={s.chips}>{modes.map(([id,label])=><Radio key={id} label={label} selected={mode===id} disabled={saving} run={()=>{setMode(id);setGroup('');reset()}}/>)}</View>
  <Text style={s.muted}>Période</Text><View style={s.chips}>{(['all',30,60,90,'month'] as const).map(p=><Radio key={p} label={p==='all'?'Tout':p==='month'?'Mois':p+' j'} selected={period===p} disabled={saving} run={()=>{setPeriod(p);reset()}}/>)}</View>
- {period==='month'&&<View style={s.row}><Link label="‹" run={()=>{setMonth(m=>addMonths(m,-1));reset()}}/><Text>{budgetMonthLabel(month+'-01',null)}</Text><Link label="›" disabled={month>=monthKeyOf(props.day)} run={()=>{setMonth(m=>addMonths(m,1));reset()}}/></View>}
+ {period==='month'&&<View style={s.row}><Link label="‹" run={()=>{setMonth(addMonths(month,-1));reset()}}/><Text>{budgetMonthLabel(month+'-01',null)}</Text><Link label="›" disabled={month>=monthKeyOf(props.day)} run={()=>{setMonth(addMonths(month,1)>=monthKeyOf(props.day)?null:addMonths(month,1));reset()}}/></View>}
  {mode!=='ignored'&&<><Text style={s.muted}>Pochette / catégorie</Text><View style={s.chips}><PocketGrid pockets={included.flatMap(r=>r.view.pockets)} choice={group.startsWith('p:')?group.slice(2):null} set={v=>{setGroup(v?'p:'+v:'');reset()}} saving={saving} emptyLabel="Toutes les pochettes"/>{[...new Set(owned.map(t=>t.categoryId).filter(Boolean))].map(c=><Radio key={c} label={String(c)} selected={group==='c:'+c} disabled={saving} run={()=>{setGroup('c:'+c);reset()}}/>)}</View></>}
- <Link label="Réinitialiser" run={()=>{setMode('all');setPeriod('all');setGroup('');setQuery('');reset()}}/></View>}
+ <Link label="Réinitialiser" run={()=>{setMode('all');setPeriod('all');setMonth(null);setGroup('');setQuery('');reset()}}/></View>}
  {!txs.length&&<Text style={s.muted}>Aucune opération.</Text>}
  {txs.slice(0,limit).map(t=>{const account=rows.find(x=>x.account.id===t.accountId)!;const ignored=mode==='ignored';
  const local=t.source==='manual'&&!t.accountId.startsWith('eb:');
@@ -359,14 +362,17 @@ function History(props:Shared&{rows:Row[];prefs:BudgetPrefs;initialTx:string|nul
  {editing===t.id&&<HistoryRow key={t.id} {...props} row={account} tx={t} done={()=>setEditing(null)}/>} {salaryEditor===t.id&&<SalaryCredit tx={t} {...props} row={account} key={t.id} initialOpen/>}</View>})}
  {txs.length>limit&&<Link label="Afficher plus" run={()=>setLimit(limit+25)}/>}</View>;
 }
-function PayPeriod({row,data,day,save,saving}:Shared) {
+function PayPeriod({row,data,day,save,saving,prefs}:Shared&{prefs:BudgetPrefs}) {
   const accountId=row.account.id, current=monthKeyOf(day), next=addMonths(current,1);
   const monthly=row.view.pockets.filter(p=>p.budgetFrequency==='monthly');
   const latest=(data.renewals??[]).filter(e=>e.accountId===accountId).sort((a,b)=>b.month.localeCompare(a.month))[0];
   const [mode,setMode]=useState<'closed'|'preview'|'undo'>('closed');
   const [month,choose]=useState(()=>inferFundsMonth(day));
   const monthLabel=(m:string)=>['janvier','février','mars','avril','mai','juin','juillet','août','septembre','octobre','novembre','décembre'][Number(m.slice(5))-1]+' '+m.slice(0,4);
-  const [until,changeUntil]=useState(()=>nextPay(day));
+  const configured=prefs.paydaySchedule?.accountId===accountId?prefs.paydaySchedule.dayOfMonth:undefined;
+  const defaultUntil=configured?dateInMonth(addMonths(monthKeyOf(day),1),configured):nextPay(day);
+  const [until,changeUntil]=useState(defaultUntil);
+  useEffect(()=>{setMode('closed');choose(inferFundsMonth(day));changeUntil(defaultUntil);},[day,defaultUntil]);
   const dated=row.view.pockets.filter(p=>p.schedule&&(p.budgetFrequency==='weekly'||p.budgetFrequency==='yearly'));
   const goals=row.view.pockets.filter(p=>p.budgetFrequency==='goal'&&(p.paydayFundingCents??0)>0);
   if(!monthly.length&&!dated.length&&!goals.length&&!latest)return null;
@@ -379,8 +385,8 @@ function PayPeriod({row,data,day,save,saving}:Shared) {
   return <View style={s.card}><Text style={s.heading}>De paie à paie · {row.account.name}</Text>
     {latest&&<Text>Période confirmée : {monthLabel(latest.month)}.</Text>}
     {mode==='closed'?<>
-      {!!(monthly.length+dated.length+goals.length)&&<Button label="Ma paie est arrivée" disabled={saving||(!!latest?.until&&latest.day===day)} onPress={()=>{choose(inferFundsMonth(day));changeUntil(nextPay(day));setMode('preview')}}/>}
-      {latest&&!latest.until&&!!dated.length&&<Link label="Provisionner la paie déjà confirmée" run={()=>{choose(latest.month);changeUntil(nextPay(day));setMode('preview')}}/>}
+      {!!(monthly.length+dated.length+goals.length)&&<Button label="Ma paie est arrivée" disabled={saving||(!!latest?.until&&latest.day===day)} onPress={()=>{choose(inferFundsMonth(day));changeUntil(defaultUntil);setMode('preview')}}/>}
+      {latest&&!latest.until&&!!dated.length&&<Link label="Provisionner la paie déjà confirmée" run={()=>{choose(latest.month);changeUntil(defaultUntil);setMode('preview')}}/>}
       {latest&&<Link label="Annuler la dernière confirmation" run={()=>setMode('undo')} disabled={saving}/>}
     </>:mode==='preview'?<>
       <Text style={s.label}>Quel mois cette paie finance-t-elle ?</Text>
@@ -486,11 +492,11 @@ function SalaryPanel({data,rows,day,save,saving,prefs}:{data:AlfredData;rows:Row
     {edit?<><Text style={s.label}>Compte de paie</Text>{rows.map(x=><Radio key={x.account.id} label={x.account.name} selected={id===x.account.id} disabled={saving} run={()=>{setId(x.account.id);setPayDay(prefs.paydaySchedule?.accountId===x.account.id?String(prefs.paydaySchedule.dayOfMonth):'')}}/>)}
       <Field label="Salaire net mensuel moyen (€)" value={amount} numeric set={setAmount}/><Field label="Jour habituel de paie (1–31)" value={payDay} numeric set={setPayDay}/><Text style={s.note}>31 = dernier jour du mois. Associe la paie réelle dans Opérations.</Text>
       <Text style={s.note}>Estimation uniquement.</Text>
-      <Button label="Enregistrer ma paie" disabled={saving||v===null||!rows.some(r=>r.account.id===id)||!dayValid} onPress={async()=>{if(v!==null&&await save(async r=>{await r.setSalary({accountId:id,monthlyCents:v});await saveBudgetPrefs(r,{paydaySchedule:{accountId:id,dayOfMonth:nDay,...(prefs.paydaySchedule?.accountId===id&&prefs.paydaySchedule.linkedCreditId?{linkedCreditId:prefs.paydaySchedule.linkedCreditId}:{})}})},'Réglages de paie enregistrés.'))setEdit(false)}}/>
+      <Button label="Enregistrer ma paie" disabled={saving||v===null||!rows.some(r=>r.account.id===id)||!dayValid} onPress={async()=>{if(v!==null&&await save(async r=>{const current=budgetPrefs(await r.getPreferencesJson()).paydaySchedule;await r.setSalary({accountId:id,monthlyCents:v});await saveBudgetPrefs(r,{paydaySchedule:{accountId:id,dayOfMonth:nDay,...(current?.accountId===id&&current.linkedCreditId?{linkedCreditId:current.linkedCreditId}:{})}})},'Réglages de paie enregistrés.'))setEdit(false)}}/>
       <Link label="Annuler" disabled={saving} run={()=>setEdit(false)}/></>:
       <Link label={salary?'Modifier les réglages de paie':'Configurer ma paie'} disabled={saving} run={()=>{setId(receiver?.account.id??(rows.length===1?rows[0]!.account.id:''));setAmount(salary?euroInput(salary.monthlyCents):'');setPayDay(prefs.paydaySchedule&&prefs.paydaySchedule.accountId===salary?.accountId?String(prefs.paydaySchedule.dayOfMonth):'');setEdit(true)}}/>}
     {receiver&&salary&&!edit&&<>
-      <PayPeriod key={receiver.account.id} row={receiver} data={data} day={day} save={save} saving={saving}/>
+      <PayPeriod key={receiver.account.id} row={receiver} data={data} day={day} save={save} saving={saving} prefs={prefs}/>
     </>}
   </View>;
 }
@@ -616,7 +622,7 @@ function ForecastChart({values,light}:{values:number[];light:boolean}){
 function Outlook({data,day,save,saving,prefs,onPlans,account}:{data:AlfredData;day:string;save:Save;saving:boolean;prefs:BudgetPrefs;onPlans:()=>void;account:string|null}){
  const [open,setOpen]=useState(''),[custom,setCustom]=useState(false),[horizon,setHorizon]=useState(String(prefs.forecastHorizonMonths)),[help,setHelp]=useState(false);
  const n=Number(horizon),valid=/^\d+$/.test(horizon)&&n>=1&&n<=24;
- let projected:ReturnType<typeof portfolioOutlook>=[],err='';try{projected=portfolioOutlook(data,day,prefs.forecastHorizonMonths).map(m=>{const rows=account?m.rows.filter(r=>r.id===account):m.rows;return {...m,rows,available:rows.reduce((n,r)=>n+r.available,0)}})}catch{err='Prévision indisponible.'}
+ let projected:ReturnType<typeof portfolioOutlook>=[],err='';try{projected=portfolioOutlook(data,day,prefs.forecastHorizonMonths,prefs.paydaySchedule).map(m=>{const rows=account?m.rows.filter(r=>r.id===account):m.rows;return {...m,rows,available:rows.reduce((n,r)=>n+r.available,0)}})}catch{err='Prévision indisponible.'}
  return <View style={s.card}><Text style={s.cardTitle}>Prévisionnel · disponible estimé</Text>{account&&!data.accounts.some(a=>a.id===account&&!a.excludedFromBudget&&!isSavingsAccount(a))&&<Text style={s.muted}>Ce compte est hors budget mensuel.</Text>}
  <View style={s.chips}>{[3,6,12,24].map(x=><Radio key={x} label={x+' m'} selected={x===prefs.forecastHorizonMonths} disabled={saving} run={()=>{void save(r=>saveBudgetPrefs(r,{forecastHorizonMonths:x}),'Horizon enregistré.')}}/>)}</View>
  {custom?<><Field label="Nombre de mois (1–24)" numeric value={horizon} set={setHorizon}/><Button label="Appliquer" disabled={saving||!valid} onPress={async()=>{if(await save(r=>saveBudgetPrefs(r,{forecastHorizonMonths:n}),'Horizon enregistré.'))setCustom(false)}}/></>:<Link label="Durée personnalisée" run={()=>{setHorizon(String(prefs.forecastHorizonMonths));setCustom(true)}}/>}
@@ -626,9 +632,9 @@ function Outlook({data,day,save,saving,prefs,onPlans,account}:{data:AlfredData;d
  <Link label="Gérer les revenus et dépenses prévus" run={onPlans}/><Link label={help?'Masquer l’aide':'Hypothèses'} run={()=>setHelp(!help)}/>{help&&<Text style={s.note}>Solde disponible actuel + paies estimées − provisions prévues + opérations hors pochettes non rapprochées. Autres comptes stables hors prévisions saisies. Aucun intérêt futur ajouté, aucun mouvement réel ; échéances dépassées à rapprocher dans Tâches.</Text>}</View>;
 }
 function MonthlyAnalysis({data,day,prefs,account}:{data:AlfredData;day:string;prefs:BudgetPrefs;account:string|null}){
- const [month,setMonth]=useState(monthKeyOf(day)),[by,setBy]=useState<'pockets'|'categories'|'rules'>('pockets');
- const a=monthlyAnalysis(data,month,account,day,prefs.pocketRules,prefs.operationRules);
- return <View style={s.card}><Text style={s.cardTitle}>Synthèse mensuelle</Text><View style={s.row}><Link label="‹" run={()=>setMonth(m=>addMonths(m,-1))}/><Text style={s.heading}>{month.slice(5)}/{month.slice(0,4)}</Text><Link label="›" disabled={month>=monthKeyOf(day)} run={()=>setMonth(m=>addMonths(m,1))}/></View>
+ const [explicitMonth,setMonth]=useState<string|null>(null),[by,setBy]=useState<'pockets'|'categories'|'rules'>('pockets');
+ const month=displayedMonth(day,explicitMonth),a=monthlyAnalysis(data,month,account,day,prefs.pocketRules,prefs.operationRules);
+ return <View style={s.card}><Text style={s.cardTitle}>Synthèse mensuelle</Text><View style={s.row}><Link label="‹" run={()=>setMonth(addMonths(month,-1))}/><Text style={s.heading}>{month.slice(5)}/{month.slice(0,4)}</Text><Link label="›" disabled={month>=monthKeyOf(day)} run={()=>setMonth(addMonths(month,1)>=monthKeyOf(day)?null:addMonths(month,1))}/></View>
 
  <View style={s.row}><Text>Entrées</Text><Text style={[s.amount,{color:'#34d399'}]}>{formatEUR(a.income)}</Text></View><View style={s.row}><Text>Sorties</Text><Text style={s.amount}>{formatEUR(a.expense)}</Text></View><View style={s.row}><Text>Flux net</Text><Text style={s.amount}>{formatEUR(a.net)}</Text></View>
  <Text style={s.muted}>{a.count} opérations · hors déplacements internes</Text>
@@ -643,16 +649,17 @@ function SettingsPanel({prefs,save,saving}:{prefs:BudgetPrefs;save:Save;saving:b
  <Toggle label="Masquer les libellés de navigation" selected={!!prefs.hideNavLabels} disabled={saving} run={()=>flip({hideNavLabels:!prefs.hideNavLabels})}/><Text style={s.label}>Transactions récentes</Text><View style={s.chips}>{[1,2,3,4,5].map(x=><Radio key={x} label={String(x)} selected={(prefs.transLimit??5)===x} disabled={saving} run={()=>flip({transLimit:x})}/>)}</View></View>;
 }
 
+async function patchCurrentAccount(r:LiveRepository,id:string,patch:Partial<AlfredData['accounts'][number]>){const fresh=(await r.loadAll()).accounts.find(a=>a.id===id);if(!fresh)throw Error('Compte introuvable.');await r.updateAccount({...fresh,...patch});}
 function AccountDisplay({row,data,save,saving,prefs}:Shared&{prefs:BudgetPrefs}){
  const [edit,setEdit]=useState(false),[name,setName]=useState(row.account.name);
  const hidden=(prefs.hiddenAccountIds??[]).includes(row.account.id),other=data.bankBalanceReferences?.[row.account.id]?.balanceType==='OTHR';
  return <>
- {row.account.id.startsWith('eb:')&&<View style={s.entry}><Text style={s.muted}>Type de compte</Text><View style={s.chips}>{(['checking','bank_savings'] as const).map(type=><Radio key={type} label={type==='checking'?'Courant':'Épargne'} selected={type==='bank_savings'?isSavingsAccount(row.account):!isSavingsAccount(row.account)} disabled={saving} run={()=>{if((type==='bank_savings')===isSavingsAccount(row.account))return;confirmAction('Changer le type de compte ?',type==='bank_savings'?'Le solde ne financera plus le budget mensuel. Les données restent intactes.':'Le solde sera inclus dans le budget mensuel. À utiliser seulement pour un compte courant.',()=>save(r=>r.updateAccount({...row.account,type}),'Type de compte enregistré.'),false)}}/>)}</View></View>}
+ {row.account.id.startsWith('eb:')&&<View style={s.entry}><Text style={s.muted}>Type de compte</Text><View style={s.chips}>{(['checking','bank_savings'] as const).map(type=><Radio key={type} label={type==='checking'?'Courant':'Épargne'} selected={type==='bank_savings'?isSavingsAccount(row.account):!isSavingsAccount(row.account)} disabled={saving} run={()=>{if((type==='bank_savings')===isSavingsAccount(row.account))return;confirmAction('Changer le type de compte ?',type==='bank_savings'?'Le solde ne financera plus le budget mensuel. Les données restent intactes.':'Le solde sera inclus dans le budget mensuel. À utiliser seulement pour un compte courant.',()=>save(r=>patchCurrentAccount(r,row.account.id,{type}),'Type de compte enregistré.'),false)}}/>)}</View></View>}
  {!row.account.id.startsWith('eb:')&&isSavingsAccount(row.account)&&data.accounts.some(a=>a.id.startsWith('eb:')&&!a.archivedAt&&isSavingsAccount(a))&&<Toggle label="Livret déjà synchronisé · exclure ce doublon du total" selected={(prefs.duplicateSavingsIds??[]).includes(row.account.id)} disabled={saving} run={()=>{const was=(prefs.duplicateSavingsIds??[]).includes(row.account.id);const duplicateSavingsIds=was?(prefs.duplicateSavingsIds??[]).filter(id=>id!==row.account.id):[...(prefs.duplicateSavingsIds??[]),row.account.id];confirmAction(was?'Réintégrer le livret manuel au total ?':'Ce livret manuel représente-t-il le même compte que le livret bancaire connecté ?','Les écritures et le solde d’origine resteront consultables.',()=>save(r=>saveBudgetPrefs(r,{duplicateSavingsIds}),'Total épargne mis à jour.'),false)}}/>}
  <Toggle label="Afficher sur Budget"  selected={!hidden} disabled={saving} run={()=>{const hiddenAccountIds=hidden?(prefs.hiddenAccountIds??[]).filter(id=>id!==row.account.id):[...(prefs.hiddenAccountIds??[]),row.account.id];void save(r=>saveBudgetPrefs(r,{hiddenAccountIds}),'Affichage enregistré.')}}/>
- {!isSavingsAccount(row.account)&&<Toggle label="Inclure dans le budget disponible" selected={!row.account.excludedFromBudget} disabled={saving} run={()=>{const change=()=>save(r=>r.updateAccount({...row.account,excludedFromBudget:!row.account.excludedFromBudget}),'Budget mis à jour.');if(other&&row.account.excludedFromBudget)confirmAction('Ce solde est-il bien de l’argent disponible ?', 'La banque indique un solde OTHR sans nature garantie. Compare-le au solde en espèces de ta banque. N’inclus pas la valeur de titres ou placements.',change,false);else void change()}}/>}
+ {!isSavingsAccount(row.account)&&<Toggle label="Inclure dans le budget disponible" selected={!row.account.excludedFromBudget} disabled={saving} run={()=>{const change=()=>save(r=>patchCurrentAccount(r,row.account.id,{excludedFromBudget:!row.account.excludedFromBudget}),'Budget mis à jour.');if(other&&row.account.excludedFromBudget)confirmAction('Ce solde est-il bien de l’argent disponible ?', 'La banque indique un solde OTHR sans nature garantie. Compare-le au solde en espèces de ta banque. N’inclus pas la valeur de titres ou placements.',change,false);else void change()}}/>}
  {other&&<Text style={s.note}>OTHR : solde fourni par la banque, nature non précisée. Vérifie qu’il s’agit de liquidités avant de l’inclure.</Text>}
- {edit?<><Field label="Nom du compte" value={name} set={setName}/><Button label="Enregistrer" disabled={saving||!name.trim()||name.length>130} onPress={async()=>{if(await save(r=>r.updateAccount({...row.account,name:name.trim()}),'Compte renommé.'))setEdit(false)}}/><Link label="Annuler" run={()=>setEdit(false)}/></>:<Link label="Renommer" run={()=>{setName(row.account.name);setEdit(true)}}/>}</>;
+ {edit?<><Field label="Nom du compte" value={name} set={setName}/><Button label="Enregistrer" disabled={saving||!name.trim()||name.length>130} onPress={async()=>{if(await save(r=>patchCurrentAccount(r,row.account.id,{name:name.trim()}),'Compte renommé.'))setEdit(false)}}/><Link label="Annuler" run={()=>setEdit(false)}/></>:<Link label="Renommer" run={()=>{setName(row.account.name);setEdit(true)}}/>}</>;
 }
 function AccountSelector({rows,selected,allowAll,expanded,onExpand,onPick,saving,onLayout}:{rows:Row[];selected:string|null;allowAll:boolean;expanded:boolean;onExpand:()=>void;onPick:(id:string)=>void;saving:boolean;onLayout:(height:number)=>void}){
  const label=allowAll?'Compte':'Compte utilisé',name=rows.find(r=>r.account.id===selected)?.account.name??(allowAll?'Tous les comptes':'Choisir un compte');
@@ -666,12 +673,16 @@ function Screen() {
   const insets=useSafeAreaInsets(),[navHeight,setNavHeight]=useState(64),[keyboardOpen,setKeyboardOpen]=useState(false);
   useEffect(()=>{const shown=Keyboard.addListener("keyboardDidShow",()=>setKeyboardOpen(true)),hidden=Keyboard.addListener("keyboardDidHide",()=>setKeyboardOpen(false));return ()=>{shown.remove();hidden.remove();};},[]);
   const repo = useRef<LiveRepository | null>(null), busy = useRef(false);
-  const [data,setData] = useState<AlfredData | null>(null), [saving,setSaving] = useState(false);
+  const [snapshot,setSnapshot]=useState<LocalSnapshot|null>(null),[saving,setSaving]=useState(false);
+  const lifecycle=useRef<LocalBudgetLifecycle<LiveRepository>|null>(null),pendingLocal=useRef(0),refreshNeeded=useRef(false);
+  const data=snapshot?.data??null,prefs=snapshot?.prefs??budgetPrefs(null),day=snapshot?.day??today();
+  const beginLocal=()=>{pendingLocal.current++;busy.current=true;setSaving(true)};
+  const endLocal=()=>{pendingLocal.current--;busy.current=pendingLocal.current>0;setSaving(busy.current)};
+  const install=(instance:LiveRepository)=>{repo.current=instance;lifecycle.current=new LocalBudgetLifecycle(instance,today,s=>{lastCalendarDay.current=s.day;setSnapshot(s);refreshNeeded.current=s.day!==today()});};
   const [{loading:pullRefreshing,epoch:pullEpoch},setPullView]=useState({loading:false,epoch:0});
   // One render at the bank decision, never one render per touch sample.
   const settlePull=(loading:boolean)=>setPullView(v=>({loading,epoch:v.epoch+1}));
   const bankRefresh=useRef<BankRefreshHandle>(null),pullInFlight=useRef(false);
-  const [prefs,setPrefs]=useState<BudgetPrefs>(()=>budgetPrefs(null));
   useEffect(()=>{if(Platform.OS==='android')NavigationBar.setStyle(prefs.lightTheme?'dark':'light');},[prefs.lightTheme]);
   const [selected,setSelected] = useState(''), [adding,setAdding] = useState(false);
   const [section,setSection]=useState<NavSection>('home'),[chooseAccount,setChooseAccount]=useState(false),[manualActions,setManualActions]=useState(false),[accountDetail,setAccountDetail]=useState(false),[accountSettings,setAccountSettings]=useState(false);
@@ -684,9 +695,9 @@ function Screen() {
   const [headerHeight,setHeaderHeight]=useState(54),[selectorHeight,setSelectorHeight]=useState(53);
   useEffect(()=>{if(!notice)return;const t=setTimeout(()=>setNotice(''),toastTimeout('notice')!);return ()=>clearTimeout(t)},[notice]);
   useEffect(()=>{if(!error)return;setLastError(error);const t=setTimeout(()=>setError(''),toastTimeout('error')!);return ()=>clearTimeout(t)},[error]);
-  const [day,setDay]=useState(today),lastCalendarDay=useRef<string|null>(null);
+  const lastCalendarDay=useRef<string|null>(null);
   const refresh=async(pull=false)=>{
-    if(!repo.current||busy.current||pullInFlight.current){if(pull&&!pullInFlight.current)settlePull(false);return;}
+    if(!lifecycle.current||busy.current||(pull&&pullInFlight.current)){if(pull&&!pullInFlight.current)settlePull(false);else if(!pull)refreshNeeded.current=true;return;}
     if(pull){
       pullInFlight.current=true;setNotice('');setError('');
       // Gesture is bank-only. Defer loader until an eligible bank read is claimed.
@@ -695,33 +706,38 @@ function Screen() {
       finally{pullInFlight.current=false;settlePull(false);}
       return;
     }
-    busy.current=true;setSaving(true);
-    try{const snapshot=await refreshLocalBudget(repo.current,today());setData(snapshot.data);setPrefs(snapshot.prefs);setDay(snapshot.day);lastCalendarDay.current=snapshot.day;setError('');}
-    catch(e){setError(e instanceof Error?e.message:'Impossible d’actualiser les pochettes.');}
-    finally{busy.current=false;setSaving(false);}
+    beginLocal();
+    try{await lifecycle.current.refresh();setError('');}
+    catch(e){refreshNeeded.current=true;setError(e instanceof Error?e.message:'Impossible d’actualiser les pochettes.');}
+    finally{endLocal();}
   };
   useEffect(()=>{
     let mounted=true;
-    (async()=>{const instance=await openLiveRepository();if(mounted){repo.current=instance;await refresh();}})()
+    (async()=>{const instance=await openLiveRepository();if(mounted){install(instance);await refresh();}})()
       .catch(()=>{if(mounted)setError('Impossible d’ouvrir le stockage local. Ferme et rouvre Alfred.');});
     const sub=AppState.addEventListener('change',state=>{if(state==='active')void refresh();});
     // A session left open across midnight is updated, even without background/foreground.
-    const timer=setInterval(()=>{if(AppState.currentState==='active'&&lastCalendarDay.current!==today()&&!busy.current&&!pullInFlight.current)void refresh();},15000);
-    return ()=>{mounted=false;sub.remove();clearInterval(timer);repo.current=null;};
+    const timer=setInterval(()=>{if(AppState.currentState==='active'&&(refreshNeeded.current||lastCalendarDay.current!==today())&&!busy.current)void refresh();},15000);
+    return ()=>{mounted=false;sub.remove();clearInterval(timer);repo.current=null;lifecycle.current=null;};
   },[]);
-  const total = data ? euroPortfolio(data, day) : null, portfolio = data ? monthlyBudgetPortfolio(data,day) : null, rows=total?.rows??[], budgetRows=portfolio?.rows??[], checkingRows=rows.filter(r=>!isSavingsAccount(r.account)), savingsRows=portfolio?.savingsRows??[];
+  const total=useMemo(()=>data?euroPortfolio(data,day):null,[data,day]),portfolio=useMemo(()=>data&&total?monthlyBudgetPortfolio(data,day,total):null,[data,day,total]),rows=total?.rows??[],budgetRows=portfolio?.rows??[],checkingRows=rows.filter(r=>!isSavingsAccount(r.account)),savingsRows=portfolio?.savingsRows??[];
   const duplicateSavings=new Set(savingsRows.some(r=>r.account.id.startsWith('eb:'))?(prefs.duplicateSavingsIds??[]):[]);
   const displayedSavings=savingsRows.filter(r=>!duplicateSavings.has(r.account.id)&&data?.bankBalanceReferences?.[r.account.id]?.balanceType!=='OTHR').reduce((n,r)=>n+r.view.real,0);
   const selectable=section==='estimate'?budgetRows:section==='pockets'?checkingRows:rows;
   const scope=rows.some(r=>r.account.id===selected)?selected:null;const estimateScope=estimateAccount(budgetRows.map(r=>r.account.id),scope);const scopedRows=scope?rows.filter(r=>r.account.id===scope):rows;
   const active = selectable.find(row => row.account.id === selected) ?? selectable[0], initial = readCents(opening,true);
-  const save: Save = async (fn, message) => {
-    if (!repo.current || busy.current) return false;
-    busy.current = true; setSaving(true); setError(''); setNotice('');
-    try { if(today()!==day){const current=today();await repo.current.refreshCalendar(current);setData(await repo.current.loadAll());setPrefs(budgetPrefs(await repo.current.getPreferencesJson()));setDay(current);setNotice("Nouvelle journée : vérifie puis confirme à nouveau.");return false;} await fn(repo.current); setData(await repo.current.loadAll());setPrefs(budgetPrefs(await repo.current.getPreferencesJson())); setNotice(message); return true; }
-    catch (e) { setError(e instanceof Error ? e.message : 'Échec de l’enregistrement.'); return false; }
-    finally { busy.current = false; setSaving(false); }
+  const saveLocal=async(fn:(r:LiveRepository)=>Promise<void>,message:string,bank=false)=>{
+    if(!lifecycle.current||(!bank&&busy.current))return false;
+    beginLocal();setError('');setNotice('');
+    try {
+      const result=await lifecycle.current.mutate(fn,bank?undefined:day);
+      if(result.refreshError){refreshNeeded.current=true;setError(result.applied?'Enregistrement effectué. Actualisation locale en attente.':'Impossible d’actualiser les données locales.');return result.applied;}
+      if(result.dayChanged){setNotice('Nouvelle journée : vérifie puis confirme à nouveau.');return false;}
+      if(!result.applied){const e=result.mutationError;setError(e instanceof Error?e.message:'Échec de l’enregistrement.');return false;}
+      setNotice(message);return true;
+    }finally{endLocal();}
   };
+  const save:Save=(fn,message)=>saveLocal(fn,message);
   const pick=(id:string)=>{setSelected(id);setAdding(false);setChooseAccount(false);setError('');setNotice('');scroll.current?.scrollTo({y:0,animated:false});};
 
   const shared=active&&data?{row:active,data,day,save,saving}:null;
@@ -736,7 +752,7 @@ function Screen() {
     <PullSurface style={{flex:1}} collapsable={false} pullTop={insets.top} pullEpoch={pullEpoch} pullEnabled={!saving&&!keyboardOpen&&!pullRefreshing} onAlfredPull={e=>{if(e.nativeEvent.phase==='release'&&e.nativeEvent.armed){if(!saving&&!keyboardOpen)void refresh(true);else settlePull(false);}}}>
     <ScrollView ref={scroll} style={{flex:1}} contentContainerStyle={[s.page,{paddingBottom:keyboardOpen?24:navHeight+34+insets.bottom}]} keyboardShouldPersistTaps="handled" overScrollMode="never" bounces={false}
       accessibilityActions={[{name:"refresh",label:"Synchroniser les comptes bancaires"}]} onAccessibilityAction={e=>{if(e.nativeEvent.actionName==="refresh"&&!saving)void refresh(true)}}>
-      {!data&&(!lastError&&!error?<Text>Ouverture…</Text>:<View style={s.card}><Text accessibilityRole="alert">{error||lastError}</Text><Link label="Réessayer" disabled={saving} run={()=>{void (async()=>{try{if(!repo.current)repo.current=await openLiveRepository();await refresh()}catch(e){setError(e instanceof Error?e.message:'Impossible d’ouvrir le stockage local. Ferme et rouvre Alfred.')}})()}}/></View>)}
+      {!data&&(!lastError&&!error?<Text>Ouverture…</Text>:<View style={s.card}><Text accessibilityRole="alert">{error||lastError}</Text><Link label="Réessayer" disabled={saving} run={()=>{void (async()=>{try{if(!repo.current)install(await openLiveRepository());await refresh()}catch(e){setError(e instanceof Error?e.message:'Impossible d’ouvrir le stockage local. Ferme et rouvre Alfred.')}})()}}/></View>)}
       {section==='home'&&data&&portfolio&&<>
         <View style={s.card}><View style={s.row}><Text style={s.cardTitle}>Budget disponible</Text><Text style={s.muted}>{monthLabel}</Text></View>
          <Text style={[s.heroAmount,portfolio.available<0&&{color:'#f87171'}]}>{formatEUR(portfolio.available)}</Text>
@@ -767,7 +783,7 @@ function Screen() {
           {accountSettings&&<><AccountDisplay key={active.account.id} row={active} data={data} day={day} save={save} saving={saving} prefs={prefs}/>
           <Remove key={active.account.id+':remove'} label={'Supprimer le compte '+active.account.name}
             typed detail="Supprime définitivement ce compte dans Alfred, ses opérations, pochettes, prévisions et réglages. Les autres comptes et les données de ta banque ne changent pas. Le compte ne sera plus importé automatiquement." disabled={saving}
-            remove={()=>save(r=>r.deleteAccountCascade(active.account.id,'SUPPRIMER'),'Compte et données locales supprimés.')}/><BankRules key={active.account.id} {...shared!}/></>}
+            remove={async()=>{const ok=await save(r=>r.deleteAccountCascade(active.account.id,'SUPPRIMER'),'Compte et données locales supprimés.');if(ok){setSelected('');setAccountDetail(false);setAccountSettings(false);}return ok;}}/><BankRules key={active.account.id} {...shared!}/></>}
           {!data.bankBalanceReferences?.[active.account.id]&&!active.account.id.startsWith('eb:')&&<><Link label="Saisie manuelle" run={()=>setManualActions(!manualActions)}/>{manualActions&&<><Expense key={'expense:'+active.account.id} {...shared!}/><ManualCredit key={'credit:'+active.account.id} {...shared!}/><Transfers key={'transfers:'+active.account.id} rows={rows} {...shared!}/></>}</>}
           {active.account.type==='regulated_savings'&&!active.account.id.startsWith('eb:')&&<SavingsBook key={'book:'+active.account.id} row={active} data={data} day={day} save={save} saving={saving}/>}
         </View>}
@@ -779,7 +795,7 @@ function Screen() {
         </View>}
       </>}
       {/* Keep the same banking component mounted across navigation, including a consent round-trip. */}
-      {data&&repo.current&&<View style={{display:section==='accounts'?'flex':'none'}}><LiveBankPanel refreshRef={bankRefresh} onReturn={()=>navigate('accounts')} visible={section==='accounts'} repo={repo.current} hiddenReferences={(data.bankInternalMovements??[]).map(t=>t.externalId??'')} commit={async statement=>{let n=0;const ok=await save(async()=>{n=await repo.current!.importStatement(statement);},'Relevé bancaire actualisé.');return ok?n:null;}} commitHistory={async statement=>{let n=0;const ok=await save(async()=>{n=await repo.current!.importHistorical(statement);},'Historique importé. Solde et budget actuels inchangés.');return ok?n:null;}} locked={saving}/></View>}
+      {data&&repo.current&&<View style={{display:section==='accounts'?'flex':'none'}}><LiveBankPanel refreshRef={bankRefresh} onReturn={()=>navigate('accounts')} visible={section==='accounts'} localAccess={fn=>lifecycle.current!.access(fn)} hiddenReferences={(data.bankInternalMovements??[]).map(t=>t.externalId??'')} commit={async statement=>{let n=0;const ok=await saveLocal(async r=>{n=await r.importStatement(statement);},'Relevé bancaire actualisé.',true);return ok?n:null;}} commitHistory={async statement=>{let n=0;const ok=await saveLocal(async r=>{n=await r.importHistorical(statement);},'Historique importé. Solde et budget actuels inchangés.',true);return ok?n:null;}} locked={saving}/></View>}
       {data&&section!=='home'&&section!=='accounts'&&!['menu','settings','tasks','plans','analysis','budget-settings'].includes(section)&&!active&&<View style={s.card}><Text>Aucun compte pour le moment.</Text><Button label="Ajouter ou connecter un compte" disabled={saving} onPress={()=>{navigate('accounts')}}/></View>}
       {section==='pockets'&&data&&<>{scopedRows.filter(r=>!isSavingsAccount(r.account)).map(row=><PocketList key={'pockets:'+row.account.id} row={row} data={data} day={day} save={save} saving={saving} prefs={prefs} allAccounts={!scope}/>)}{scopedRows.every(r=>isSavingsAccount(r.account))&&<Text>Aucune pochette sur ce compte.</Text>}<Link label="Gérer ma paie et les renouvellements" run={()=>navigate('budget-settings')}/></>}
       {section==='operations'&&data&&<BankReviews data={data} scope={scope} save={save} saving={saving}/>}

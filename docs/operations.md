@@ -2,6 +2,8 @@
 
 **Sources :** [worker.mjs](../bank-worker/worker.mjs) (`readRows`, `history`, `classificationMetadata`), [liveBank.ts](../mobile/src/data/liveBank.ts), [operationList.ts](../mobile/src/design/operationList.ts), [envelopes.ts](../mobile/src/data/envelopes.ts), [reconciliation.ts](../mobile/src/data/reconciliation.ts), [bankMovements.ts](../mobile/src/data/bankMovements.ts), [customMovementRules.ts](../mobile/src/data/customMovementRules.ts), [parity.ts](../mobile/src/data/parity.ts).
 
+Le mois courant suit le calendrier par défaut ; un mois historique explicitement choisi reste sélectionné. Les filtres de pochettes/catégories disparues sont libérés. Voir [matrice d’actualisation](actualisation-locale.md).
+
 ## Identité et import
 - Worker demande `transaction_status=BOOK`, `date_from`, `date_to`, puis `continuation_key` (35 pages maximum, 3000 lignes, curseurs distincts). Ne pas utiliser les paramètres propres à l'API native Revolut. Montants EUR, signe DBIT/CRDT, date de comptabilisation civile. Aucune fabrique de transaction si un champ manque.
 - Identifiant fournisseur stable `entry_reference` privilégié ; projection `id = hash(accountKey + '|' + entry_reference)`. `transaction_id` identifie une ressource de détail et peut changer selon le fournisseur : ne jamais prétendre qu'un identifiant éphémère, date/libellé/montant ou empreinte est une référence bancaire unique : deux dépenses réelles peuvent être identiques.
