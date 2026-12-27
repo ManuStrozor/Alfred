@@ -189,3 +189,17 @@ test('v2 quarantines only nonexploitable BOOK rows, retains genuine balance, typ
  const result=await(await f.call('sync',args)).json();assert.equal(result.balance,30000);assert.equal(result.observations.length,3);assert.equal(result.observations[1].duplicate,true);assert.equal(result.observations[1].reference,null);assert.equal(result.observations[2].dateSource,'value');assert.deepEqual(result.observationGap,{withheld:6,missingDate:1,invalidDate:1,invalidAmount:2,invalidDirection:1,invalidStatus:1});
  failPage=true;assert.deepEqual(await(await f.call('sync',args)).json(),{error:'PROVIDER_503',phase:'transactions'});
 });
+test('v3 exact EUR cents and direction: no rounding, conversion or duplicate, v2 unchanged',async()=>{
+ const f=fixture(),base=f.obj.context.bind(f.obj),today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Paris'}).format(new Date());
+ const row=(ref,amount,direction='DBIT',currency='EUR')=>({status:'BOOK',entry_reference:ref,booking_date:today,transaction_amount:{amount,currency},credit_debit_indicator:direction,remittance_information:['FICTIF']});
+ let rows=[row('A','-25.0000'),row('B','25.0000','CRDT'),row('C','0.0000'),row('D','+1.20','CRDT'),row('E','1.2000'),row('F','-1.20','CRDT'),row('G','+1.20','DBIT'),row('H','1.2001'),row('I',12.23),row('J','1,50'),row('K','2','CRDT','USD'),{...row('L','2'),transaction_amount:{amount:'2'}},row('M','0.000'),row('M','-0.00')];
+ f.obj.context=()=>{const c=base(),old=c.transport;c.transport=async(url,opt)=>{const u=new URL(url);if(u.pathname.endsWith('/balances'))return Response.json({balances:[{balance_type:'OTHR',balance_amount:{amount:'300.00',currency:'EUR'}}]});if(u.pathname.endsWith('/transactions'))return Response.json({transactions:rows});return old(url,opt);};return c;};
+ await f.call('begin',{bank:f.bank,protocol:2});await f.ret(f.calls.find(x=>x[0]==='/auth')[2].state);const k=(await(await f.call('finish',{protocol:2})).json()).connections[0].accounts[0].key;
+ const args={protocol:2,institution:f.bank,key:k,balanceMode:'available',metadata:true,instantBalance:true,otherBalance:true,referenceGap:true,from:today};
+ const v2=await(await f.call('sync',{...args,reconcileVersion:2})).json();assert.equal(v2.balance,30000);assert.equal(v2.observationGap.amountReasons,undefined);
+ const v3=await(await f.call('sync',{...args,reconcileVersion:3})).json();assert.equal(v3.balance,30000);assert.equal(v3.reconcileVersion,3);assert.deepEqual(v3.observations.map(o=>o.cents),[-2500,2500,0,120,-120,0,0]);assert.equal(v3.observations.filter(o=>o.duplicate).length,2);
+ assert.deepEqual(v3.observationGap,{withheld:7,missingDate:0,invalidDate:0,invalidAmount:7,invalidDirection:0,invalidStatus:0,amountReasons:{currencyMissing:1,currencyUnsupported:1,amountType:1,amountFormat:1,amountPrecision:1,amountSign:2}});
+ assert.doesNotMatch(JSON.stringify(v3.observationGap),/USD|1.2001|12.23|FICTIF/);
+ const reread=await(await f.call('sync',{...args,reconcileVersion:3})).json();assert.deepEqual(reread.observations,v3.observations);
+ const old=v3.observations[0];rows=[row('A','25.00')];const norm=await(await f.call('sync',{...args,reconcileVersion:3})).json();assert.equal(norm.observations[0].fingerprint,old.fingerprint);assert.equal(norm.observations[0].reference,old.reference);
+});

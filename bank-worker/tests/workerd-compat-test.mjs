@@ -54,6 +54,9 @@ export default {async test(controller,env){
  const priorGap=await (await call('sync',token,opt)).json();check(priorGap.error==='UNAVAILABLE','régression v1 date manquante non reproduite');
  const corrected=await (await call('sync',token,{...opt,reconcileVersion:2})).json();check(corrected.balance===9500&&corrected.observations.length===2&&corrected.observations.some(o=>o.dateSource==='transaction')&&corrected.observationGap.withheld===1&&corrected.observationGap.missingDate===1,'v2 preserve snapshot and date source diagnostic');
  console.log('Runtime réel : date comptable manquante, observation à vérifier, solde indépendant et diagnostic v2.');
+ await env.STUB.fetch('https://probe.invalid/exact-cents');
+ const exact=await (await call('sync',token,{...opt,reconcileVersion:3})).json();check(exact.balance===9500&&exact.reconcileVersion===3&&exact.observations.length===3&&exact.observations.some(o=>o.cents===-2500)&&exact.observations.some(o=>o.cents===2500)&&exact.observationGap.amountReasons.amountPrecision===1,'v3 exact signed EUR, no rounding, independent balance');
+ console.log('Runtime réel : centimes exacts, signe cohérent, sous-centime retenu.');
  const beforeRedirect=await metrics();
  await env.STUB.fetch('https://probe.invalid/redirect');
  const rr=await call('banks'),jj=await rr.json(),nn=await metrics();

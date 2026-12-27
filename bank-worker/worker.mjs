@@ -156,6 +156,19 @@ async function revoke(c,arg){
  return status(c,arg);
 }
 function cents(b){valid(b?.currency==='EUR'&&typeof b.amount==='string'&&/^-?\d{1,12}(?:\.\d{1,2})?$/.test(b.amount),'AMOUNT');const [w,f='']=b.amount.replace('-','').split('.');return (b.amount.startsWith('-')?-1:1)*(Number(w)*100+Number(f.padEnd(2,'0')));}
+// EB AmountType: explicit currency and decimal string; never round or convert.
+function transactionCents(b,direction){
+ if(!b||typeof b.currency!=='string'||!b.currency)return {error:'currencyMissing'};
+ if(b.currency!=='EUR')return {error:'currencyUnsupported'};
+ if(typeof b.amount!=='string')return {error:'amountType'};
+ const m=/^([+-]?)(\d{1,12})(?:\.(\d{1,64}))?$/.exec(b.amount.trim());
+ if(!m)return {error:'amountFormat'};
+ const [,sign,whole,fraction='']=m;
+ if(/[1-9]/.test(fraction.slice(2)))return {error:'amountPrecision'};
+ const value=Number(whole)*100+Number(fraction.slice(0,2).padEnd(2,'0'));
+ if(value!==0&&((sign==='-'&&direction==='CRDT')||(sign==='+'&&direction==='DBIT')))return {error:'amountSign'};
+ return {value};
+}
 const dateRe=/^\d{4}-\d{2}-\d{2}$/;
 const aliases={ITAV:'ITAV',CLAV:'CLAV',ITBD:'ITBD',CLBD:'CLBD',XPCD:'XPCD',OTHR:'OTHR',InterimAvailable:'ITAV',interimAvailable:'ITAV',ClosingAvailable:'CLAV',closingAvailable:'CLAV',InterimBooked:'ITBD',interimBooked:'ITBD',ClosingBooked:'CLBD',closingBooked:'CLBD'};
 const civil=d=>typeof d==='string'&&dateRe.test(d)&&!Number.isNaN(Date.parse(d))&&new Date(Date.parse(d)).toISOString().slice(0,10)===d;
@@ -196,36 +209,44 @@ export function selectBankBalance(raw,today,preferAvailable,allowInstant=false,a
 }
 
 // A single complete bounded read. No synthetic data, retries or partial pages.
-const reconcileMode=arg=>multi(arg)&&(arg.reconcileVersion===1||arg.reconcileVersion===2)?arg.reconcileVersion:0;
+const reconcileMode=arg=>multi(arg)&&[1,2,3].includes(arg.reconcileVersion)?arg.reconcileVersion:0;
 async function readRows(c,s,a,day,end,metadata,referenceGap=false,reconcile=0){
  const path='/accounts/'+a.uid,rows=new Map(),seen=new Set(),duplicates=new Map();let cursor='',total=0,missing=0;const observations=[],referenceCounts=new Map();const observationGap={withheld:0,missingDate:0,invalidDate:0,invalidAmount:0,invalidDirection:0,invalidStatus:0};
+ const amountReasons={currencyMissing:0,currencyUnsupported:0,amountType:0,amountFormat:0,amountPrecision:0,amountSign:0};
  const quarantine=reason=>{observationGap.withheld++;observationGap[reason]++;};
- c.phase='transactions';let fingerprintKey=null;if(reconcile){try{fingerprintKey=await crypto.subtle.importKey('raw',un64(c.env.STATE_KEY),{name:'HMAC',hash:'SHA-256'},false,['sign']);}catch{throw Error(reconcile===2?'OBSERVATION_CRYPTO':'UNAVAILABLE');}}
+ c.phase='transactions';let fingerprintKey=null;if(reconcile){try{fingerprintKey=await crypto.subtle.importKey('raw',un64(c.env.STATE_KEY),{name:'HMAC',hash:'SHA-256'},false,['sign']);}catch{throw Error(reconcile>=2?'OBSERVATION_CRYPTO':'UNAVAILABLE');}}
  for(let i=0;i<35;i++){
   valid(s.until>Date.now(),'NO_SESSION');
   const q='?transaction_status=BOOK&date_from='+day+'&date_to='+end+(cursor?'&continuation_key='+encodeURIComponent(cursor):'');
   const p=await api(c,path+'/transactions'+q);valid(Array.isArray(p.transactions),'PAGE');
   for(const t of p.transactions){
-   if(reconcile===2&&typeof t?.status!=='string'){valid(++total<=3000,'VOLUME');quarantine('invalidStatus');continue;}
+   if(reconcile>=2&&typeof t?.status!=='string'){valid(++total<=3000,'VOLUME');quarantine('invalidStatus');continue;}
    valid(typeof t?.status==='string','ENTRY');if(t.status!=='BOOK')continue;
    const usable=typeof t.entry_reference==='string'&&t.entry_reference.trim().length>0&&t.entry_reference.length<=512;
    if(reconcile){valid(++total<=3000,'VOLUME');}else if(referenceGap){valid(++total<=3000,'VOLUME');if(!usable){missing++;continue;}}else valid(usable,'REFERENCE');
    const id=usable?await hash(a.key+'|'+t.entry_reference):null;
-   if(reconcile===2&&id)referenceCounts.set(id,(referenceCounts.get(id)||0)+1);
+   if(reconcile>=2&&id)referenceCounts.set(id,(referenceCounts.get(id)||0)+1);
    let date=t.booking_date,dateSource='booking',amt;
-   if(reconcile===2){
+   if(reconcile>=2){
     const inRange=d=>civil(d)&&d>=day&&d<=end;
     if(date==null||date===''){
      if(inRange(t.transaction_date)){date=t.transaction_date;dateSource='transaction';}
      else if(inRange(t.value_date)){date=t.value_date;dateSource='value';}
      else{quarantine('missingDate');continue;}
     }else if(!inRange(date)){quarantine('invalidDate');continue;}
-    try{amt=cents(t.transaction_amount);}catch{quarantine('invalidAmount');continue;}
-    if(amt<0){quarantine('invalidAmount');continue;}
-    if(!['CRDT','DBIT'].includes(t.credit_debit_indicator)){quarantine('invalidDirection');continue;}
+    if(reconcile===3){
+     if(!['CRDT','DBIT'].includes(t.credit_debit_indicator)){quarantine('invalidDirection');continue;}
+     const normalized=transactionCents(t.transaction_amount,t.credit_debit_indicator);
+     if(normalized.error){quarantine('invalidAmount');amountReasons[normalized.error]++;continue;}
+     amt=normalized.value;
+    }else{
+     try{amt=cents(t.transaction_amount);}catch{quarantine('invalidAmount');continue;}
+     if(amt<0){quarantine('invalidAmount');continue;}
+     if(!['CRDT','DBIT'].includes(t.credit_debit_indicator)){quarantine('invalidDirection');continue;}
+    }
    }else{amt=cents(t.transaction_amount);valid(civil(date)&&date>=day&&date<=end&&amt>=0&&['CRDT','DBIT'].includes(t.credit_debit_indicator),'ENTRY');}
    const counter=t.credit_debit_indicator==='DBIT'?t.creditor:t.debtor;
-   const row={id,date,cents:amt*(t.credit_debit_indicator==='DBIT'?-1:1),label:(reconcile===2?(typeof t.remittance_information?.[0]==='string'&&t.remittance_information[0]||typeof counter?.name==='string'&&counter.name||'Opération bancaire'):String(t.remittance_information?.[0]||counter?.name||'Opération bancaire')).slice(0,130),...(metadata?{metadata:classificationMetadata(t)}:{})};
+   const row={id,date,cents:amt===0?0:amt*(t.credit_debit_indicator==='DBIT'?-1:1),label:(reconcile>=2?(typeof t.remittance_information?.[0]==='string'&&t.remittance_information[0]||typeof counter?.name==='string'&&counter.name||'Opération bancaire'):String(t.remittance_information?.[0]||counter?.name||'Opération bancaire')).slice(0,130),...(metadata?{metadata:classificationMetadata(t)}:{})};
    if(reconcile){
     // Account-bound evidence, not an identifier: observations can be identical.
     // Only the normal sanitized projection crosses the Worker boundary.
@@ -234,13 +255,13 @@ async function readRows(c,s,a,day,end,metadata,referenceGap=false,reconcile=0){
     const safeLabel=redact(row.label).slice(0,130);
     const evidence=JSON.stringify(['alfred-reconcile-v1',a.key,date,row.cents,normalize(safeLabel),normalize(t.reference_number),normalize(t.reference_number_schema),normalize(t.value_date),normalize(t.transaction_date)]);
     const fingerprint=b64(await crypto.subtle.sign('HMAC',fingerprintKey,te.encode(evidence)));
-    if(id&&reconcile!==2)referenceCounts.set(id,(referenceCounts.get(id)||0)+1);
-    observations.push({reference:id,fingerprint,date,...(reconcile===2?{dateSource}:{}),cents:row.cents,label:safeLabel,...(metadata?{metadata:Object.fromEntries(Object.entries(row.metadata??{}).map(([k,v])=>[k,typeof v==='string'?redact(v):v]))}:{})});continue;
+    if(id&&reconcile<2)referenceCounts.set(id,(referenceCounts.get(id)||0)+1);
+    observations.push({reference:id,fingerprint,date,...(reconcile>=2?{dateSource}:{}),cents:row.cents,label:safeLabel,...(metadata?{metadata:Object.fromEntries(Object.entries(row.metadata??{}).map(([k,v])=>[k,typeof v==='string'?redact(v):v]))}:{})});continue;
    }
    if(referenceGap&&rows.has(id)){duplicates.set(id,(duplicates.get(id)||1)+1);continue;}
    valid(!rows.has(id)||JSON.stringify(rows.get(id))===JSON.stringify(row),'REFERENCE');rows.set(id,row);valid(rows.size<=3000,'VOLUME');
   }
-  cursor=p.continuation_key;if(!cursor){if(reconcile)return {entries:[],reconcileVersion:reconcile,observations:observations.map(o=>({...o,duplicate:!!o.reference&&referenceCounts.get(o.reference)>1,reference:o.reference&&referenceCounts.get(o.reference)===1?o.reference:null})),...(reconcile===2&&observationGap.withheld?{observationGap}:{})};const ambiguous=[...duplicates.values()].reduce((n,x)=>n+x,0);return referenceGap&&(missing||ambiguous)?{entries:[],referenceGap:{missing,ambiguous,withheld:total}}:{entries:[...rows.values()]};}
+  cursor=p.continuation_key;if(!cursor){if(reconcile)return {entries:[],reconcileVersion:reconcile,observations:observations.map(o=>({...o,duplicate:!!o.reference&&referenceCounts.get(o.reference)>1,reference:o.reference&&referenceCounts.get(o.reference)===1?o.reference:null})),...(reconcile>=2&&observationGap.withheld?{observationGap:{...observationGap,...(reconcile===3&&observationGap.invalidAmount?{amountReasons}:{})}}:{})};const ambiguous=[...duplicates.values()].reduce((n,x)=>n+x,0);return referenceGap&&(missing||ambiguous)?{entries:[],referenceGap:{missing,ambiguous,withheld:total}}:{entries:[...rows.values()]};}
   valid(typeof cursor==='string'&&cursor.length<4096&&!seen.has(cursor),'PAGE');seen.add(cursor);
  }
  throw Error('VOLUME');
@@ -271,7 +292,7 @@ export class BankOwner {
  async fetch(req){return this.serialized(async()=>{const c=this.context(),action=route(req,this.env);
  if(action==='callback'){let result={ok:false,appReturn:false};try{result=await callback(c,new URL(req.url).searchParams);}catch{}if(result.appReturn&&www(c.env)===appOrigin)return new Response(null,{status:303,headers:{...headers,Location:appOrigin+appReturnPath}});return new Response(result.ok?'Retour reçu. Reviens dans Alfred pour terminer la connexion.':'Retour expiré, inconnu ou refusé. Retourne dans Alfred.',{status:result.ok?200:400,headers:{...headers,'Content-Type':'text/plain; charset=utf-8'}});}
  if(!action||!await authenticated(req,this.env))return fail(401);
- try{const arg=await body(req);valid(arg&&typeof arg==='object'&&(arg.protocol===undefined||arg.protocol===2),'REQUEST');c.diagnostics=arg.reconcileVersion===2&&multi(arg);let result;
+ try{const arg=await body(req);valid(arg&&typeof arg==='object'&&(arg.protocol===undefined||arg.protocol===2),'REQUEST');c.diagnostics=[2,3].includes(arg.reconcileVersion)&&multi(arg);let result;
  switch(action){case 'status':result=await status(c,arg);break;
  case 'finish':await finish(c,arg);result=await status(c,arg);break;
  case 'banks':{await production(c);const list=await banks(c);result={banks:list.map(x=>x.name).sort(),...(multi(arg)?{institutions:list.map(x=>({name:x.name,logo:bankLogo(x.logo)}))}:{})};break;}

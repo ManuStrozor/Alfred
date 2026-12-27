@@ -2,15 +2,19 @@ import {assertCivilDate} from '../domain/dates.ts';
 import {assertCents} from '../domain/money.ts';
 import {safeMetadata} from './customMovementRules.ts';
 export type BankObservation={reference:string|null;fingerprint:string;duplicate:boolean;date:string;dateSource?:'booking'|'transaction'|'value';cents:number;label:string;metadata?:unknown};
-export type ObservationGap={withheld:number;missingDate:number;invalidDate:number;invalidAmount:number;invalidDirection:number;invalidStatus:number};
+const amountReasonKeys=['currencyMissing','currencyUnsupported','amountType','amountFormat','amountPrecision','amountSign'] as const;
+type AmountReasons=Record<typeof amountReasonKeys[number],number>;
+export type ObservationGap={amountReasons?:AmountReasons;withheld:number;missingDate:number;invalidDate:number;invalidAmount:number;invalidDirection:number;invalidStatus:number};
 export function validateObservationGap(g:unknown,observations:number):ObservationGap|undefined{
  if(g===undefined)return undefined;
  if(!g||typeof g!=='object')throw Error('Diagnostic bancaire incompatible.');
  const r=g as ObservationGap,keys=['missingDate','invalidDate','invalidAmount','invalidDirection','invalidStatus'] as const;
  if(!Number.isSafeInteger(r.withheld)||r.withheld<=0||r.withheld+observations>3000||!keys.every(k=>Number.isSafeInteger(r[k])&&r[k]>=0)||keys.reduce((n,k)=>n+r[k],0)!==r.withheld)throw Error('Diagnostic bancaire incompatible.');
- return {withheld:r.withheld,missingDate:r.missingDate,invalidDate:r.invalidDate,invalidAmount:r.invalidAmount,invalidDirection:r.invalidDirection,invalidStatus:r.invalidStatus};
+ const ar=r.amountReasons;
+ if(ar!==undefined&&(!ar||typeof ar!=='object'||!amountReasonKeys.every(k=>Number.isSafeInteger(ar[k])&&ar[k]>=0)||amountReasonKeys.reduce((n,k)=>n+ar[k],0)!==r.invalidAmount))throw Error('Diagnostic bancaire incompatible.');
+ return {withheld:r.withheld,missingDate:r.missingDate,invalidDate:r.invalidDate,invalidAmount:r.invalidAmount,invalidDirection:r.invalidDirection,invalidStatus:r.invalidStatus,...(ar?{amountReasons:Object.fromEntries(amountReasonKeys.map(k=>[k,ar[k]])) as AmountReasons}:{})};
 }
-export function observationGapLabel(g:ObservationGap){return [[g.missingDate,'date absente'],[g.invalidDate,'date invalide ou hors période'],[g.invalidAmount,'montant/devise incompatible'],[g.invalidDirection,'sens invalide'],[g.invalidStatus,'statut absent']].filter(([n])=>Number(n)>0).map(([n,label])=>n+' '+label).join(', ');}
+export function observationGapLabel(g:ObservationGap){return [[g.missingDate,'date absente'],[g.invalidDate,'date invalide ou hors période'],...(g.amountReasons?[[g.amountReasons.currencyMissing,'devise absente'],[g.amountReasons.currencyUnsupported,'devise non EUR ou non reconnue'],[g.amountReasons.amountType,'montant non transmis en texte décimal (format banque à vérifier)'],[g.amountReasons.amountFormat,'format/plage de montant incompatible'],[g.amountReasons.amountPrecision,'fraction de centime réelle'],[g.amountReasons.amountSign,'signe contradictoire']]:[[g.invalidAmount,'montant/devise incompatible']]),[g.invalidDirection,'sens invalide'],[g.invalidStatus,'statut absent']].filter(([n])=>Number(n)>0).map(([n,label])=>n+' '+label).join(', ');}
 export type ReconcileSlot={id:string;observation:BankObservation;status:'pending'|'accepted'|'linked'|'ignored'|'superseded';externalId?:string;historical:boolean;seen:boolean;explicit?:boolean};
 export type ReconcileState={institution:string;accountName:string;slots:ReconcileSlot[];observedExternalIds?:string[]};
 export type KnownBankRow={externalId?:string;date:string;amountCents:number;label:string;source:string};

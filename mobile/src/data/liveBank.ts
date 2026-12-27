@@ -15,12 +15,12 @@ export const BANK_SYNC_INTERVAL_MS=5*60*1000;
 type Row={id:string;date:string;cents:number;label:string;metadata?:unknown};
 export type BankAccountKind='savings'|'checking'|'unknown';
 export type ReferenceGap={missing:number;ambiguous:number;withheld:number};
-export type Statement={accountKind?:BankAccountKind;key:string;institution:string;accountName:string;currency:'EUR';from:string;asOf:string;balance:number;entries:Row[];metadataVersion?:number;balanceKind?:'available'|'booked'|'instant'|'other';balanceType?:'ITAV'|'CLAV'|'ITBD'|'CLBD'|'XPCD'|'OTHR';observedAt?:string;referenceDateKnown?:boolean;referenceGap?:ReferenceGap;reconcileVersion?:1|2;observations?:BankObservation[];observationGap?:ObservationGap};
-export type HistoricalStatement={historyOnly:true;key:string;institution:string;accountName:string;currency:'EUR';from:string;to:string;entries:Row[];metadataVersion:1;balanceUnavailable?:string[];referenceGap?:ReferenceGap;reconcileVersion?:1|2;observations?:BankObservation[];observationGap?:ObservationGap};
+export type Statement={accountKind?:BankAccountKind;key:string;institution:string;accountName:string;currency:'EUR';from:string;asOf:string;balance:number;entries:Row[];metadataVersion?:number;balanceKind?:'available'|'booked'|'instant'|'other';balanceType?:'ITAV'|'CLAV'|'ITBD'|'CLBD'|'XPCD'|'OTHR';observedAt?:string;referenceDateKnown?:boolean;referenceGap?:ReferenceGap;reconcileVersion?:1|2|3;observations?:BankObservation[];observationGap?:ObservationGap};
+export type HistoricalStatement={historyOnly:true;key:string;institution:string;accountName:string;currency:'EUR';from:string;to:string;entries:Row[];metadataVersion:1;balanceUnavailable?:string[];referenceGap?:ReferenceGap;reconcileVersion?:1|2|3;observations?:BankObservation[];observationGap?:ObservationGap};
 export function checkHistorical(x:HistoricalStatement){
  if(!x||x.historyOnly!==true||x.metadataVersion!==1||'balance' in x||'asOf' in x||'balanceKind' in x||'observedAt' in x)throw Error('Historique sans solde attendu.');
  checkStatement({key:x.key,institution:x.institution,accountName:x.accountName,currency:x.currency,from:x.from,asOf:x.to,balance:0,entries:x.entries,metadataVersion:x.metadataVersion});
- if(x.reconcileVersion!==undefined){if(![1,2].includes(x.reconcileVersion)||x.entries.length||x.referenceGap)throw Error('Protocole de rapprochement incompatible.');const rows=validateObservations(x.observations,x.from,x.to);if(x.reconcileVersion===2)validateObservationGap(x.observationGap,rows.length);else if(x.observationGap!==undefined||rows.some(o=>o.dateSource!==undefined))throw Error('Protocole de rapprochement incompatible.');}else if(x.observations!==undefined||x.observationGap!==undefined)throw Error('Protocole de rapprochement incompatible.');
+ if(x.reconcileVersion!==undefined){if(![1,2,3].includes(x.reconcileVersion)||x.entries.length||x.referenceGap)throw Error('Protocole de rapprochement incompatible.');const rows=validateObservations(x.observations,x.from,x.to);if(x.reconcileVersion>=2)validateObservationGap(x.observationGap,rows.length);else if(x.observationGap!==undefined||rows.some(o=>o.dateSource!==undefined))throw Error('Protocole de rapprochement incompatible.');}else if(x.observations!==undefined||x.observationGap!==undefined)throw Error('Protocole de rapprochement incompatible.');
  if(x.referenceGap!==undefined)throw Error('Historique incomplet : aucune opération importée.');
  if(x.from<'0001-01-01')throw Error('Date de début non valide.');
 }
@@ -32,7 +32,7 @@ export function checkStatement(x:Statement){
  else if(x.balanceType!==undefined||x.observedAt!==undefined)throw Error('Origine du solde non vérifiable.');
  if(x.balanceKind==='other'){if(typeof x.referenceDateKnown!=='boolean'||x.asOf!==new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Paris'}).format(new Date(x.observedAt!)))throw Error('Solde OTHR périmé ou origine non vérifiable.');}else if(x.referenceDateKnown!==undefined)throw Error('Origine du solde non vérifiable.');
  if(x.referenceGap!==undefined){const g=x.referenceGap;if(!g||![g.missing,g.ambiguous,g.withheld].every(n=>Number.isSafeInteger(n)&&n>=0&&n<=3000)||g.missing+g.ambiguous===0||g.missing+g.ambiguous>g.withheld||x.entries.length!==0||x.metadataVersion!==1||!x.balanceKind)throw Error('Relevé incomplet incompatible.');}
- if(x.reconcileVersion!==undefined){if(![1,2].includes(x.reconcileVersion)||x.entries.length||x.referenceGap||x.metadataVersion!==1||!x.balanceKind)throw Error('Protocole de rapprochement incompatible.');const rows=validateObservations(x.observations,x.from,x.asOf);if(x.reconcileVersion===2)validateObservationGap(x.observationGap,rows.length);else if(x.observationGap!==undefined||rows.some(o=>o.dateSource!==undefined))throw Error('Protocole de rapprochement incompatible.');}else if(x.observations!==undefined||x.observationGap!==undefined)throw Error('Protocole de rapprochement incompatible.');
+ if(x.reconcileVersion!==undefined){if(![1,2,3].includes(x.reconcileVersion)||x.entries.length||x.referenceGap||x.metadataVersion!==1||!x.balanceKind)throw Error('Protocole de rapprochement incompatible.');const rows=validateObservations(x.observations,x.from,x.asOf);if(x.reconcileVersion>=2)validateObservationGap(x.observationGap,rows.length);else if(x.observationGap!==undefined||rows.some(o=>o.dateSource!==undefined))throw Error('Protocole de rapprochement incompatible.');}else if(x.observations!==undefined||x.observationGap!==undefined)throw Error('Protocole de rapprochement incompatible.');
  const seen=new Set<string>();for(const t of x.entries){assertCivilDate(t.date);assertCents(t.cents);if(!keyRE.test(t.id)||seen.has(t.id)||t.date<x.from||t.date>x.asOf||typeof t.label!=='string'||t.label.length>130)throw Error('Opération incompatible.');seen.add(t.id);}
 }
 export class LiveRepository extends SqliteAlfredRepository{
@@ -276,7 +276,7 @@ export class LiveRepository extends SqliteAlfredRepository{
     const watermark=(await this.io.getAllAsync<{latest_day:string}>('SELECT latest_day FROM mb_watermark WHERE account_id=?',[id]))[0];
     if(!existing||!watermark)throw Error('Synchronise d’abord ce compte (Lire et importer).');
     const known=[...d.transactions,...(d.bankInternalMovements??[])].filter(t=>t.accountId===id);
-    if(x.reconcileVersion===1||x.reconcileVersion===2){
+    if(x.reconcileVersion===1||x.reconcileVersion===2||x.reconcileVersion===3){
       const plan=planBankReconciliation(validateObservations(x.observations,x.from,x.to),known,d.bankReconciliation?.[id]??{institution:x.institution,accountName:x.accountName,slots:[]},x.from,x.to,true,()=>newId('recon'),!!x.observationGap);
       x={...x,entries:plan.rows};await this.persistReconcile(id,plan.state);
     }
@@ -308,7 +308,7 @@ export class LiveRepository extends SqliteAlfredRepository{
     if((await this.io.getAllAsync('SELECT account_id FROM mb_removed_accounts WHERE account_id=?',[id])).length)throw Error('Compte supprimé dans Alfred : réactive-le explicitement avant import.');
     const watermark=(await this.io.getAllAsync<{since_day:string;latest_day:string}>('SELECT since_day,latest_day FROM mb_watermark WHERE account_id=?',[id]))[0];
     if(existing && (!watermark||watermark.latest_day>x.asOf||x.from>watermark.latest_day||existing.archivedAt))throw Error('Compte archivé ou relevé sans continuité. Ancien solde conservé.');
-    const known=[...d.transactions,...(d.bankInternalMovements??[])].filter(t=>t.accountId===id),priorReference=d.bankBalanceReferences?.[id],available=x.balanceKind==='available'||x.balanceKind==='instant'||x.balanceKind==='other'||((x.reconcileVersion===1||x.reconcileVersion===2)&&x.balanceKind==='booked');
+    const known=[...d.transactions,...(d.bankInternalMovements??[])].filter(t=>t.accountId===id),priorReference=d.bankBalanceReferences?.[id],available=x.balanceKind==='available'||x.balanceKind==='instant'||x.balanceKind==='other'||((x.reconcileVersion===1||x.reconcileVersion===2||x.reconcileVersion===3)&&x.balanceKind==='booked');
     if(existing&&(priorReference?.balanceType==='OTHR')!==(x.balanceKind==='other'))throw Error('Nature du solde différente. Dernier état conservé.');
     if(priorReference&&(!available||(priorReference.balanceType==='XPCD')!==(x.balanceType==='XPCD')))throw Error('Le solde disponible n’est plus fourni. Dernier état conservé.');
     if(available){
@@ -316,7 +316,7 @@ export class LiveRepository extends SqliteAlfredRepository{
       if(priorReference){const next=Date.parse(x.observedAt!),old=Date.parse(priorReference.observedAt);if(x.asOf<priorReference.asOf||next<old||(next===old&&(x.balance!==priorReference.amountCents||x.balanceType!==priorReference.balanceType||x.asOf!==priorReference.asOf)))throw Error('Instantané bancaire périmé ou contradictoire. Dernier solde conservé.');}
     }
     let reconciliation:ReconcileState|undefined;
-    if(x.reconcileVersion===1||x.reconcileVersion===2){
+    if(x.reconcileVersion===1||x.reconcileVersion===2||x.reconcileVersion===3){
       const plan=planBankReconciliation(validateObservations(x.observations,x.from,x.asOf),known,d.bankReconciliation?.[id]??{institution:x.institution,accountName:x.accountName,slots:[]},x.from,x.asOf,false,()=>newId('recon'),!!x.observationGap);
       reconciliation=plan.state;
       const unavailable=x.observationGap?.withheld??0,unresolved=plan.pending+plan.missingKnown+unavailable;

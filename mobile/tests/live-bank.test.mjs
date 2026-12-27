@@ -266,3 +266,12 @@ test('migration from 0.9.6 reference gap preserves existing gap and adds reason-
  db.exec('ALTER TABLE mb_reference_gap RENAME TO temp_gap; CREATE TABLE mb_reference_gap(account_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,from_day TEXT NOT NULL,to_day TEXT NOT NULL,missing INTEGER NOT NULL,ambiguous INTEGER NOT NULL,withheld INTEGER NOT NULL); INSERT INTO mb_reference_gap SELECT account_id,from_day,to_day,missing,ambiguous,withheld FROM temp_gap; DROP TABLE temp_gap;');
  await r.enableLive();const d=await r.loadAll();assert.deepEqual(d.bankReferenceGaps[id],before);assert.equal(reservationView(d,id,day).real,30000);
 });
+test('v3 reason-only amounts survive persistence and re-read, valid rows not double counted, reject contradictory counts',async()=>{
+ const r=await setup(),gap={withheld:1,missingDate:0,invalidDate:0,invalidAmount:1,invalidDirection:0,invalidStatus:0,amountReasons:{currencyMissing:0,currencyUnsupported:0,amountType:0,amountFormat:0,amountPrecision:1,amountSign:0}};
+ const x=observationStatement([obs('F','R',{dateSource:'booking',cents:-2500})],{reconcileVersion:3,observationGap:gap});
+ assert.equal(await r.importStatement(x),1);let d=await r.loadAll();assert.equal(reservationView(d,id,day).real,30000);assert.equal(d.transactions.length,1);assert.deepEqual(d.bankReferenceGaps[id].observationGap,gap);
+ await r.enableLive();assert.equal(await r.importStatement(x),0);d=await r.loadAll();assert.deepEqual(d.bankReferenceGaps[id].observationGap,gap);
+ await assert.rejects(r.importStatement({...x,observationGap:{...gap,amountReasons:{...gap.amountReasons,amountType:1}}}));
+ const corrected=observationStatement([obs('F','R',{dateSource:'booking',cents:-2500}),obs('G','S',{dateSource:'booking',cents:2500})],{reconcileVersion:3});
+ assert.equal(await r.importStatement(corrected),1);assert.equal(await r.importStatement(corrected),0);d=await r.loadAll();assert.equal(d.transactions.length,2);assert.equal(reservationView(d,id,day).real,30000);assert.equal(d.bankReferenceGaps,undefined);
+});
