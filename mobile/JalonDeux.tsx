@@ -454,13 +454,13 @@ const donutColors=(light:boolean):Record<BudgetSliceLabel,string>=>({
 });
 function BudgetDonut({data,day,prefs,onPockets}:{data:AlfredData;day:string;prefs:BudgetPrefs;onPockets:()=>void}){
  const [selected,setSelected]=useState<BudgetSliceLabel|null>(null);
- const v=budgetDistribution(data,day,prefs.pocketRules),colors=donutColors(!!prefs.lightTheme);
+ const v=budgetDistribution(data,day,prefs.pocketRules,prefs.operationRules,prefs.paydaySchedule),colors=donutColors(!!prefs.lightTheme);
  const selection=v.slices.find(x=>x.label===selected)??v.slices.find(x=>x.label==='Reste')!;
  let cumulative=0;const circ=2*Math.PI*70;
  const segments=v.slices.filter(x=>x.label!=='Reste'&&x.amount>0&&v.total>0).map(x=>{
   const length=x.amount/v.total*circ,offset=-cumulative;cumulative+=length;return {x,length,offset};
  });
- return <View style={s.card}><Text style={s.cardTitle}>Répartition du budget</Text>
+ return <View style={s.card}><Text style={s.cardTitle}>Répartition du cycle</Text>
  {prefs.hideAmounts?<Text style={s.note}>Montants masqués.</Text>:<>
   {v.total>0?<View style={{alignItems:'center',gap:12}}>
    <View style={{width:200,height:200,alignItems:'center',justifyContent:'center'}}>
@@ -472,11 +472,12 @@ function BudgetDonut({data,day,prefs,onPockets}:{data:AlfredData;day:string;pref
    </View>
   </View>:<View style={{alignItems:'center',gap:4}}><Text style={[s.amount,v.remaining<0&&{color:'#f87171'}]}>{formatEUR(v.remaining)}</Text><Text style={s.muted}>{v.remaining<0?'Reste négatif':'Données indisponibles'}</Text></View>}
   <View style={{gap:4}}>{v.slices.map(x=><Pressable key={x.label} accessibilityRole="button" accessibilityState={{selected:selected===x.label}} onPress={()=>setSelected(old=>old===x.label?null:x.label)} style={[s.txLine,{minHeight:36,paddingVertical:4},selected===x.label&&s.active]}><View style={{width:10,height:10,borderRadius:5,backgroundColor:colors[x.label]}}/><Text style={{flex:1}}>{x.label}</Text><Text style={[s.amount,x.amount<0&&{color:'#f87171'}]}>{formatEUR(x.amount)}</Text></Pressable>)}</View>
-  {v.remaining<0&&<Text style={s.warn}>Réserves supérieures au solde. Le déficit n’est pas un segment.</Text>}
-  {!!v.uncategorized&&<Text style={s.muted}>Attribue une règle aux pochettes à classer.</Text>}
-  <Text style={s.muted}>Réserves restantes + disponible hors pochettes.</Text>
+  {v.remaining<0&&<Text style={s.warn}>Réserves supérieures au solde. Le déficit est exclu du cercle.</Text>}
+  {selection.label!=='Reste'&&<Text style={s.muted}>Réservé : {formatEUR(selection.reserved)} · Dépensé : {formatEUR(selection.spent)}</Text>}
+  {!!v.uncategorized&&<Text style={s.muted}>Des montants restent à classer.</Text>}
+  <Text style={s.muted}>Depuis le {frenchDate(v.from)} : dépenses réalisées + réserves restantes + reste.</Text>
  </>}
- <Link label={v.uncategorized?'Classer les pochettes →':'Voir les pochettes →'} run={onPockets}/></View>;
+ <Link label="Voir les pochettes →" run={onPockets}/></View>;
 }
 function DailyBudgetCard({row,data,day,prefs,onPay}:Shared&{prefs:BudgetPrefs;onPay:()=>void}){
  const [detail,setDetail]=useState(false),v=dailyBudget(data,row.account.id,day,prefs.dailyGoalEuros*100,prefs.paydaySchedule);

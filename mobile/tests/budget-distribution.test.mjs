@@ -17,8 +17,8 @@ test('donut : 4 catégories et reste, règles exactes sur deux comptes, dépense
  await saveGoal(r,other,{id:'saving',name:'Épargne',target:100000,saved:10000,step:0,words:[]},day,true);
  await recordExpense(r,id,'food',8000,'Aliments',day,'debit');
  const d=await r.loadAll(),result=budgetDistribution(d,day,{food:'Besoins',fun:'Envies',saving:'Épargne',debt:'Dette'});
- assert.deepEqual(result.slices.map(x=>[x.label,x.amount]),[['Besoins',12000],['Envies',10000],['Épargne',10000],['Dette',5000],['Reste',95000]]);
- assert.equal(result.real,132000);assert.equal(result.total,132000);assert.deepEqual(await r.loadAll(),d);
+ assert.deepEqual(result.slices.map(x=>[x.label,x.amount]),[['Besoins',20000],['Envies',10000],['Épargne',10000],['Dette',5000],['Reste',95000]]);
+ assert.equal(result.real,132000);assert.equal(result.total,140000);assert.equal(result.spent,8000);assert.deepEqual(await r.loadAll(),d);
 });
 test('donut : réserves futures hebdomadaires et annuelles, non classé, déficit et vide',async()=>{
  const {r,id}=await setup();
@@ -26,9 +26,9 @@ test('donut : réserves futures hebdomadaires et annuelles, non classé, défici
  await saveEnvelope(r,id,{id:'year',name:'Assurance',budget:60000,frequency:'yearly',calendarRule:'A06-01',words:[]},day,true);
  await r.setSalary({accountId:id,monthlyCents:100000});await r.confirmSalaryPeriod(id,day,'2027-01','2027-01-26');
  const d=await r.loadAll(),v=budgetDistribution(d,day,{weekly:'Besoins'}),actual=reservationView(d,id,day);
- assert.equal(v.reserved,actual.totalReservedCents);assert.equal(v.remaining,actual.unallocatedCents);assert.ok(v.uncategorized>0);assert.equal(v.slices.reduce((n,x)=>n+x.amount,0),v.real);
+ assert.equal(v.reserved,actual.totalReservedCents);assert.equal(v.remaining,actual.unallocatedCents);assert.ok(v.uncategorized>0);assert.equal(v.slices.reduce((n,x)=>n+x.amount,0),v.real+v.spent);
  const negative={...d,bankBalanceReferences:{[id]:{amountCents:1000,asOf:day,observedAt:day+'T10:00:00Z'}}},over=budgetDistribution(negative,day,{weekly:'Besoins'});
- assert.ok(over.remaining<0);assert.equal(over.slices.find(s=>s.label==='Reste').percent,null);assert.equal(over.total,over.reserved);assert.equal(over.slices.reduce((n,s)=>n+s.amount,0),1000);
+ assert.ok(over.remaining<0);assert.equal(over.slices.find(s=>s.label==='Reste').percent,null);assert.equal(over.total,over.reserved+over.spent);assert.equal(over.slices.reduce((n,s)=>n+s.amount,0),1000+over.spent);
  const empty=budgetDistribution(await new MemoryAlfredRepository().loadAll(),day);
  assert.equal(empty.total,0);assert.equal(empty.slices.length,5);assert.ok(empty.slices.every(s=>s.amount===0&&s.percent===null));
 });
@@ -73,4 +73,22 @@ test('SQLite : refresh répété, métadonnées et préférences conservées, pa
  const opened=new LiveRepository(adapter);await opened.enableLive();
  const second=await refreshLocalBudget(opened,day),b=budgetDistribution(second.data,day,second.prefs.pocketRules);
  assert.deepEqual(second,first);assert.deepEqual(a,b);assert.equal(second.data.transactions.length,1);assert.equal(second.data.bankBalanceReferences[id].amountCents,100000);assert.ok(weather.weather);assert.equal(second.data.renewals?.length??0,0);
+});
+
+test('donut : règle explicite hors pochette et sur une part assignée, cycle et exclusions',async()=>{
+ const {r,id}=await setup(),other=await createTestAccount(r,'B',40000,'2026-12-01');
+ await saveEnvelope(r,id,{id:'food',name:'Courses',budget:20000,frequency:'monthly',words:[]},day,true);
+ await r.setSalary({accountId:id,monthlyCents:100000});
+ await recordExpense(r,id,null,2000,'Avant paie','2026-12-24','before');
+ await r.confirmSalaryPeriod(id,'2026-12-25','2027-01','2027-01-25');
+ await recordExpense(r,id,'food',8000,'Courses',day,'assigned');
+ await recordExpense(r,other,null,3000,'Loisirs',day,'free');
+ await recordExpense(r,id,null,1000,'Non classé',day,'unknown');
+ const d=await r.loadAll(),schedule={accountId:id,dayOfMonth:25},rules={food:'Besoins'},op={free:'Envies',assigned:'Dette'};
+ const more={...d,transactions:[...d.transactions,{id:'refund',accountId:id,date:day,amountCents:1000,label:'Remboursement',source:'bank',status:'booked',pocketAssignments:[]},{id:'pending',accountId:id,date:day,amountCents:-999,label:'En attente',source:'bank',status:'pending',pocketAssignments:[]},{id:'history',accountId:id,date:day,amountCents:-999,label:'Historique',source:'bank',status:'booked',pocketAssignments:[]}],bankHistoryOnlyIds:['history']};
+ const v=budgetDistribution(more,day,rules,op,schedule),by=Object.fromEntries(v.slices.map(s=>[s.label,s]));
+ assert.equal(v.from,'2026-12-25');assert.equal(v.spent,12000);assert.equal(by.Besoins.reserved,12000);assert.equal(by.Besoins.spent,0);assert.equal(by.Dette.spent,8000);assert.equal(by.Envies.spent,3000);assert.equal(by['À classer'].spent,1000);
+ assert.equal(v.slices.reduce((n,x)=>n+x.amount,0),v.real+v.spent);
+ const reclassified=budgetDistribution(more,day,rules,{free:'Besoins'},schedule);assert.equal(reclassified.slices.find(s=>s.label==='Besoins').spent,11000);assert.equal(reclassified.remaining,v.remaining);
+ const excluded=budgetDistribution({...more,accounts:more.accounts.map(a=>a.id===other?{...a,excludedFromBudget:true}:a)},day,rules,op,schedule);assert.equal(excluded.spent,9000);
 });

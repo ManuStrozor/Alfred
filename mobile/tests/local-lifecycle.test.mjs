@@ -23,8 +23,8 @@ async function setup(){
 }
 const pocket=(id,budget,frequency='monthly',calendarRule)=>({id,name:id,budget,frequency,calendarRule,words:[]});
 const calc=(s,id)=>{
- const {data,prefs,day}=s,portfolio=monthlyBudgetPortfolio(data,day),donut=budgetDistribution(data,day,prefs.pocketRules);
- assert.equal(donut.remaining,portfolio.available);assert.equal(donut.real,portfolio.real);assert.equal(donut.slices.reduce((n,x)=>n+x.amount,0),portfolio.real);
+ const {data,prefs,day}=s,portfolio=monthlyBudgetPortfolio(data,day),donut=budgetDistribution(data,day,prefs.pocketRules,prefs.operationRules,prefs.paydaySchedule);
+ assert.equal(donut.remaining,portfolio.available);assert.equal(donut.real,portfolio.real);assert.equal(donut.slices.reduce((n,x)=>n+x.amount,0),portfolio.real+donut.spent);
  return {portfolio,donut,view:reservationView(data,id,day),weather:dailyBudget(data,id,day,prefs.dailyGoalEuros*100,prefs.paydaySchedule),forecast:portfolioOutlook(data,day,prefs.forecastHorizonMonths,prefs.paydaySchedule),analysis:monthlyAnalysis(data,day.slice(0,7),null,day,prefs.pocketRules,prefs.operationRules),tasks:localTasks(data,day,prefs.paydaySchedule)};
 };
 test('real SQLite lifecycle: accounts, pocket CRUD, operation assignment/rule, goal, salary, calendar and forecast recalculated from same published snapshot',async()=>{
@@ -34,7 +34,7 @@ test('real SQLite lifecycle: accounts, pocket CRUD, operation assignment/rule, g
  await x.apply(r=>saveEnvelope(r,a,pocket('courses',20000),d0,true));assert.equal(calc(x.snapshot,a).portfolio.available,110000);
  await x.apply(r=>saveBudgetPrefs(r,{pocketRules:{courses:'Besoins'}}));assert.equal(calc(x.snapshot,a).donut.slices.find(s=>s.label==='Besoins').amount,20000);
  await x.apply(r=>recordExpense(r,a,'courses',6000,'Repas',d0,'debit','Alimentation'));let c=calc(x.snapshot,a);assert.equal(c.view.real,94000);assert.equal(c.view.totalReservedCents,14000);assert.equal(c.portfolio.available,110000);assert.equal(c.analysis.expense,6000);
- await x.apply(async r=>{await reassign(r,a,'debit',null,d0);await saveBudgetPrefs(r,{operationRules:{debit:'Envies'}})});c=calc(x.snapshot,a);assert.equal(c.view.totalReservedCents,20000);assert.equal(c.portfolio.available,104000);assert.deepEqual(c.analysis.rules,[{label:'Envies',cents:6000}]);
+ await x.apply(async r=>{await reassign(r,a,'debit',null,d0);await saveBudgetPrefs(r,{operationRules:{debit:'Envies'}})});c=calc(x.snapshot,a);assert.equal(c.view.totalReservedCents,20000);assert.equal(c.portfolio.available,104000);assert.deepEqual(c.analysis.rules,[{label:'Envies',cents:6000}]);assert.equal(c.donut.slices.find(s=>s.label==='Envies').spent,6000);
  await x.apply(r=>saveEnvelope(r,a,pocket('courses',25000),d0,false));assert.equal(calc(x.snapshot,a).view.totalReservedCents,25000);
  await x.apply(r=>r.removeCreated('pocket',a,'courses'));assert.equal(calc(x.snapshot,a).view.totalReservedCents,0);assert.equal(calc(x.snapshot,a).analysis.expense,6000);
  await x.apply(async r=>{await r.setSalary({accountId:a,monthlyCents:100000});await saveBudgetPrefs(r,{dailyGoalEuros:10,paydaySchedule:{accountId:a,dayOfMonth:25},forecastHorizonMonths:6})});c=calc(x.snapshot,a);assert.equal(c.weather.payday,'2027-01-25');assert.equal(c.weather.goalCents,1000);assert.equal(c.forecast.length,6);

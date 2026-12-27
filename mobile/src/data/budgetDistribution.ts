@@ -1,33 +1,54 @@
 import type {AlfredData} from './repositories.ts';
-import {budgetRules,type BudgetRule} from './dailyBudget.ts';
+import {budgetRules,budgetCycle,type BudgetRule,type PaydaySchedule} from './dailyBudget.ts';
 import {monthlyBudgetPortfolio} from './reservation.ts';
 import {protectedFuture} from './provisions.ts';
 import {assertCents} from '../domain/money.ts';
+import {monthKeyOf,monthStart} from '../domain/dates.ts';
 
 export type BudgetSliceLabel=BudgetRule|'À classer'|'Reste';
-export type BudgetSlice={label:BudgetSliceLabel;amount:number;percent:number|null};
-/** The actual remaining reserves, including protected later weeks and annual
- * instalments, form a partition of the current available bank snapshots.
- * Spending already posted is not counted again. Unclassified pockets remain
- * explicitly unclassified. The signed remainder makes the partition exact
- * even if the user has over-reserved. */
-export function budgetDistribution(data:AlfredData,day:string,rules:Record<string,BudgetRule>={}){
+export type BudgetSlice={label:BudgetSliceLabel;amount:number;percent:number|null;reserved:number;spent:number};
+
+/** Cycle view, not a balance partition: booked expenses already realized in
+ * the current cycle + remaining reserves + current spendable funds. Adding a
+ * posted debit back to the represented total only affects this visualization;
+ * never changes the balance, weather or available budget. */
+export function budgetDistribution(data:AlfredData,day:string,rules:Record<string,BudgetRule>={},operationRules:Record<string,BudgetRule>={},schedule?:PaydaySchedule){
  const portfolio=monthlyBudgetPortfolio(data,day);
- const values=new Map<BudgetSliceLabel,number>(budgetRules.map(k=>[k,0]));
- let uncategorized=0;
+ const salaryAccount=data.salary?.accountId;
+ const cycle=salaryAccount&&portfolio.rows.some(r=>r.account.id===salaryAccount)?budgetCycle(data,salaryAccount,day,schedule):null;
+ const from=cycle?.start??monthStart(monthKeyOf(day));
+ const before=new Set((data.renewals??[]).filter(e=>cycle?.kind==='confirmed'&&e.accountId===salaryAccount&&e.day===from).flatMap(e=>e.previousToday));
+ const eligible=new Set(portfolio.rows.map(r=>r.account.id));
+ const history=new Set(data.bankHistoryOnlyIds??[]);
+ const ignored=new Set((data.bankInternalMovements??[]).map(t=>t.id));
+ const values=new Map<BudgetSliceLabel,{reserved:number;spent:number}>(budgetRules.map(k=>[k,{reserved:0,spent:0}]));
+ const category=(rule:BudgetRule|undefined):BudgetSliceLabel=>budgetRules.includes(rule!)?rule!:'À classer';
+ const plus=(label:BudgetSliceLabel,field:'reserved'|'spent',amount:number)=>{if(amount<=0)return;const v=values.get(label)??{reserved:0,spent:0};v[field]=assertCents(v[field]+amount);values.set(label,v);};
  for(const {view} of portfolio.rows){
   for(const p of view.pockets){
    const b=view.balances.find(v=>v.pocketId===p.id)!;
-   const amount=assertCents(Math.max(0,b.balanceCents)+protectedFuture(data,p,day));
-   const rule=rules[p.id];
-   if(budgetRules.includes(rule!))values.set(rule!,assertCents((values.get(rule!)??0)+amount));
-   else uncategorized=assertCents(uncategorized+amount);
+   plus(category(rules[p.id]),'reserved',assertCents(Math.max(0,b.balanceCents)+protectedFuture(data,p,day)));
   }
  }
- if(uncategorized>0)values.set('À classer',uncategorized);
- values.set('Reste',portfolio.available);
- const total=assertCents(portfolio.reserved+Math.max(0,portfolio.available));
- const slices:BudgetSlice[]=[...values].map(([label,amount])=>({label,amount,percent:total>0&&amount>=0?Math.round(amount/total*100):null}));
- if(slices.reduce((n,x)=>assertCents(n+x.amount),0)!==portfolio.real)throw Error('Répartition du solde incohérente.');
- return {slices,total,real:portfolio.real,reserved:portfolio.reserved,remaining:portfolio.available,uncategorized};
+ let spent=0;
+ for(const t of data.transactions){
+  if(t.status!=='booked'||t.amountCents>=0||t.date<from||t.date>day||!eligible.has(t.accountId)||history.has(t.id)||ignored.has(t.id)||before.has(t.id))continue;
+  const amount=assertCents(-t.amountCents);spent=assertCents(spent+amount);
+  const explicit=operationRules[t.id];
+  if(budgetRules.includes(explicit!)){plus(category(explicit),'spent',amount);continue;}
+  let left=amount;
+  // An operation rule overrides the whole debit. Otherwise inherit the rule
+  // of each assigned part; the unassigned remainder is shown as unclassified.
+  for(const a of t.pocketAssignments){
+   const part=Math.min(left,Math.max(0,a.amountCents));plus(category(rules[a.pocketId]),'spent',part);left-=part;
+  }
+  plus('À classer','spent',left);
+ }
+ const unclassified=values.get('À classer');
+ const uncategorized=assertCents((unclassified?.reserved??0)+(unclassified?.spent??0));
+ const total=assertCents(assertCents(portfolio.reserved+spent)+Math.max(0,portfolio.available));
+ const slices:BudgetSlice[]=[...values].map(([label,v])=>{const amount=assertCents(v.reserved+v.spent);return {label,...v,amount,percent:total>0?Math.round(amount/total*100):null};});
+ slices.push({label:'Reste',amount:portfolio.available,percent:total>0&&portfolio.available>=0?Math.round(portfolio.available/total*100):null,reserved:0,spent:0});
+ if(slices.reduce((n,x)=>assertCents(n+x.amount),0)!==assertCents(portfolio.real+spent))throw Error('Répartition du cycle incohérente.');
+ return {slices,total,real:portfolio.real,reserved:portfolio.reserved,remaining:portfolio.available,uncategorized,spent,from,to:day};
 }
