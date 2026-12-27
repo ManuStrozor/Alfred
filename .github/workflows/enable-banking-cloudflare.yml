@@ -1,14 +1,17 @@
 name: Alfred Cloudflare — build privé non signé
 on:
   push:
-    branches: [android/alfred-swipe-epargne-071]
+    branches: [android/alfred-build]
     paths: ['mobile/**','bank-worker/**','.github/workflows/enable-banking-cloudflare.yml']
 permissions: {contents: write}
-concurrency: {group: alfred-cf-bank-build, cancel-in-progress: false}
+concurrency: {group: alfred-cf-bank-build-stable, cancel-in-progress: false}
 jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    env:
+      # Isolated cache: no signing material or project APK can enter this Gradle User Home.
+      GRADLE_USER_HOME: ${{ runner.temp }}/alfred-gradle
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -43,7 +46,7 @@ jobs:
       - name: Tests et typage mobile
         working-directory: mobile
         run: npm ci && npm run typecheck && npm test
-      - name: Compiler sans clé de démonstration ni secret
+      - name: Générer la configuration native sans clé de démonstration
         working-directory: mobile
         env: {CI: '1'}
         run: |
@@ -65,8 +68,19 @@ jobs:
           assert n==1, 'refus de compiler un APK signé avec la clé de test'
           p.write_text(s)
           PY
-          cd android
-          ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a
+      # Stable Gradle cache across cumulative branch commits. Never shared with the signing job.
+      - name: Restaurer les dépendances et le cache de compilation Gradle
+        uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
+        with:
+          cache-read-only: ${{ github.event_name != 'push' || github.ref != 'refs/heads/android/alfred-build' }}
+          cache-cleanup: on-success
+          build-scan-publish: false
+          dependency-graph: disabled
+          develocity-injection-enabled: false
+      - name: Compiler sans clé de démonstration ni secret
+        working-directory: mobile/android
+        env: {CI: '1'}
+        run: ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a --build-cache
       - name: Identité, absence de signature publique, intégrité, alignement
         run: |
           set -euo pipefail
@@ -104,7 +118,10 @@ jobs:
           "$A/zipalign" -c -P 16 4 "$APK"
           if "$A/apksigner" verify "$APK"; then echo "Signature inattendue"; exit 1; fi
           sha256sum "$APK" > "$APK.sha256"
+          cat "$APK.sha256"
+      # Explicit benchmark commits skip only publication; all tests, compilation and APK checks still run.
       - name: Préversion non installable, à signer par le propriétaire
+        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/android/alfred-build' && !contains(github.event.head_commit.message, '[ci-benchmark]') }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
