@@ -168,3 +168,76 @@ test('rate limit per account: first read free, attempted reads survive reloading
  assert.equal(await r.claimBankRead(key,now+299000),1);assert.equal(await r.claimBankRead(key,now+300000),0);
  assert.equal(await r.claimBankRead(other,now+300000),1);
 });
+
+const obs=(fingerprint='F',ref=null,overrides={})=>({reference:ref&&ref.repeat(43),fingerprint:fingerprint.repeat(43),duplicate:false,date:day,cents:-1000,label:'CARREFOUR',...overrides});
+const observationStatement=(observations,extra={})=>({...s,balance:30000,balanceKind:'other',balanceType:'OTHR',referenceDateKnown:false,observedAt:'2026-12-25T10:00:00Z',metadataVersion:1,reconcileVersion:1,observations,...extra});
+test('isolated missing reference auto reconciled once; later unique reference attaches to same local transaction and replays idempotently',async()=>{
+ const r=await setup();
+ const x=observationStatement([obs()]);assert.equal(await r.importStatement(x),1);
+ let d=await r.loadAll();const original=d.transactions[0];assert.match(original.externalId,/^local:/);assert.equal(d.bankReferenceGaps,undefined);assert.equal(reservationView(d,id,day).real,30000);
+ assert.equal(await r.importStatement(x),0);assert.equal(await r.importStatement(observationStatement([obs('F','R')],{observedAt:'2026-12-25T11:00:00Z'})),0);
+ d=await r.loadAll();assert.equal(d.transactions.length,1);assert.equal(d.transactions[0].id,original.id);assert.equal(d.bankReconciliation[id].slots[0].observation.reference,'R'.repeat(43));assert.equal(reservationView(d,id,day).real,30000);
+});
+test('identical observations preserve multiplicity pending; distinct confirm, ignore, restore and re-read never double count',async()=>{
+ const r=await setup(),x=observationStatement([obs(),obs(),obs('G','S',{cents:-2000,label:'FREE'})]);
+ assert.equal(await r.importStatement(x),1);let d=await r.loadAll();let slots=d.bankReconciliation[id].slots;assert.equal(slots.length,2);assert.equal(d.bankReferenceGaps[id].withheld,2);assert.equal(d.transactions.length,1);
+ await r.resolveBankReview(id,slots[0].id,'distinct');await r.resolveBankReview(id,slots[1].id,'ignore');
+ d=await r.loadAll();assert.equal(d.transactions.length,2);assert.equal(reservationView(d,id,day).real,30000);
+ assert.equal(await r.importStatement(x),0);d=await r.loadAll();assert.equal(d.transactions.length,2);assert.equal(d.bankReferenceGaps,undefined);
+ await r.resolveBankReview(id,slots[1].id,'restore');await r.resolveBankReview(id,slots[1].id,'distinct');d=await r.loadAll();assert.equal(d.transactions.length,3);assert.equal(reservationView(d,id,day).real,30000);
+ assert.equal(await r.importStatement(x),0);assert.equal((await r.loadAll()).transactions.length,3);
+ await assert.rejects(r.resolveBankReview(id,slots[1].id,'distinct'));
+});
+test('changed date or missing stable reference holds review while confirmed association preserves the original and independent booked balance',async()=>{
+ const r=await setup(),book=(observations,extra={})=>observationStatement(observations,{balanceKind:'booked',balanceType:'CLBD',referenceDateKnown:undefined,...extra});
+ await r.importStatement(book([obs('F','R')]));let d=await r.loadAll(),original=d.transactions[0];assert.equal(d.bankBalanceReferences[id].balanceType,'CLBD');
+ const changed=obs('G',null,{date:'2026-12-24'});
+ await r.importStatement(book([changed],{balance:31000,observedAt:'2026-12-25T11:00:00Z'}));d=await r.loadAll();assert.equal(d.transactions.length,1);assert.equal(reservationView(d,id,day).real,31000);assert.ok(d.bankReferenceGaps[id]);
+ const review=d.bankReconciliation[id].slots.find(s=>s.status==='pending');await r.resolveBankReview(id,review.id,'associate',original.externalId);
+ assert.equal(await r.importStatement(book([changed],{balance:31000,observedAt:'2026-12-25T12:00:00Z'})),0);d=await r.loadAll();assert.equal(d.transactions.length,1);assert.equal(d.transactions[0].id,original.id);assert.equal(d.transactions[0].date,day);assert.equal(reservationView(d,id,day).real,31000);assert.equal(d.bankReferenceGaps,undefined);
+});
+test('historical observations and decisions never alter the current balance; deleted account cannot reimport automatically',async()=>{
+ const r=await setup();await r.importStatement(observationStatement([]));const hist={historyOnly:true,key,currency:'EUR',institution:s.institution,accountName:s.accountName,from:'2026-11-01',to:'2026-11-30',entries:[],metadataVersion:1,reconcileVersion:1,observations:[obs('J',null,{date:'2026-11-01',cents:-1100})]};
+ assert.equal(await r.importHistorical(hist),1);let d=await r.loadAll();assert.equal(d.transactions.length,1);assert.equal(d.bankHistoryOnlyIds.length,1);assert.equal(reservationView(d,id,day).real,30000);
+ assert.equal(await r.importHistorical(hist),0);await r.deleteAccountCascade(id,'SUPPRIMER');d=await r.loadAll();assert.equal(d.bankReconciliation,undefined);await assert.rejects(r.importStatement(observationStatement([])));
+});
+test('an observation cannot claim an independently observed existing row, and a later coexistence never rolls back the valid balance',async()=>{
+ const r=await setup();
+ await r.importStatement(observationStatement([obs('F','R')]));
+ const pair=observationStatement([obs('F','R'),obs('G',null)],{observedAt:'2026-12-25T11:00:00Z'});
+ await r.importStatement(pair);let d=await r.loadAll();const pending=d.bankReconciliation[id].slots.find(s=>s.status==='pending');
+ await assert.rejects(r.resolveBankReview(id,pending.id,'associate',d.transactions[0].externalId));assert.equal(d.transactions.length,1);
+ await r.resolveBankReview(id,pending.id,'distinct');d=await r.loadAll();assert.equal(d.transactions.length,2);
+ await r.importStatement(observationStatement([obs('F','R'),obs('G',null)],{balance:32000,observedAt:'2026-12-25T12:00:00Z'}));
+ d=await r.loadAll();assert.equal(d.transactions.length,2);assert.equal(reservationView(d,id,day).real,32000);
+});
+test('same merchant with changed amount or date is held rather than guessed as a new missing-reference transaction',async()=>{
+ const r=await setup();await r.importStatement(observationStatement([obs()]));
+ const changed=obs('G',null,{date:'2026-12-24',cents:-1001});
+ await r.importStatement(observationStatement([changed],{balance:31000,observedAt:'2026-12-25T11:00:00Z'}));
+ const d=await r.loadAll();assert.equal(d.transactions.length,1);assert.equal(d.bankReconciliation[id].slots.filter(s=>s.status==='pending').length,1);assert.equal(reservationView(d,id,day).real,31000);
+});
+test('account-scoped reconciliation survives reopen and never merges same-shaped entries across accounts',async()=>{
+ const r=await setup(),second='K'.repeat(43),secondId='eb:'+second;
+ await r.importStatement(observationStatement([obs()]));await r.importStatement(observationStatement([obs()],{key:second,accountName:'Autre compte'}));
+ let d=await r.loadAll();assert.equal(d.transactions.length,2);assert.notEqual(d.transactions[0].externalId,d.transactions[1].externalId);
+ await r.enableLive();assert.equal(await r.importStatement(observationStatement([obs()])),0);assert.equal(await r.importStatement(observationStatement([obs()],{key:second,accountName:'Autre compte'})),0);
+ d=await r.loadAll();assert.equal(reservationView(d,id,day).real,30000);assert.equal(reservationView(d,secondId,day).real,30000);
+ const malformed=[obs(),obs('F',null,{cents:-900})];await assert.rejects(r.importStatement(observationStatement(malformed)));assert.equal((await r.loadAll()).transactions.length,2);
+});
+test('migration from 0.9.5 snapshot schema preserves real OTHR amount, reference date and rows',async()=>{
+ const db=new DatabaseSync(':memory:');const r=new LiveRepository({execAsync:async s=>db.exec(s),runAsync:async(s,a=[])=>db.prepare(s).run(...a),getAllAsync:async(s,a=[])=>db.prepare(s).all(...a),withTransactionAsync:async f=>{db.exec('BEGIN');try{await f();db.exec('COMMIT')}catch(e){db.exec('ROLLBACK');throw e}}});
+ await r.enableLive();await r.importStatement(observationStatement([obs()],{referenceDateKnown:true}));
+ db.exec("ALTER TABLE mb_available_balance RENAME TO temp_balance; CREATE TABLE mb_available_balance(account_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,amount_cents INTEGER NOT NULL,as_of TEXT NOT NULL,observed_at TEXT NOT NULL,balance_type TEXT NOT NULL CHECK(balance_type IN ('ITAV','CLAV','XPCD','OTHR')),reference_date_known INTEGER); INSERT INTO mb_available_balance SELECT * FROM temp_balance; DROP TABLE temp_balance;");
+ await r.enableLive();const d=await r.loadAll();assert.equal(d.bankBalanceReferences[id].amountCents,30000);assert.equal(d.bankBalanceReferences[id].referenceDateKnown,true);assert.equal(d.transactions.length,1);
+});
+test('two late references for one prior local occurrence require choice; manual association supersedes alias without duplicating',async()=>{
+ const r=await setup();await r.importStatement(observationStatement([obs()]));
+ const batch=observationStatement([obs('F','R'),obs('F','S')],{observedAt:'2026-12-25T11:00:00Z'});
+ await r.importStatement(batch);let d=await r.loadAll();const original=d.transactions[0],pending=d.bankReconciliation[id].slots.filter(s=>s.status==='pending');
+ assert.equal(pending.length,2);assert.equal(d.transactions.length,1);
+ await r.resolveBankReview(id,pending[0].id,'associate',original.externalId);
+ await r.resolveBankReview(id,pending[1].id,'distinct');
+ d=await r.loadAll();assert.equal(d.transactions.length,2);assert.equal(d.bankReconciliation[id].slots.filter(s=>s.status==='superseded').length,1);
+ await r.importStatement(batch);d=await r.loadAll();assert.equal(d.transactions.length,2);assert.equal(d.bankReferenceGaps,undefined);assert.equal(reservationView(d,id,day).real,30000);
+});

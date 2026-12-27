@@ -14,10 +14,11 @@
 | bank_connections, bank_account_links | abstraction initiale de connexion |
 | app_preferences, envelope_periods, salary_setup, calendar_openings | état UI, snapshots de renouvellement, compte/seuil de paie, échéances |
 
-`MIGRATIONS` ordonne V1 à V10. V2 rattache pochettes/paie ; V3 préférences ; V4/V5 fréquence, budget brut, snapshots ; V6 salaire ; V7/V8 calendrier et héritage annuel ; V9 index virements ; V10 exclusion budget. Respecter les migrations installées : append de version, pas de réécriture destructrice. `enableLive` crée les extensions de banque et migre l'ancienne table de référence de solde vers OTHR, en transaction.
+`MIGRATIONS` ordonne V1 à V10. V2 rattache pochettes/paie ; V3 préférences ; V4/V5 fréquence, budget brut, snapshots ; V6 salaire ; V7/V8 calendrier et héritage annuel ; V9 index virements ; V10 exclusion budget. Respecter les migrations installées : append de version, pas de réécriture destructrice. `enableLive` crée les extensions de banque et migre l'ancienne table de référence de solde vers OTHR puis ITBD/CLBD, en transaction et sans perdre le marqueur de date OTHR.
 
 ## Tables bancaires locales (préfixe mb_)
 - `mb_watermark` : début de suivi et dernière date de lecture valide ; `mb_available_balance` : instantané indépendant, type/date/heure et date OTHR connue ou non.
+- `mb_reconcile_state` : observations ambiguës, occurrences/alias et décisions locales par compte ; cascade avec le compte. Une empreinte candidate n'est pas une identité bancaire.
 - `mb_history_only` : opérations historiques hors horizon comptable ; `mb_reference_gap` : période incomplète à reprendre ; `mb_bank_sync_rate` : dernier essai par clé.
 - `mb_transaction_metadata`, `mb_pocket_movement_rules`, `mb_pocket_movements`, `mb_custom_movement_rules`, `mb_custom_movement_marks` : classification réversible ; opérations masquées rendues séparément dans `bankInternalMovements`, jamais détruites.
 - `mb_removed_accounts` : empêche une résynchronisation automatique de recréer un compte supprimé ; `mb_test_copies` : copies fictives isolées et sans effet réel.

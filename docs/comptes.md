@@ -15,3 +15,5 @@
 
 ## Tests
 [balance-selection.test.mjs](../bank-worker/tests/balance-selection.test.mjs), [portfolio.test.mjs](../mobile/tests/portfolio.test.mjs), [savings-071.test.mjs](../mobile/tests/savings-071.test.mjs), [savings-book.test.mjs](../mobile/tests/savings-book.test.mjs), [booked-transfers.test.mjs](../mobile/tests/booked-transfers.test.mjs), [review-090.test.mjs](../mobile/tests/review-090.test.mjs). À valider sur téléphone : affichage solde exact fourni par banque, inclusion volontaire, cohérence après réimport, comptes externes sans double comptage. Le réel affiché reste celui que le fournisseur retourne.
+
+**0.9.6** : un instantané bancaire validé ITBD/CLBD peut désormais être conservé indépendamment du rapprochement des lignes via le protocole moderne, comme ITAV/CLAV, XPCD ou OTHR. Ne pas l'appeler solde disponible : le détail le décrit comme comptabilisé. L'ancien ledger et les lignes historiques ne sont pas débités une seconde fois ; la couverture incomplète reste signalée. L'ancien contrat conserve ses contrôles de rapprochement.

@@ -6,6 +6,7 @@ import { newId } from './repositories.ts';
 import { makeTestCopy, chooseTestCopy, testCopyScenario, type TestCopy } from './testCopies.ts';
 import { canClassifyPocketMovement, specificMovementLabel, bankMovementDirection, matchingMovementRule, toEurCandidates } from './bankMovements.ts';
 import {safeMetadata,validCustomRule,customCandidates,customRuleMatches,isBankMovementCandidate,type CustomMovementRule} from './customMovementRules.ts';
+import {validateObservations,planBankReconciliation,candidateMatches,type BankObservation,type ReconcileState,type ReconcileSlot} from './bankReconcile.ts';
 import { reservationView } from './reservation.ts';
 import type { AlfredData,BankBalanceReference } from './repositories.ts';
 import type { Transaction,Transfer } from '../domain/types.ts';
@@ -14,11 +15,12 @@ export const BANK_SYNC_INTERVAL_MS=5*60*1000;
 type Row={id:string;date:string;cents:number;label:string;metadata?:unknown};
 export type BankAccountKind='savings'|'checking'|'unknown';
 export type ReferenceGap={missing:number;ambiguous:number;withheld:number};
-export type Statement={accountKind?:BankAccountKind;key:string;institution:string;accountName:string;currency:'EUR';from:string;asOf:string;balance:number;entries:Row[];metadataVersion?:number;balanceKind?:'available'|'booked'|'instant'|'other';balanceType?:'ITAV'|'CLAV'|'ITBD'|'CLBD'|'XPCD'|'OTHR';observedAt?:string;referenceDateKnown?:boolean;referenceGap?:ReferenceGap};
-export type HistoricalStatement={historyOnly:true;key:string;institution:string;accountName:string;currency:'EUR';from:string;to:string;entries:Row[];metadataVersion:1;balanceUnavailable?:string[];referenceGap?:ReferenceGap};
+export type Statement={accountKind?:BankAccountKind;key:string;institution:string;accountName:string;currency:'EUR';from:string;asOf:string;balance:number;entries:Row[];metadataVersion?:number;balanceKind?:'available'|'booked'|'instant'|'other';balanceType?:'ITAV'|'CLAV'|'ITBD'|'CLBD'|'XPCD'|'OTHR';observedAt?:string;referenceDateKnown?:boolean;referenceGap?:ReferenceGap;reconcileVersion?:1;observations?:BankObservation[]};
+export type HistoricalStatement={historyOnly:true;key:string;institution:string;accountName:string;currency:'EUR';from:string;to:string;entries:Row[];metadataVersion:1;balanceUnavailable?:string[];referenceGap?:ReferenceGap;reconcileVersion?:1;observations?:BankObservation[]};
 export function checkHistorical(x:HistoricalStatement){
  if(!x||x.historyOnly!==true||x.metadataVersion!==1||'balance' in x||'asOf' in x||'balanceKind' in x||'observedAt' in x)throw Error('Historique sans solde attendu.');
  checkStatement({key:x.key,institution:x.institution,accountName:x.accountName,currency:x.currency,from:x.from,asOf:x.to,balance:0,entries:x.entries,metadataVersion:x.metadataVersion});
+ if(x.reconcileVersion!==undefined){if(x.reconcileVersion!==1||x.entries.length||x.referenceGap)throw Error('Protocole de rapprochement incompatible.');validateObservations(x.observations,x.from,x.to);}else if(x.observations!==undefined)throw Error('Protocole de rapprochement incompatible.');
  if(x.referenceGap!==undefined)throw Error('Historique incomplet : aucune opération importée.');
  if(x.from<'0001-01-01')throw Error('Date de début non valide.');
 }
@@ -30,13 +32,14 @@ export function checkStatement(x:Statement){
  else if(x.balanceType!==undefined||x.observedAt!==undefined)throw Error('Origine du solde non vérifiable.');
  if(x.balanceKind==='other'){if(typeof x.referenceDateKnown!=='boolean'||x.asOf!==new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Paris'}).format(new Date(x.observedAt!)))throw Error('Solde OTHR périmé ou origine non vérifiable.');}else if(x.referenceDateKnown!==undefined)throw Error('Origine du solde non vérifiable.');
  if(x.referenceGap!==undefined){const g=x.referenceGap;if(!g||![g.missing,g.ambiguous,g.withheld].every(n=>Number.isSafeInteger(n)&&n>=0&&n<=3000)||g.missing+g.ambiguous===0||g.missing+g.ambiguous>g.withheld||x.entries.length!==0||x.metadataVersion!==1||!x.balanceKind)throw Error('Relevé incomplet incompatible.');}
+ if(x.reconcileVersion!==undefined){if(x.reconcileVersion!==1||x.entries.length||x.referenceGap||x.metadataVersion!==1||!x.balanceKind)throw Error('Protocole de rapprochement incompatible.');validateObservations(x.observations,x.from,x.asOf);}else if(x.observations!==undefined)throw Error('Protocole de rapprochement incompatible.');
  const seen=new Set<string>();for(const t of x.entries){assertCivilDate(t.date);assertCents(t.cents);if(!keyRE.test(t.id)||seen.has(t.id)||t.date<x.from||t.date>x.asOf||typeof t.label!=='string'||t.label.length>130)throw Error('Opération incompatible.');seen.add(t.id);}
 }
 export class LiveRepository extends SqliteAlfredRepository{
  private io:SqliteDb;
  constructor(io:SqliteDb){super(io);this.io=io;}
  async enableLive(){await this.migrate();await this.io.execAsync(`CREATE TABLE IF NOT EXISTS mb_watermark(account_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE, since_day TEXT NOT NULL, latest_day TEXT NOT NULL);
- CREATE TABLE IF NOT EXISTS mb_available_balance(account_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE, amount_cents INTEGER NOT NULL, as_of TEXT NOT NULL, observed_at TEXT NOT NULL, balance_type TEXT NOT NULL CHECK(balance_type IN ('ITAV','CLAV','XPCD','OTHR')),reference_date_known INTEGER);
+ CREATE TABLE IF NOT EXISTS mb_available_balance(account_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE, amount_cents INTEGER NOT NULL, as_of TEXT NOT NULL, observed_at TEXT NOT NULL, balance_type TEXT NOT NULL CHECK(balance_type IN ('ITAV','CLAV','ITBD','CLBD','XPCD','OTHR')),reference_date_known INTEGER);
  CREATE TABLE IF NOT EXISTS mb_test_copies(id TEXT PRIMARY KEY,account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,pocket_id TEXT REFERENCES pockets(id) ON DELETE SET NULL, payload TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS mb_pocket_movement_rules(id TEXT PRIMARY KEY,account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,label TEXT NOT NULL,direction TEXT NOT NULL CHECK(direction IN ('in','out')),kind TEXT NOT NULL CHECK(kind IN ('exact','to-eur-prefix')),UNIQUE(account_id,label,direction,kind));
  CREATE TABLE IF NOT EXISTS mb_pocket_movements(transaction_id TEXT PRIMARY KEY REFERENCES transactions(id) ON DELETE CASCADE, decision TEXT NOT NULL CHECK(decision IN ('exclude','include')), rule_id TEXT REFERENCES mb_pocket_movement_rules(id) ON DELETE SET NULL);
@@ -45,10 +48,11 @@ export class LiveRepository extends SqliteAlfredRepository{
  CREATE TABLE IF NOT EXISTS mb_custom_movement_marks(transaction_id TEXT PRIMARY KEY REFERENCES transactions(id) ON DELETE CASCADE,rule_id TEXT NOT NULL REFERENCES mb_custom_movement_rules(id) ON DELETE CASCADE);
  CREATE TABLE IF NOT EXISTS mb_history_only(transaction_id TEXT PRIMARY KEY REFERENCES transactions(id) ON DELETE CASCADE);
  CREATE TABLE IF NOT EXISTS mb_reference_gap(account_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,from_day TEXT NOT NULL,to_day TEXT NOT NULL,missing INTEGER NOT NULL,ambiguous INTEGER NOT NULL,withheld INTEGER NOT NULL);
+ CREATE TABLE IF NOT EXISTS mb_reconcile_state(account_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,payload TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS mb_bank_sync_rate(account_key TEXT PRIMARY KEY,attempted_at INTEGER NOT NULL);
  CREATE TABLE IF NOT EXISTS mb_removed_accounts(account_id TEXT PRIMARY KEY)`);
  const ddl=(await this.io.getAllAsync<{sql:string}>("SELECT sql FROM sqlite_master WHERE name='mb_available_balance'"))[0]?.sql;
- if(ddl&&!ddl.includes('OTHR'))await this.io.withTransactionAsync(async()=>{await this.io.execAsync(`ALTER TABLE mb_available_balance RENAME TO mb_available_balance_old; CREATE TABLE mb_available_balance(account_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE, amount_cents INTEGER NOT NULL, as_of TEXT NOT NULL, observed_at TEXT NOT NULL, balance_type TEXT NOT NULL CHECK(balance_type IN ('ITAV','CLAV','XPCD','OTHR')),reference_date_known INTEGER); INSERT INTO mb_available_balance(account_id,amount_cents,as_of,observed_at,balance_type) SELECT account_id,amount_cents,as_of,observed_at,balance_type FROM mb_available_balance_old; DROP TABLE mb_available_balance_old;`);});
+ if(ddl&&!ddl.includes('ITBD'))await this.io.withTransactionAsync(async()=>{const hasReference=ddl.includes('reference_date_known');await this.io.execAsync(`ALTER TABLE mb_available_balance RENAME TO mb_available_balance_old; CREATE TABLE mb_available_balance(account_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE, amount_cents INTEGER NOT NULL, as_of TEXT NOT NULL, observed_at TEXT NOT NULL, balance_type TEXT NOT NULL CHECK(balance_type IN ('ITAV','CLAV','ITBD','CLBD','XPCD','OTHR')),reference_date_known INTEGER); INSERT INTO mb_available_balance(account_id,amount_cents,as_of,observed_at,balance_type,reference_date_known) SELECT account_id,amount_cents,as_of,observed_at,balance_type,${hasReference?'reference_date_known':'NULL'} FROM mb_available_balance_old; DROP TABLE mb_available_balance_old;`);});
  }
  async loadAll():Promise<AlfredData>{
    const d=await super.loadAll();
@@ -71,12 +75,13 @@ export class LiveRepository extends SqliteAlfredRepository{
        d.transactions=d.transactions.filter(t=>!filtered.has(t.id));
      }
    }
+   const reconciliation=await this.io.getAllAsync<{account_id:string;payload:string}>('SELECT * FROM mb_reconcile_state');if(reconciliation.length)d.bankReconciliation=Object.fromEntries(reconciliation.map(r=>[r.account_id,JSON.parse(r.payload)]));
    const gaps=await this.io.getAllAsync<{account_id:string;from_day:string;to_day:string;missing:number;ambiguous:number;withheld:number}>('SELECT * FROM mb_reference_gap');
    if(gaps.length)d.bankReferenceGaps=Object.fromEntries(gaps.map(g=>[g.account_id,{from:g.from_day,to:g.to_day,missing:g.missing,ambiguous:g.ambiguous,withheld:g.withheld}]));
-   const rows=await this.io.getAllAsync<{account_id:string;amount_cents:number;observed_at:string;as_of:string;balance_type:'ITAV'|'CLAV'|'XPCD'|'OTHR';reference_date_known:number|null}>('SELECT * FROM mb_available_balance');
+   const rows=await this.io.getAllAsync<{account_id:string;amount_cents:number;observed_at:string;as_of:string;balance_type:'ITAV'|'CLAV'|'ITBD'|'CLBD'|'XPCD'|'OTHR';reference_date_known:number|null}>('SELECT * FROM mb_available_balance');
    if(!rows.length)return d;
    const refs:Record<string,BankBalanceReference>={};
-   for(const r of rows){assertCents(r.amount_cents);assertCivilDate(r.as_of);if(!['ITAV','CLAV','XPCD','OTHR'].includes(r.balance_type)||!Number.isFinite(Date.parse(r.observed_at)))throw Error('Référence bancaire locale incompatible.');refs[r.account_id]={amountCents:r.amount_cents,asOf:r.as_of,observedAt:r.observed_at,balanceType:r.balance_type,...(r.balance_type==='OTHR'?{referenceDateKnown:r.reference_date_known===1}:{})};}
+   for(const r of rows){assertCents(r.amount_cents);assertCivilDate(r.as_of);if(!['ITAV','CLAV','ITBD','CLBD','XPCD','OTHR'].includes(r.balance_type)||!Number.isFinite(Date.parse(r.observed_at)))throw Error('Référence bancaire locale incompatible.');refs[r.account_id]={amountCents:r.amount_cents,asOf:r.as_of,observedAt:r.observed_at,balanceType:r.balance_type,...(r.balance_type==='OTHR'?{referenceDateKnown:r.reference_date_known===1}:{})};}
    return {...d,bankBalanceReferences:refs};
  }
  // Claim before a network read, including failed attempts (429), not after.
@@ -219,12 +224,49 @@ export class LiveRepository extends SqliteAlfredRepository{
    const floor=new Date(Date.parse(today)-89*86400000).toISOString().slice(0,10);
    return v.since_day>floor?v.since_day:floor;
  }
- async syncedBalanceKind(key:string){if(!keyRE.test(key))throw Error('Compte invalide.');const id='eb:'+key;const row=(await this.io.getAllAsync<{balance_type:string}>('SELECT balance_type FROM mb_available_balance WHERE account_id=?',[id]))[0];return row?.balance_type==='OTHR'?'other':row?.balance_type==='XPCD'?'instant':row?'available':'booked';}
+ async syncedBalanceKind(key:string){if(!keyRE.test(key))throw Error('Compte invalide.');const id='eb:'+key;const row=(await this.io.getAllAsync<{balance_type:string}>('SELECT balance_type FROM mb_available_balance WHERE account_id=?',[id]))[0];return row?.balance_type==='OTHR'?'other':row?.balance_type==='XPCD'?'instant':row&&['ITAV','CLAV'].includes(row.balance_type)?'available':'booked';}
  async since(key:string){
    if(!keyRE.test(key))throw Error('Compte invalide.');
    const v=(await this.io.getAllAsync<{since_day:string;latest_day:string}>('SELECT since_day,latest_day FROM mb_watermark WHERE account_id=?',['eb:'+key]))[0];
    if(!v)return undefined;const overlap=new Date(Date.parse(v.latest_day)-7*86400000).toISOString().slice(0,10);
    return overlap>v.since_day?overlap:v.since_day;
+ }
+ private async persistReconcile(id:string,state:ReconcileState){
+   await this.io.runAsync('INSERT INTO mb_reconcile_state(account_id,payload) VALUES(?,?) ON CONFLICT(account_id) DO UPDATE SET payload=excluded.payload',[id,JSON.stringify(state)]);
+ }
+ async resolveBankReview(accountId:string,slotId:string,decision:'associate'|'distinct'|'ignore'|'restore',target?:string){
+   await this.io.withTransactionAsync(async()=>{
+    const d=await this.loadAll(),account=d.accounts.find(a=>a.id===accountId&&!a.archivedAt),state=d.bankReconciliation?.[accountId];
+    if(!account||!state||!accountId.startsWith('eb:'))throw Error('Compte bancaire indisponible.');
+    const slot=state.slots.find(s=>s.id===slotId);if(!slot)throw Error('Vérification indisponible.');
+    if(decision==='restore'){if(slot.status!=='ignored')throw Error('Opération non ignorée.');slot.status='pending';await this.persistReconcile(accountId,state);return;}
+    if(slot.status!=='pending')throw Error('Opération déjà traitée.');
+    if(decision==='ignore'){slot.status='ignored';await this.persistReconcile(accountId,state);return;}
+    if(!slot.seen)throw Error('Opération absente de la dernière lecture : synchronise à nouveau.');
+    const known=[...d.transactions,...(d.bankInternalMovements??[])].filter(t=>t.accountId===accountId),o=slot.observation;
+    if(decision==='associate'){
+     const selected=candidateMatches(slot,known,state.observedExternalIds).find(t=>t.externalId===target);
+     if(!selected||!target||state.slots.some(s=>s.id!==slot.id&&s.status==='linked'&&s.externalId===target&&s.seen))throw Error('Association incompatible ou déjà utilisée.');
+     if(o.reference&&known.some(t=>t.externalId===o.reference&&t.externalId!==target))throw Error('Référence déjà liée à une autre opération.');
+     for(const prior of state.slots)if(prior.id!==slot.id&&prior.status==='linked'&&prior.externalId===target){prior.status='superseded';prior.seen=false;}
+     slot.status='linked';slot.externalId=target;slot.explicit=true;await this.persistReconcile(accountId,state);return;
+    }
+    if(decision!=='distinct')throw Error('Décision incompatible.');
+    if(o.reference&&(known.some(t=>t.externalId===o.reference)||state.slots.some(s=>s.id!==slot.id&&s.status==='linked'&&s.observation.reference===o.reference)))throw Error('Référence déjà liée : associe ou ignore cette observation.');
+    const external=o.reference??'local:'+slot.id;
+    if(known.some(t=>t.externalId===external))throw Error('Opération déjà importée.');
+    const currentSnapshot=d.bankBalanceReferences?.[accountId];
+    if(!slot.historical&&!currentSnapshot){slot.status='accepted';slot.externalId=external;slot.explicit=true;await this.persistReconcile(accountId,state);return;}
+    const historical=slot.historical||o.date<account.openingDate;
+    const pocket=o.cents<0&&!historical?resolveEnvelope(d.pockets,accountId,o.label,'','auto').id:null;
+    const t:Transaction={id:accountId+':'+external,accountId,date:o.date,label:o.label,amountCents:o.cents,status:'booked',source:'bank',externalId:external,pocketAssignments:pocket?[{pocketId:pocket,amountCents:-o.cents}]:[]};
+    await this.insertTransaction(t);if(historical)await this.io.runAsync('INSERT INTO mb_history_only(transaction_id) VALUES(?)',[t.id]);
+    if(o.metadata!==undefined)await this.storeMetadata(d,t.id,o.metadata);
+    const rule=matchingMovementRule(d,t),custom=d.customMovementRules?.find(r=>customRuleMatches(d,t,r));
+    if(rule)await this.io.runAsync("INSERT INTO mb_pocket_movements(transaction_id,decision,rule_id) VALUES(?,'exclude',?)",[t.id,rule.id]);
+    else if(custom)await this.io.runAsync('INSERT INTO mb_custom_movement_marks(transaction_id,rule_id) VALUES(?,?)',[t.id,custom.id]);
+    slot.status='linked';slot.externalId=external;slot.explicit=true;await this.persistReconcile(accountId,state);
+   });
  }
  async importHistorical(x:HistoricalStatement){
    checkHistorical(x);const id='eb:'+x.key;let count=0;
@@ -233,6 +275,10 @@ export class LiveRepository extends SqliteAlfredRepository{
     const watermark=(await this.io.getAllAsync<{latest_day:string}>('SELECT latest_day FROM mb_watermark WHERE account_id=?',[id]))[0];
     if(!existing||!watermark)throw Error('Synchronise d’abord ce compte (Lire et importer).');
     const known=[...d.transactions,...(d.bankInternalMovements??[])].filter(t=>t.accountId===id);
+    if(x.reconcileVersion===1){
+      const plan=planBankReconciliation(validateObservations(x.observations,x.from,x.to),known,d.bankReconciliation?.[id]??{institution:x.institution,accountName:x.accountName,slots:[]},x.from,x.to,true,()=>newId('recon'));
+      x={...x,entries:plan.rows};await this.persistReconcile(id,plan.state);
+    }
     const byId=new Map(known.filter(t=>t.source==='bank').map(t=>[t.externalId,t]));
     for(const entry of x.entries){
      const prior=byId.get(entry.id);
@@ -261,13 +307,21 @@ export class LiveRepository extends SqliteAlfredRepository{
     if((await this.io.getAllAsync('SELECT account_id FROM mb_removed_accounts WHERE account_id=?',[id])).length)throw Error('Compte supprimé dans Alfred : réactive-le explicitement avant import.');
     const watermark=(await this.io.getAllAsync<{since_day:string;latest_day:string}>('SELECT since_day,latest_day FROM mb_watermark WHERE account_id=?',[id]))[0];
     if(existing && (!watermark||watermark.latest_day>x.asOf||x.from>watermark.latest_day||existing.archivedAt))throw Error('Compte archivé ou relevé sans continuité. Ancien solde conservé.');
-    const known=[...d.transactions,...(d.bankInternalMovements??[])].filter(t=>t.accountId===id),priorReference=d.bankBalanceReferences?.[id],available=x.balanceKind==='available'||x.balanceKind==='instant'||x.balanceKind==='other';
+    const known=[...d.transactions,...(d.bankInternalMovements??[])].filter(t=>t.accountId===id),priorReference=d.bankBalanceReferences?.[id],available=x.balanceKind==='available'||x.balanceKind==='instant'||x.balanceKind==='other'||(x.reconcileVersion===1&&x.balanceKind==='booked');
     if(existing&&(priorReference?.balanceType==='OTHR')!==(x.balanceKind==='other'))throw Error('Nature du solde différente. Dernier état conservé.');
     if(priorReference&&(!available||(priorReference.balanceType==='XPCD')!==(x.balanceType==='XPCD')))throw Error('Le solde disponible n’est plus fourni. Dernier état conservé.');
     if(available){
       if(known.some(t=>t.source!=='bank')||d.transfers.some(t=>t.fromAccountId===id||t.toAccountId===id))throw Error('Des écritures manuelles existent sur ce compte synchronisé. Vérifie-les avant de changer son mode de solde.');
-      if(priorReference){const next=Date.parse(x.observedAt!),old=Date.parse(priorReference.observedAt);if(next<old||(next===old&&(x.balance!==priorReference.amountCents||x.balanceType!==priorReference.balanceType||x.asOf!==priorReference.asOf)))throw Error('Instantané bancaire périmé ou contradictoire. Dernier solde conservé.');}
+      if(priorReference){const next=Date.parse(x.observedAt!),old=Date.parse(priorReference.observedAt);if(x.asOf<priorReference.asOf||next<old||(next===old&&(x.balance!==priorReference.amountCents||x.balanceType!==priorReference.balanceType||x.asOf!==priorReference.asOf)))throw Error('Instantané bancaire périmé ou contradictoire. Dernier solde conservé.');}
     }
+    let reconciliation:ReconcileState|undefined;
+    if(x.reconcileVersion===1){
+      const plan=planBankReconciliation(validateObservations(x.observations,x.from,x.asOf),known,d.bankReconciliation?.[id]??{institution:x.institution,accountName:x.accountName,slots:[]},x.from,x.asOf,false,()=>newId('recon'));
+      reconciliation=plan.state;
+      const unresolved=plan.pending+plan.missingKnown;
+      x={...x,entries:plan.rows,...(unresolved?{referenceGap:{missing:plan.pending,ambiguous:plan.missingKnown,withheld:unresolved}}:{})};
+    }
+    // A verified provider booked snapshot is also independent from an incomplete transaction list.
     if(x.referenceGap&&!available)throw Error('Historique incomplet : le solde comptabilisé ne peut pas être rapproché. Dernier état conservé.');
     const next=new Set(x.entries.map(t=>t.id));
     if(!x.referenceGap&&known.some(t=>t.source==='bank'&&t.date>=x.from&&t.date<=x.asOf&&!next.has(t.externalId||'')))throw Error('Une opération connue manque au relevé. Rien n’a été modifié.');
@@ -282,6 +336,7 @@ export class LiveRepository extends SqliteAlfredRepository{
       await this.io.runAsync("UPDATE accounts SET type='bank_savings' WHERE id=?",[id]);
       existing.type='bank_savings';
     }
+    if(reconciliation)await this.persistReconcile(id,reconciliation);
     for(const entry of x.entries){
       const prior=known.find(t=>t.externalId===entry.id);
       if(prior){if(prior.date!==entry.date||prior.amountCents!==entry.cents)throw Error('Une opération bancaire a changé. Rien n’a été modifié.');
@@ -313,7 +368,7 @@ export class LiveRepository extends SqliteAlfredRepository{
         d.bankInternalMovements=[...(d.bankInternalMovements??[]),t];
       }else{d.transactions.push(t);count++;}
     }
-    if(available){d.bankBalanceReferences={...d.bankBalanceReferences,[id]:{amountCents:x.balance,asOf:x.asOf,observedAt:x.observedAt!,balanceType:x.balanceType as 'ITAV'|'CLAV'|'XPCD'|'OTHR',...(x.balanceKind==='other'?{referenceDateKnown:x.referenceDateKnown}:{})}};reservationView(d,id,x.asOf);await this.io.runAsync('INSERT INTO mb_available_balance(account_id,amount_cents,as_of,observed_at,balance_type,reference_date_known) VALUES(?,?,?,?,?,?) ON CONFLICT(account_id) DO UPDATE SET amount_cents=excluded.amount_cents,as_of=excluded.as_of,observed_at=excluded.observed_at,balance_type=excluded.balance_type,reference_date_known=excluded.reference_date_known',[id,x.balance,x.asOf,x.observedAt!,x.balanceType!,x.balanceKind==='other'?(x.referenceDateKnown?1:0):null]);}
+    if(available){d.bankBalanceReferences={...d.bankBalanceReferences,[id]:{amountCents:x.balance,asOf:x.asOf,observedAt:x.observedAt!,balanceType:x.balanceType as 'ITAV'|'CLAV'|'ITBD'|'CLBD'|'XPCD'|'OTHR',...(x.balanceKind==='other'?{referenceDateKnown:x.referenceDateKnown}:{})}};reservationView(d,id,x.asOf);await this.io.runAsync('INSERT INTO mb_available_balance(account_id,amount_cents,as_of,observed_at,balance_type,reference_date_known) VALUES(?,?,?,?,?,?) ON CONFLICT(account_id) DO UPDATE SET amount_cents=excluded.amount_cents,as_of=excluded.as_of,observed_at=excluded.observed_at,balance_type=excluded.balance_type,reference_date_known=excluded.reference_date_known',[id,x.balance,x.asOf,x.observedAt!,x.balanceType!,x.balanceKind==='other'?(x.referenceDateKnown?1:0):null]);}
     else if(reservationView(d,id,x.asOf).real!==x.balance)throw Error('Les opérations n’expliquent pas le solde de la banque. Dernier relevé conservé.');
     if(x.referenceGap){
       const g=x.referenceGap;

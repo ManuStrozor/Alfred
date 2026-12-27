@@ -157,3 +157,16 @@ test('reference gaps never invent transaction IDs; complete current snapshot iso
  entries=[row('first','x'),row('second','y'),row('known','z')];const full=await(await f.call('sync',{...args,referenceGap:true})).json();assert.equal(full.referenceGap,undefined);assert.equal(new Set(full.entries.map(t=>t.id)).size,3);
  entries=entries.map((t,i)=>({...t,transaction_id:'changed-'+i}));const again=await(await f.call('sync',{...args,referenceGap:true})).json();assert.deepEqual(again.entries,full.entries);
 });
+
+test('reconciliation capability returns all BOOK occurrences, only unique hashed references, HMAC evidence and no raw IBAN',async()=>{
+ const f=fixture(),base=f.obj.context.bind(f.obj),today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Paris'}).format(new Date());
+ const row=(reference,transaction_id)=>({entry_reference:reference,transaction_id,status:'BOOK',booking_date:today,transaction_amount:{amount:'12.00',currency:'EUR'},credit_debit_indicator:'DBIT',remittance_information:['Virement FR7612345678901234567890123'],reference_number:'PRIVATE_REFERENCE',creditor_account:{iban:'PRIVATE_IBAN'}});
+ let rows=[row(undefined,'unstable-1'),row(undefined,'unstable-2'),row('duplicate','x'),row('duplicate','y'),row('unique','z')],badPage=false;
+ f.obj.context=()=>{const c=base(),old=c.transport;c.transport=async(url,opt)=>{const u=new URL(url);if(u.pathname.endsWith('/transactions')){if(!u.searchParams.get('continuation_key'))return Response.json({transactions:rows.slice(0,3),continuation_key:'next'});if(badPage)return new Response('unavailable',{status:503});return Response.json({transactions:rows.slice(3)});}return old(url,opt);};return c;};
+ await f.call('begin',{bank:f.bank,protocol:2});await f.ret(f.calls.find(x=>x[0]==='/auth')[2].state);const k=(await(await f.call('finish',{protocol:2})).json()).connections[0].accounts[0].key;
+ const args={protocol:2,institution:f.bank,key:k,balanceMode:'available',metadata:true,from:today,referenceGap:true};
+ const old=await(await f.call('sync',args)).json();assert.equal(old.referenceGap.withheld,5);assert.equal(old.observations,undefined);
+ const result=await(await f.call('sync',{...args,reconcileVersion:1})).json();assert.equal(result.reconcileVersion,1);assert.deepEqual(result.entries,[]);assert.equal(result.observations.length,5);assert.equal(result.observations.filter(o=>o.reference).length,1);assert.equal(result.observations.filter(o=>o.duplicate).length,2);assert.equal(new Set(result.observations.map(o=>o.fingerprint)).size,1);assert.doesNotMatch(JSON.stringify(result),/FR76|PRIVATE_REFERENCE|PRIVATE_IBAN|unstable-1/);
+ rows=rows.map((t,i)=>({...t,transaction_id:'another-'+i}));const again=await(await f.call('sync',{...args,reconcileVersion:1})).json();assert.deepEqual(again.observations,result.observations);
+ badPage=true;assert.deepEqual(await(await f.call('sync',{...args,reconcileVersion:1})).json(),{error:'PROVIDER_503'});
+});

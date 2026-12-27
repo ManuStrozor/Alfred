@@ -29,3 +29,5 @@ Ce registre est orienté invariants et reprise, non une transcription de convers
 - Complétude par rapport à GAS non garantie. Sauvegarde/restauration générale, extraction livret, split exact opérations, tâches Google, Mammouth/Gemini restent des pistes distinctes ; vérifier état réel avant les promettre. Pas de test sur comptes réels dans CI.
 - Rendu visuel (logo, menu, swipe, scroll) requiert validation téléphone. Mise à jour locale n'est pas une synchronisation bancaire de fond.
 
+
+- **0.9.6 — rapprochement bancaire** : décision utilisateur : automatique si preuve suffisante, vérification locale sinon, générique à toutes les banques. Solde fiable indépendant des opérations, multiplicité conservée, aucun identifiant bancaire fabriqué. Une ambiguïté non résolue ne doit pas faire avancer le watermark.
