@@ -10,7 +10,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      # Isolated cache: no signing material or project APK can enter this Gradle User Home.
+      # Isolated Gradle home for unsigned compilation only; signing material stays in the protected workflow.
       - name: Isoler le cache Gradle de compilation
         run: echo "GRADLE_USER_HOME=$RUNNER_TEMP/alfred-gradle" >> "$GITHUB_ENV"
       - uses: actions/checkout@v5
