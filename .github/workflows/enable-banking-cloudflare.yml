@@ -9,10 +9,10 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    env:
-      # Isolated cache: no signing material or project APK can enter this Gradle User Home.
-      GRADLE_USER_HOME: ${{ runner.temp }}/alfred-gradle
     steps:
+      # Isolated cache: no signing material or project APK can enter this Gradle User Home.
+      - name: Isoler le cache Gradle de compilation
+        run: echo "GRADLE_USER_HOME=$RUNNER_TEMP/alfred-gradle" >> "$GITHUB_ENV"
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with: {node-version: 24, cache: npm, cache-dependency-path: mobile/package-lock.json}
