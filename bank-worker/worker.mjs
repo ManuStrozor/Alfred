@@ -151,19 +151,28 @@ async function revoke(c,arg){
 }
 function cents(b){valid(b?.currency==='EUR'&&typeof b.amount==='string'&&/^-?\d{1,12}(?:\.\d{1,2})?$/.test(b.amount),'AMOUNT');const [w,f='']=b.amount.replace('-','').split('.');return (b.amount.startsWith('-')?-1:1)*(Number(w)*100+Number(f.padEnd(2,'0')));}
 const dateRe=/^\d{4}-\d{2}-\d{2}$/;
-const aliases={ITAV:'ITAV',CLAV:'CLAV',ITBD:'ITBD',CLBD:'CLBD',XPCD:'XPCD',InterimAvailable:'ITAV',interimAvailable:'ITAV',ClosingAvailable:'CLAV',closingAvailable:'CLAV',InterimBooked:'ITBD',interimBooked:'ITBD',ClosingBooked:'CLBD',closingBooked:'CLBD'};
+const aliases={ITAV:'ITAV',CLAV:'CLAV',ITBD:'ITBD',CLBD:'CLBD',XPCD:'XPCD',OTHR:'OTHR',InterimAvailable:'ITAV',interimAvailable:'ITAV',ClosingAvailable:'CLAV',closingAvailable:'CLAV',InterimBooked:'ITBD',interimBooked:'ITBD',ClosingBooked:'CLBD',closingBooked:'CLBD'};
 const civil=d=>typeof d==='string'&&dateRe.test(d)&&!Number.isNaN(Date.parse(d))&&new Date(Date.parse(d)).toISOString().slice(0,10)===d;
 const time=t=>typeof t==='string'&&/^\d{4}-\d{2}-\d{2}T/.test(t)&&!Number.isNaN(Date.parse(t))?Date.parse(t):null;
 // Available is deliberately not accounting balance. Never choose by the order of the provider response.
-export function selectBankBalance(raw,today,preferAvailable,allowInstant=false){
+export function selectBankBalance(raw,today,preferAvailable,allowInstant=false,allowOther=false){
  valid(Array.isArray(raw)&&raw.length<=128,'BALANCE');
  const eur=raw.filter(b=>b?.balance_amount?.currency==='EUR').map(b=>({...b,type:Object.hasOwn(aliases,b.balance_type)?aliases[b.balance_type]:null}));
  const available=eur.filter(b=>b.type==='ITAV'||b.type==='CLAV');
  const booked=eur.filter(b=>b.type==='ITBD'||b.type==='CLBD');
  const instant=eur.filter(b=>b.type==='XPCD');
- const kind=preferAvailable&&available.length?'available':booked.length?'booked':preferAvailable&&allowInstant&&instant.length?'instant':'booked';
- const candidates=kind==='available'?available:kind==='instant'?instant:booked;
+ const other=eur.filter(b=>b.type==='OTHR');
+ const kind=preferAvailable&&available.length?'available':booked.length?'booked':preferAvailable&&allowInstant&&instant.length?'instant':preferAvailable&&allowOther&&other.length?'other':'booked';
+ const candidates=kind==='available'?available:kind==='instant'?instant:kind==='other'?other:booked;
  if(!candidates.length){const types=[...new Set(raw.map(b=>['CLAV','CLBD','FWAV','INFO','ITAV','ITBD','OPAV','OPBD','OTHR','PRCD','VALU','XPCD'].includes(b?.balance_type)?b.balance_type:'UNKNOWN'))].sort();throw Error(allowInstant?'BALANCE_TYPES:'+types.join(','):'BALANCE');}
+ // OTHR has no standard cash meaning. A dated OTHR must refer to today;
+ // conflicting values are never resolved by arbitrary labels or timestamps.
+ if(kind==='other'){
+  valid(candidates.every(b=>b.reference_date==null||b.reference_date===today),'BALANCE');
+  const values=candidates.map(b=>{try{return cents(b.balance_amount);}catch{throw Error('BALANCE');}});
+  valid(new Set(values).size===1,'BALANCE');
+  return {kind,type:'OTHR',asOf:today,balance:values[0],referenceDateKnown:candidates.every(b=>b.reference_date===today)};
+ }
  const rows=candidates.map(b=>{const date=b.reference_date??null;valid(date===null||(civil(date)&&date<=today),'BALANCE');let value;try{value=cents(b.balance_amount);}catch{throw Error('BALANCE');}return {type:b.type,date,stamp:time(b.last_change_date_time),value};});
  // A missing date cannot establish that a conflicting balance is newer. If all dates are missing,
  // the endpoint is a current snapshot; identical amounts may be coalesced.
@@ -206,9 +215,9 @@ async function sync(c,arg){
  const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Paris'}).format(new Date()),day=arg.from||new Date(Date.parse(today)-29*864e5).toISOString().slice(0,10);
  valid(civil(day)&&day<=today&&Date.parse(day)>=Date.parse(today)-89*864e5,'RANGE');
  const path='/accounts/'+a.uid;valid(arg.balanceMode===undefined||arg.balanceMode==='available','BALANCE');
- const raw=(await api(c,path+'/balances')).balances;let selected;try{selected=selectBankBalance(raw,today,arg.balanceMode==='available',arg.instantBalance===true);}catch(e){if(arg.instantBalance===true&&String(e?.message)==='BALANCE'&&Array.isArray(raw)&&raw.length<=128){const types=[...new Set(raw.map(b=>['CLAV','CLBD','FWAV','INFO','ITAV','ITBD','OPAV','OPBD','OTHR','PRCD','VALU','XPCD'].includes(b?.balance_type)?b.balance_type:'UNKNOWN'))].sort();throw Error('BALANCE_TYPES:'+types.join(','));}throw e;}const observedAt=new Date().toISOString();
+ const raw=(await api(c,path+'/balances')).balances;let selected;try{selected=selectBankBalance(raw,today,arg.balanceMode==='available',arg.instantBalance===true,arg.otherBalance===true);}catch(e){if(arg.otherBalance===true&&arg.historyIfBalanceUnavailable===true&&arg.metadata===true&&/^BALANCE(?:_TYPES:[A-Z,]*)?$/.test(String(e?.message))&&Array.isArray(raw)&&raw.length<=128){const types=[...new Set(raw.map(b=>['CLAV','CLBD','FWAV','INFO','ITAV','ITBD','OPAV','OPBD','OTHR','PRCD','VALU','XPCD'].includes(b?.balance_type)?b.balance_type:'UNKNOWN'))].sort();return {historyOnly:true,key:a.key,institution:s.bank,accountName:a.label,currency:'EUR',from:day,to:today,entries:await readRows(c,s,a,day,today,true),metadataVersion:1,balanceUnavailable:types};}if(arg.instantBalance===true&&String(e?.message)==='BALANCE'&&Array.isArray(raw)&&raw.length<=128){const types=[...new Set(raw.map(b=>['CLAV','CLBD','FWAV','INFO','ITAV','ITBD','OPAV','OPBD','OTHR','PRCD','VALU','XPCD'].includes(b?.balance_type)?b.balance_type:'UNKNOWN'))].sort();throw Error('BALANCE_TYPES:'+types.join(','));}throw e;}const observedAt=new Date().toISOString();
  const {asOf,balance}=selected;valid(civil(asOf)&&asOf>=day&&asOf<=today,'RANGE');
- return {key:a.key,institution:s.bank,accountName:a.label,currency:'EUR',...(a.accountKind?{accountKind:a.accountKind}:{}),from:day,asOf,balance,entries:await readRows(c,s,a,day,asOf,arg.metadata===true),...(arg.metadata===true?{metadataVersion:1}:{}),...(arg.balanceMode==='available'?{balanceKind:selected.kind,balanceType:selected.type,observedAt}:{})};
+ return {key:a.key,institution:s.bank,accountName:a.label,currency:'EUR',...(a.accountKind?{accountKind:a.accountKind}:{}),from:day,asOf,balance,entries:await readRows(c,s,a,day,asOf,arg.metadata===true),...(arg.metadata===true?{metadataVersion:1}:{}),...(arg.balanceMode==='available'?{balanceKind:selected.kind,balanceType:selected.type,observedAt,...(selected.kind==='other'?{referenceDateKnown:selected.referenceDateKnown}:{})}:{})};
 }
 // Historical read does not call balances or return a balance at the requested end.
 async function history(c,arg){

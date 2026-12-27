@@ -12,8 +12,8 @@ import type { Transaction,Transfer } from '../domain/types.ts';
 const keyRE=/^[\w-]{43}$/;
 type Row={id:string;date:string;cents:number;label:string;metadata?:unknown};
 export type BankAccountKind='savings'|'checking'|'unknown';
-export type Statement={accountKind?:BankAccountKind;key:string;institution:string;accountName:string;currency:'EUR';from:string;asOf:string;balance:number;entries:Row[];metadataVersion?:number;balanceKind?:'available'|'booked'|'instant';balanceType?:'ITAV'|'CLAV'|'ITBD'|'CLBD'|'XPCD';observedAt?:string};
-export type HistoricalStatement={historyOnly:true;key:string;institution:string;accountName:string;currency:'EUR';from:string;to:string;entries:Row[];metadataVersion:1};
+export type Statement={accountKind?:BankAccountKind;key:string;institution:string;accountName:string;currency:'EUR';from:string;asOf:string;balance:number;entries:Row[];metadataVersion?:number;balanceKind?:'available'|'booked'|'instant'|'other';balanceType?:'ITAV'|'CLAV'|'ITBD'|'CLBD'|'XPCD'|'OTHR';observedAt?:string;referenceDateKnown?:boolean};
+export type HistoricalStatement={historyOnly:true;key:string;institution:string;accountName:string;currency:'EUR';from:string;to:string;entries:Row[];metadataVersion:1;balanceUnavailable?:string[]};
 export function checkHistorical(x:HistoricalStatement){
  if(!x||x.historyOnly!==true||x.metadataVersion!==1||'balance' in x||'asOf' in x||'balanceKind' in x||'observedAt' in x)throw Error('Historique sans solde attendu.');
  checkStatement({key:x.key,institution:x.institution,accountName:x.accountName,currency:x.currency,from:x.from,asOf:x.to,balance:0,entries:x.entries,metadataVersion:x.metadataVersion});
@@ -23,15 +23,16 @@ export function checkStatement(x:Statement){
  if(!x||typeof x.key!=='string'||!keyRE.test(x.key)||x.currency!=='EUR'||typeof x.institution!=='string'||!x.institution||x.institution.length>180||typeof x.accountName!=='string'||!x.accountName||x.accountName.length>130||!Array.isArray(x.entries)||x.entries.length>3000)throw Error('Relevé incompatible.');
  if(x.accountKind!==undefined&&!['savings','checking','unknown'].includes(x.accountKind))throw Error('Type de compte incompatible.');
  assertCivilDate(x.from);assertCivilDate(x.asOf);assertCents(x.balance);if(x.from>x.asOf)throw Error('Période incohérente.');
- if(x.balanceKind!==undefined){const permitted=x.balanceKind==='available'?['ITAV','CLAV']:x.balanceKind==='booked'?['ITBD','CLBD']:x.balanceKind==='instant'?['XPCD']:[];if(!x.balanceType||!permitted.includes(x.balanceType)||typeof x.observedAt!=='string'||!/^\d{4}-\d{2}-\d{2}T/.test(x.observedAt)||!Number.isFinite(Date.parse(x.observedAt)))throw Error('Origine du solde non vérifiable.');}
+ if(x.balanceKind!==undefined){const permitted=x.balanceKind==='available'?['ITAV','CLAV']:x.balanceKind==='booked'?['ITBD','CLBD']:x.balanceKind==='instant'?['XPCD']:x.balanceKind==='other'?['OTHR']:[];if(!x.balanceType||!permitted.includes(x.balanceType)||typeof x.observedAt!=='string'||!/^\d{4}-\d{2}-\d{2}T/.test(x.observedAt)||!Number.isFinite(Date.parse(x.observedAt)))throw Error('Origine du solde non vérifiable.');}
  else if(x.balanceType!==undefined||x.observedAt!==undefined)throw Error('Origine du solde non vérifiable.');
+ if(x.balanceKind==='other'){if(typeof x.referenceDateKnown!=='boolean'||x.asOf!==new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Paris'}).format(new Date(x.observedAt!)))throw Error('Solde OTHR périmé ou origine non vérifiable.');}else if(x.referenceDateKnown!==undefined)throw Error('Origine du solde non vérifiable.');
  const seen=new Set<string>();for(const t of x.entries){assertCivilDate(t.date);assertCents(t.cents);if(!keyRE.test(t.id)||seen.has(t.id)||t.date<x.from||t.date>x.asOf||typeof t.label!=='string'||t.label.length>130)throw Error('Opération incompatible.');seen.add(t.id);}
 }
 export class LiveRepository extends SqliteAlfredRepository{
  private io:SqliteDb;
  constructor(io:SqliteDb){super(io);this.io=io;}
  async enableLive(){await this.migrate();await this.io.execAsync(`CREATE TABLE IF NOT EXISTS mb_watermark(account_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE, since_day TEXT NOT NULL, latest_day TEXT NOT NULL);
- CREATE TABLE IF NOT EXISTS mb_available_balance(account_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE, amount_cents INTEGER NOT NULL, as_of TEXT NOT NULL, observed_at TEXT NOT NULL, balance_type TEXT NOT NULL CHECK(balance_type IN ('ITAV','CLAV','XPCD')));
+ CREATE TABLE IF NOT EXISTS mb_available_balance(account_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE, amount_cents INTEGER NOT NULL, as_of TEXT NOT NULL, observed_at TEXT NOT NULL, balance_type TEXT NOT NULL CHECK(balance_type IN ('ITAV','CLAV','XPCD','OTHR')),reference_date_known INTEGER);
  CREATE TABLE IF NOT EXISTS mb_test_copies(id TEXT PRIMARY KEY,account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,pocket_id TEXT REFERENCES pockets(id) ON DELETE SET NULL, payload TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS mb_pocket_movement_rules(id TEXT PRIMARY KEY,account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,label TEXT NOT NULL,direction TEXT NOT NULL CHECK(direction IN ('in','out')),kind TEXT NOT NULL CHECK(kind IN ('exact','to-eur-prefix')),UNIQUE(account_id,label,direction,kind));
  CREATE TABLE IF NOT EXISTS mb_pocket_movements(transaction_id TEXT PRIMARY KEY REFERENCES transactions(id) ON DELETE CASCADE, decision TEXT NOT NULL CHECK(decision IN ('exclude','include')), rule_id TEXT REFERENCES mb_pocket_movement_rules(id) ON DELETE SET NULL);
@@ -41,7 +42,7 @@ export class LiveRepository extends SqliteAlfredRepository{
  CREATE TABLE IF NOT EXISTS mb_history_only(transaction_id TEXT PRIMARY KEY REFERENCES transactions(id) ON DELETE CASCADE);
  CREATE TABLE IF NOT EXISTS mb_removed_accounts(account_id TEXT PRIMARY KEY)`);
  const ddl=(await this.io.getAllAsync<{sql:string}>("SELECT sql FROM sqlite_master WHERE name='mb_available_balance'"))[0]?.sql;
- if(ddl&&!ddl.includes('XPCD'))await this.io.withTransactionAsync(async()=>{await this.io.execAsync(`ALTER TABLE mb_available_balance RENAME TO mb_available_balance_old; CREATE TABLE mb_available_balance(account_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE, amount_cents INTEGER NOT NULL, as_of TEXT NOT NULL, observed_at TEXT NOT NULL, balance_type TEXT NOT NULL CHECK(balance_type IN ('ITAV','CLAV','XPCD'))); INSERT INTO mb_available_balance SELECT * FROM mb_available_balance_old; DROP TABLE mb_available_balance_old;`);});
+ if(ddl&&!ddl.includes('OTHR'))await this.io.withTransactionAsync(async()=>{await this.io.execAsync(`ALTER TABLE mb_available_balance RENAME TO mb_available_balance_old; CREATE TABLE mb_available_balance(account_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE, amount_cents INTEGER NOT NULL, as_of TEXT NOT NULL, observed_at TEXT NOT NULL, balance_type TEXT NOT NULL CHECK(balance_type IN ('ITAV','CLAV','XPCD','OTHR')),reference_date_known INTEGER); INSERT INTO mb_available_balance(account_id,amount_cents,as_of,observed_at,balance_type) SELECT account_id,amount_cents,as_of,observed_at,balance_type FROM mb_available_balance_old; DROP TABLE mb_available_balance_old;`);});
  }
  async loadAll():Promise<AlfredData>{
    const d=await super.loadAll();
@@ -64,10 +65,10 @@ export class LiveRepository extends SqliteAlfredRepository{
        d.transactions=d.transactions.filter(t=>!filtered.has(t.id));
      }
    }
-   const rows=await this.io.getAllAsync<{account_id:string;amount_cents:number;observed_at:string;as_of:string;balance_type:'ITAV'|'CLAV'|'XPCD'}>('SELECT * FROM mb_available_balance');
+   const rows=await this.io.getAllAsync<{account_id:string;amount_cents:number;observed_at:string;as_of:string;balance_type:'ITAV'|'CLAV'|'XPCD'|'OTHR';reference_date_known:number|null}>('SELECT * FROM mb_available_balance');
    if(!rows.length)return d;
    const refs:Record<string,BankBalanceReference>={};
-   for(const r of rows){assertCents(r.amount_cents);assertCivilDate(r.as_of);if(!['ITAV','CLAV','XPCD'].includes(r.balance_type)||!Number.isFinite(Date.parse(r.observed_at)))throw Error('Référence bancaire locale incompatible.');refs[r.account_id]={amountCents:r.amount_cents,asOf:r.as_of,observedAt:r.observed_at,balanceType:r.balance_type};}
+   for(const r of rows){assertCents(r.amount_cents);assertCivilDate(r.as_of);if(!['ITAV','CLAV','XPCD','OTHR'].includes(r.balance_type)||!Number.isFinite(Date.parse(r.observed_at)))throw Error('Référence bancaire locale incompatible.');refs[r.account_id]={amountCents:r.amount_cents,asOf:r.as_of,observedAt:r.observed_at,balanceType:r.balance_type,...(r.balance_type==='OTHR'?{referenceDateKnown:r.reference_date_known===1}:{})};}
    return {...d,bankBalanceReferences:refs};
  }
  async removedAccounts(){return (await this.io.getAllAsync<{account_id:string}>('SELECT account_id FROM mb_removed_accounts')).map(r=>r.account_id);}
@@ -201,6 +202,7 @@ export class LiveRepository extends SqliteAlfredRepository{
    const floor=new Date(Date.parse(today)-89*86400000).toISOString().slice(0,10);
    return v.since_day>floor?v.since_day:floor;
  }
+ async syncedBalanceKind(key:string){if(!keyRE.test(key))throw Error('Compte invalide.');const id='eb:'+key;const row=(await this.io.getAllAsync<{balance_type:string}>('SELECT balance_type FROM mb_available_balance WHERE account_id=?',[id]))[0];return row?.balance_type==='OTHR'?'other':row?.balance_type==='XPCD'?'instant':row?'available':'booked';}
  async since(key:string){
    if(!keyRE.test(key))throw Error('Compte invalide.');
    const v=(await this.io.getAllAsync<{since_day:string;latest_day:string}>('SELECT since_day,latest_day FROM mb_watermark WHERE account_id=?',['eb:'+key]))[0];
@@ -242,7 +244,8 @@ export class LiveRepository extends SqliteAlfredRepository{
     if((await this.io.getAllAsync('SELECT account_id FROM mb_removed_accounts WHERE account_id=?',[id])).length)throw Error('Compte supprimé dans Alfred : réactive-le explicitement avant import.');
     const watermark=(await this.io.getAllAsync<{since_day:string;latest_day:string}>('SELECT since_day,latest_day FROM mb_watermark WHERE account_id=?',[id]))[0];
     if(existing && (!watermark||watermark.latest_day>x.asOf||x.from>watermark.latest_day||existing.archivedAt))throw Error('Compte archivé ou relevé sans continuité. Ancien solde conservé.');
-    const known=[...d.transactions,...(d.bankInternalMovements??[])].filter(t=>t.accountId===id),priorReference=d.bankBalanceReferences?.[id],available=x.balanceKind==='available'||x.balanceKind==='instant';
+    const known=[...d.transactions,...(d.bankInternalMovements??[])].filter(t=>t.accountId===id),priorReference=d.bankBalanceReferences?.[id],available=x.balanceKind==='available'||x.balanceKind==='instant'||x.balanceKind==='other';
+    if(existing&&(priorReference?.balanceType==='OTHR')!==(x.balanceKind==='other'))throw Error('Nature du solde différente. Dernier état conservé.');
     if(priorReference&&(!available||(priorReference.balanceType==='XPCD')!==(x.balanceType==='XPCD')))throw Error('Le solde disponible n’est plus fourni. Dernier état conservé.');
     if(available){
       if(known.some(t=>t.source!=='bank')||d.transfers.some(t=>t.fromAccountId===id||t.toAccountId===id))throw Error('Des écritures manuelles existent sur ce compte synchronisé. Vérifie-les avant de changer son mode de solde.');
@@ -253,7 +256,7 @@ export class LiveRepository extends SqliteAlfredRepository{
     if(!existing){
       // Available balance is not a booked opening. The initial booked balance is unknown.
       const opening=available?0:x.entries.reduce((n,t)=>assertCents(n-t.cents),x.balance);
-      const account={id,name:x.accountName,type:x.accountKind==='savings'?'bank_savings' as const:'checking' as const,currency:'EUR',institution:x.institution,openingBalanceCents:opening,openingDate:x.from,savingsRules:[]};
+      const account={id,name:x.accountName,type:x.accountKind==='savings'?'bank_savings' as const:'checking' as const,currency:'EUR',institution:x.institution,openingBalanceCents:opening,openingDate:x.from,savingsRules:[],...(x.balanceKind==='other'?{excludedFromBudget:true}:{})};
       await this.insertAccount(account);d.accounts.push(account);
     }else if(x.accountKind==='savings'&&existing.type!=='bank_savings'&&existing.type!=='regulated_savings'){
       // Authoritative type from the consent. Only change the type, never rewrite
@@ -292,7 +295,7 @@ export class LiveRepository extends SqliteAlfredRepository{
         d.bankInternalMovements=[...(d.bankInternalMovements??[]),t];
       }else{d.transactions.push(t);count++;}
     }
-    if(available){d.bankBalanceReferences={...d.bankBalanceReferences,[id]:{amountCents:x.balance,asOf:x.asOf,observedAt:x.observedAt!,balanceType:x.balanceType as 'ITAV'|'CLAV'|'XPCD'}};reservationView(d,id,x.asOf);await this.io.runAsync('INSERT INTO mb_available_balance(account_id,amount_cents,as_of,observed_at,balance_type) VALUES(?,?,?,?,?) ON CONFLICT(account_id) DO UPDATE SET amount_cents=excluded.amount_cents,as_of=excluded.as_of,observed_at=excluded.observed_at,balance_type=excluded.balance_type',[id,x.balance,x.asOf,x.observedAt!,x.balanceType!]);}
+    if(available){d.bankBalanceReferences={...d.bankBalanceReferences,[id]:{amountCents:x.balance,asOf:x.asOf,observedAt:x.observedAt!,balanceType:x.balanceType as 'ITAV'|'CLAV'|'XPCD'|'OTHR',...(x.balanceKind==='other'?{referenceDateKnown:x.referenceDateKnown}:{})}};reservationView(d,id,x.asOf);await this.io.runAsync('INSERT INTO mb_available_balance(account_id,amount_cents,as_of,observed_at,balance_type,reference_date_known) VALUES(?,?,?,?,?,?) ON CONFLICT(account_id) DO UPDATE SET amount_cents=excluded.amount_cents,as_of=excluded.as_of,observed_at=excluded.observed_at,balance_type=excluded.balance_type,reference_date_known=excluded.reference_date_known',[id,x.balance,x.asOf,x.observedAt!,x.balanceType!,x.balanceKind==='other'?(x.referenceDateKnown?1:0):null]);}
     else if(reservationView(d,id,x.asOf).real!==x.balance)throw Error('Les opérations n’expliquent pas le solde de la banque. Dernier relevé conservé.');
     await this.io.runAsync('INSERT INTO mb_watermark(account_id,since_day,latest_day) VALUES(?,?,?) ON CONFLICT(account_id) DO UPDATE SET since_day=MIN(mb_watermark.since_day,excluded.since_day),latest_day=excluded.latest_day',[id,x.from,x.asOf]);
    });return count;

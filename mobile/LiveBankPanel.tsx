@@ -32,19 +32,22 @@ export function LiveBankPanel({repo,commit,commitHistory,locked,visible=true}:{r
  useEffect(()=>{if(!visible||!pair||!pending)return;const sub=AppState.addEventListener('change',state=>{if(state==='active')run(async()=>{try{await refresh(pair,true);}catch(e){await refresh(pair).catch(()=>{});throw e;}})});return ()=>sub.remove();},[visible,pair?.origin,pending?.institution,locked]);
  const act=(label:string,fn:()=>Promise<void>)=>button(label,()=>run(fn),busy||locked);
  const fetchCurrent=async(b:Connection,a:Acct)=>{
-  if(!pair)return 0;
+  if(!pair)return {n:0,history:false,other:false};
   const today=parisToday(),since=await repo.since(a.key),from=since??historyStart(today,days);
   if(from<historyStart(today,90))throw Error('Dernière lecture trop ancienne pour la limite de 90 jours.');
-  const result:Statement=await request(pair,'sync',{institution:b.institution,key:a.key,balanceMode:'available',instantBalance:true,metadata:true,from});
-  if(result.key!==a.key||result.institution!==b.institution||!result.balanceKind)throw Error('Relevé incompatible.');
+  const result:Statement|HistoricalStatement=await request(pair,'sync',{institution:b.institution,key:a.key,balanceMode:'available',instantBalance:true,otherBalance:true,historyIfBalanceUnavailable:!!since,metadata:true,from});
+  if(result.key!==a.key||result.institution!==b.institution||result.from!==from)throw Error('Relevé incompatible.');
+  if('historyOnly' in result){if(!since||result.historyOnly!==true||result.to!==today||!Array.isArray(result.balanceUnavailable))throw Error('Solde non vérifiable.');const n=await commitHistory(result);if(n===null)throw Error('Import historique non appliqué.');return {n,history:true,other:false};}
+  if(!result.balanceKind)throw Error('Relevé incompatible.');
+  if(since&&((await repo.syncedBalanceKind(a.key))==='other')!==(result.balanceKind==='other')){if(result.metadataVersion!==1)throw Error('Nature du solde différente. Dernier solde conservé.');const history:HistoricalStatement={historyOnly:true,key:result.key,institution:result.institution,accountName:result.accountName,currency:result.currency,from:result.from,to:result.asOf,entries:result.entries,metadataVersion:1};const n=await commitHistory(history);if(n===null)throw Error('Import historique non appliqué.');return {n,history:true,other:false};}
   const n=await commit(result);if(n===null)throw Error('Import non appliqué.');
-  return n;
+  return {n,history:false,other:result.balanceKind==='other'};
  };
  const syncAll=async(bs:Connection[])=>{
   let count=0,n=0;const failures:string[]=[];
   for(const b of bs){
    if(b.status!=='active'){failures.push(b.institution+' : autorisation expirée');continue;}
-   for(const a of b.accounts){try{if((await repo.removedAccounts()).includes('eb:'+a.key))continue;n+=await fetchCurrent(b,a);count++;}catch(e){failures.push(b.institution+' : '+(e instanceof Error?e.message:'Lecture indisponible'));}}
+   for(const a of b.accounts){try{if((await repo.removedAccounts()).includes('eb:'+a.key))continue;const result=await fetchCurrent(b,a);n+=result.n;if(result.history)failures.push(b.institution+' : opérations seules importées, dernier solde et budget conservés.');else{count++;if(result.other)failures.push(b.institution+' : solde OTHR fourni, nature non précisée. Vérifie les liquidités avant de l’inclure au budget.');}}catch(e){failures.push(b.institution+' : '+(e instanceof Error?e.message:'Lecture indisponible'));}}
   }
   note(count+' compte(s) actualisé(s) · '+n+' nouvelle(s) opération(s).'+(failures.length?'\n'+failures.join('\n'):''));
  };

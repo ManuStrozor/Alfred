@@ -28,3 +28,14 @@ test('new explicit instant capability, general fallback and diagnostics; legacy 
  assert.throws(()=>selectBankBalance([b('XPCD','10'),b('XPCD','20')],today,true,true),/BALANCE/);
  assert.throws(()=>selectBankBalance([b('XPCD','10')],today,true),/BALANCE/);
 });
+test('OTHR is opt-in provider-defined, no current cash assumption; unique amount and current explicit date or undisclosed reference only',()=>{
+ assert.deepEqual(selectBankBalance([b('OTHR','321.00')],today,true,true,true),{kind:'other',type:'OTHR',asOf:today,balance:32100,referenceDateKnown:true});
+ assert.deepEqual(selectBankBalance([b('OTHR','321',null)],today,true,true,true),{kind:'other',type:'OTHR',asOf:today,balance:32100,referenceDateKnown:false});
+ assert.equal(selectBankBalance([b('OTHR','321'),b('ITAV','42')],today,true,true,true).kind,'available');
+ assert.equal(selectBankBalance([b('OTHR','321'),b('CLBD','42')],today,true,true,true).kind,'booked');
+ assert.equal(selectBankBalance([b('OTHR','321'),b('XPCD','42')],today,true,true,true).kind,'instant');
+ assert.equal(selectBankBalance([b('OTHR','321'),b('OTHR','321',null),b('OTHR','900',today,null,'USD')],today,true,true,true).balance,32100);
+ for(const raw of [[b('OTHR','10'),b('OTHR','11')],[b('OTHR','10',yesterday)],[b('OTHR','10','2026-12-27')],[b('OTHR','10',today,null,'USD')],[b('OTHR','abc')],[b('INFO','10')]])assert.throws(()=>selectBankBalance(raw,today,true,true,true),/BALANCE/);
+ assert.throws(()=>selectBankBalance([b('OTHR','321')],today,true,true),/BALANCE/);
+ assert.throws(()=>selectBankBalance([b('OTHR','321')],today,false,true,true),/BALANCE/);
+});

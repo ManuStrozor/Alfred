@@ -93,3 +93,15 @@ test('logo allowlist only official public brand paths',async()=>{
  assert.equal(bankLogo('https://enablebanking.com/brands/FR/Revolut/'),'https://enablebanking.com/brands/FR/Revolut/');
  for(const url of ['https://evil.invalid/brands/FR/Revolut/','https://enablebanking.com/cp/applications','https://enablebanking.com/brands/FR/Revolut/?token=secret','https://name:pw@enablebanking.com/brands/FR/Revolut/','https://enablebanking.com/brands/FR/a%2fb/','http://enablebanking.com/brands/FR/Revolut/'])assert.equal(bankLogo(url),null);
 });
+test('OTHR read capability: complete read, explicit provenance; old clients refuse; existing history fallback only with opt in, never partial',async()=>{
+ const f=fixture(),base=f.obj.context.bind(f.obj);let balances=[{balance_type:'OTHR',balance_amount:{amount:'321.00',currency:'EUR'}}];
+ f.obj.context=()=>{const c=base(),old=c.transport;c.transport=async(url,opt)=>new URL(url).pathname.endsWith('/balances')?Response.json({balances}):old(url,opt);return c};
+ assert.equal((await f.call('begin',{bank:f.bank})).status,200);await f.ret(f.calls.find(x=>x[0]==='/auth')[2].state);const active=await(await f.call('finish')).json(),key=active.accounts[0].key;
+ const args={key,balanceMode:'available',instantBalance:true,metadata:true};
+ assert.deepEqual(await(await f.call('sync',args)).json(),{error:'BALANCE',balanceTypes:['OTHR']});
+ const full=await(await f.call('sync',{...args,otherBalance:true})).json();assert.equal(full.balanceKind,'other');assert.equal(full.balanceType,'OTHR');assert.equal(full.balance,32100);assert.equal(full.referenceDateKnown,false);assert.equal(full.entries.length,1);
+ balances=[...balances,{balance_type:'OTHR',balance_amount:{amount:'123.00',currency:'EUR'}}];
+ const refused=await(await f.call('sync',{...args,otherBalance:true})).json();assert.deepEqual(refused,{error:'BALANCE',balanceTypes:['OTHR']});
+ const history=await(await f.call('sync',{...args,otherBalance:true,historyIfBalanceUnavailable:true})).json();assert.equal(history.historyOnly,true);assert.equal(history.balance,undefined);assert.equal(history.asOf,undefined);assert.equal(history.entries.length,1);assert.deepEqual(history.balanceUnavailable,['OTHR']);
+ f.fail(429);const error=await(await f.call('sync',{...args,otherBalance:true,historyIfBalanceUnavailable:true})).json();assert.deepEqual(error,{error:'PROVIDER_429'});
+});
