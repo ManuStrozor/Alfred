@@ -1,7 +1,7 @@
 import test from 'node:test';import assert from 'node:assert/strict';import {generateKeyPairSync,randomUUID,randomBytes,createHash,verify} from 'node:crypto';
 import worker,{BankOwner,bankAccountKind} from '../worker.mjs';
 const {privateKey,publicKey}=generateKeyPairSync('rsa',{modulusLength:2048}),key=randomBytes(32).toString('base64url'),hash=v=>createHash('sha256').update(v).digest('base64url');
-function fixture(){const kv=new Map(),storage={get:async k=>kv.get(k),put:async(k,v)=>kv.set(k,v),delete:async k=>kv.delete(k),setAlarm:async()=>{}},origin='https://alfred.exemple.workers.dev',kid=randomUUID(),env={PUBLIC_ORIGIN:origin,EB_APP_ID:kid,EB_PRIVATE_KEY:privateKey.export({format:'pem',type:'pkcs8'}),OWNER_TOKEN_HASH:hash(key),STATE_KEY:randomBytes(32).toString('base64url')};const obj=new BankOwner({storage},env);env.OWNER={idFromName:()=>1,get:()=>obj};const calls=[],bank='Banque fictive FR',sid=randomUUID(),uid=randomUUID(),day=new Date().toISOString().slice(0,10);let sandbox=false,fail=false,extraHistory=false,loop=false;
+function fixture(origin='https://alfred.exemple.workers.dev'){const kv=new Map(),storage={get:async k=>kv.get(k),put:async(k,v)=>kv.set(k,v),delete:async k=>kv.delete(k),setAlarm:async()=>{}},kid=randomUUID(),env={PUBLIC_ORIGIN:origin,EB_APP_ID:kid,EB_PRIVATE_KEY:privateKey.export({format:'pem',type:'pkcs8'}),OWNER_TOKEN_HASH:hash(key),STATE_KEY:randomBytes(32).toString('base64url')};const obj=new BankOwner({storage},env);env.OWNER={idFromName:()=>1,get:()=>obj};const calls=[],bank='Banque fictive FR',sid=randomUUID(),uid=randomUUID(),day=new Date().toISOString().slice(0,10);let sandbox=false,fail=false,extraHistory=false,loop=false;
  const ctx=obj.context.bind(obj);obj.context=()=>({...ctx(),transport:async(url,opt)=>{const u=new URL(url);assert.equal(u.origin,'https://api.enablebanking.com');const [h,p,sig]=opt.headers.Authorization.slice(7).split('.');assert.ok(verify('RSA-SHA256',Buffer.from(h+'.'+p),publicKey,Buffer.from(sig,'base64url')));const claim=JSON.parse(Buffer.from(p,'base64url'));assert.equal(claim.exp-claim.iat,120);assert.equal(opt.redirect,'error');const b=opt.body&&JSON.parse(opt.body),path=u.pathname;calls.push([path,opt.method,b,u.search]);let out;if(path==='/application')out={active:true,kid,environment:sandbox?'SANDBOX':'PRODUCTION',services:['AIS'],redirect_urls:[origin+'/callback']};else if(path==='/aspsps')out={aspsps:[{name:bank,country:'FR',maximum_consent_validity:86400}]};else if(path==='/auth')out={url:'https://auth.enablebanking.com/ais/start?test=1'};else if(path==='/sessions')out={session_id:sid,aspsp:{name:bank,country:'FR'},accounts:[{uid,identification_hash:'synthetic',currency:'EUR',name:'Compte test',cash_account_type:'SVGS',product:'PRIVATE_PRODUCT'}],access:{valid_until:new Date(Date.now()+86400000).toISOString()}};else if(path.endsWith('/balances'))out={balances:[{balance_type:'CLBD',reference_date:day,balance_amount:{amount:'162.00',currency:'EUR'}}]};else if(path.endsWith('/transactions')){if(!u.searchParams.get('continuation_key'))out={transactions:[{entry_reference:'01',status:'BOOK',booking_date:u.searchParams.get('date_to')||day,transaction_amount:{amount:'18.00',currency:'EUR'},credit_debit_indicator:'DBIT',remittance_information:['Courses'],bank_transaction_code:{code:'CARD_PAYMENT',sub_code:'POSD',description:'Card'},creditor_account:{iban:'PRIVATE_SYNTHETIC_IBAN'},provider:{type:'card',token:'PRIVATE_SYNTHETIC_TOKEN'}}],continuation_key:'page2'};else if(fail)return new Response('private not to log',{status:typeof fail==='number'?fail:503});else if(loop)out={transactions:[],continuation_key:'page2'};else out={transactions:extraHistory?[{entry_reference:'02',status:'BOOK',booking_date:u.searchParams.get('date_from'),transaction_amount:{amount:'2.00',currency:'EUR'},credit_debit_indicator:'CRDT',remittance_information:['Historique synthétique']}]:[]};}else if(path==='/sessions/'+sid&&opt.method==='delete')return new Response(null,{status:204});else throw Error('unexpected');return Response.json(out);}});
  const call=(a,arg={},tok=key)=>worker.fetch(new Request(origin+'/api/'+a,{method:'POST',headers:{Authorization:'Bearer '+tok,'Content-Type':'application/json'},body:JSON.stringify(arg)}),env),ret=(state,code='synthetic-code')=>worker.fetch(new Request(origin+'/callback?'+new URLSearchParams({state,code})),env);return{kv,env,obj,call,ret,calls,bank,sid,uid,origin,sandbox:x=>sandbox=x,fail:x=>fail=x,extraHistory:x=>extraHistory=x,loop:x=>loop=x};}
 test('owner only, no Google, no old consent, no payments, no sandbox',async()=>{const f=fixture();assert.equal((await f.call('banks',{},'wrong')).status,401);assert.equal((await f.call('pay')).status,404);assert.equal(f.calls.length,0);assert.equal((await (await f.call('status')).json()).status,'none');f.sandbox(true);assert.deepEqual(await(await f.call('begin',{bank:f.bank})).json(),{error:'NOT_PRODUCTION'});assert.equal(f.calls.some(x=>x[0]==='/auth'),false);});
@@ -104,4 +104,43 @@ test('OTHR read capability: complete read, explicit provenance; old clients refu
  const refused=await(await f.call('sync',{...args,otherBalance:true})).json();assert.deepEqual(refused,{error:'BALANCE',balanceTypes:['OTHR']});
  const history=await(await f.call('sync',{...args,otherBalance:true,historyIfBalanceUnavailable:true})).json();assert.equal(history.historyOnly,true);assert.equal(history.balance,undefined);assert.equal(history.asOf,undefined);assert.equal(history.entries.length,1);assert.deepEqual(history.balanceUnavailable,['OTHR']);
  f.fail(429);const error=await(await f.call('sync',{...args,otherBalance:true,historyIfBalanceUnavailable:true})).json();assert.deepEqual(error,{error:'PROVIDER_429'});
+});
+
+test('verified return public association uses only fixed signed app, no data / APIs / redirects',async()=>{
+ const f=fixture('https://alfred.manustrozor.workers.dev');
+ const link=await worker.fetch(new Request(f.origin+'/.well-known/assetlinks.json'),f.env);
+ assert.equal(link.status,200);assert.equal(link.headers.get('Content-Type'),'application/json');
+ assert.deepEqual(await link.json(),[{relation:['delegate_permission/common.handle_all_urls'],target:{namespace:'android_app',package_name:'fr.manu.alfred.banque',sha256_cert_fingerprints:['3B:32:A7:DB:EF:E2:3A:9B:64:3C:F9:F5:F5:7D:DA:8C:D1:D1:84:1B:5E:9A:EB:16:64:FD:1B:96:B6:01:75:F2']}}]);
+ const page=await worker.fetch(new Request(f.origin+'/app/return'),f.env);
+ assert.equal(page.status,200);assert.match(await page.text(),/intent:\/\/bank-return#Intent;scheme=alfred-prive;package=fr\.manu\.alfred\.banque;end/);assert.equal(page.headers.get('Referrer-Policy'),'no-referrer');
+ assert.equal((await worker.fetch(new Request(f.origin+'/app/return?code=private'),f.env)).status,404);
+ assert.equal(f.calls.length,0);assert.equal(f.kv.size,0);
+});
+test('opt-in authorized callback redirects to clean fixed app link; wrong, replay, duplicates, cancellation and scoped finish',async()=>{
+ const f=fixture('https://alfred.manustrozor.workers.dev'),modern=(a,arg={},tok=key)=>f.call(a,{protocol:2,...arg},tok);
+ const start=await(await modern('begin',{bank:f.bank,appReturn:true})).json(),state=f.calls.find(x=>x[0]==='/auth')[2].state;
+ assert.match(start.returnId,/^[-\w]{43}$/);assert.notEqual(start.returnId,state);
+ const p=(await(await modern('status')).json()).pending;assert.equal(p.returnId,start.returnId);assert.equal(p.ready,false);
+ assert.equal((await f.ret('A'.repeat(43))).status,400);
+ assert.equal((await worker.fetch(new Request(f.origin+'/callback?state='+state+'&state='+state+'&code=synthetic'),f.env)).status,400);
+ const response=await f.ret(state);assert.equal(response.status,303);assert.equal(response.headers.get('Location'),f.origin+'/app/return');assert.equal(await response.text(),'');assert.equal(response.headers.get('Referrer-Policy'),'no-referrer');
+ assert.equal((await f.ret(state)).status,400);
+ assert.equal((await modern('finish',{institution:f.bank,returnId:start.returnId},'wrong')).status,401);
+ assert.equal((await modern('finish',{institution:'Another',returnId:start.returnId})).status,422);
+ assert.equal((await modern('finish',{institution:f.bank,returnId:'X'.repeat(43)})).status,422);
+ assert.equal(f.calls.filter(x=>x[0]==='/sessions').length,0);
+ const result=await(await modern('finish',{institution:f.bank,returnId:start.returnId})).json();assert.equal(result.connections[0].status,'active');assert.equal(result.pending,null);
+ assert.equal((await modern('finish',{institution:f.bank,returnId:start.returnId})).status,422);assert.equal(f.calls.filter(x=>x[0]==='/sessions').length,1);
+ await modern('revoke',{institution:f.bank});
+ const again=await(await modern('begin',{bank:f.bank,appReturn:true})).json(),s2=f.calls.filter(x=>x[0]==='/auth').at(-1)[2].state;
+ const denied=await worker.fetch(new Request(f.origin+'/callback?state='+s2+'&error=access_denied'),f.env);assert.equal(denied.status,303);assert.equal(denied.headers.get('Location'),f.origin+'/app/return');assert.equal((await(await modern('status')).json()).pending,null);assert.equal((await modern('finish',{institution:f.bank,returnId:again.returnId})).status,422);
+ const legacy=await(await modern('begin',{bank:f.bank})).json();assert.equal(legacy.returnId,undefined);const s3=f.calls.filter(x=>x[0]==='/auth').at(-1)[2].state;const old=await f.ret(s3);assert.equal(old.status,200);assert.match(await old.text(),/Reviens dans Alfred/);assert.equal(old.headers.get('Location'),null);assert.equal((await(await modern('finish')).json()).connections.length,1);
+});
+test('expired modern callback cannot open the app or exchange a code',async t=>{
+ const f=fixture('https://alfred.manustrozor.workers.dev');
+ const r=await(await f.call('begin',{bank:f.bank,protocol:2,appReturn:true})).json(),state=f.calls.find(x=>x[0]==='/auth')[2].state;
+ const now=Date.now();t.mock.method(Date,'now',()=>now+601000);
+ const ret=await f.ret(state);assert.equal(ret.status,400);assert.equal(ret.headers.get('Location'),null);
+ assert.equal((await(await f.call('status',{protocol:2})).json()).pending,null);
+ assert.equal((await f.call('finish',{protocol:2,institution:f.bank,returnId:r.returnId})).status,422);assert.equal(f.calls.filter(x=>x[0]==='/sessions').length,0);
 });

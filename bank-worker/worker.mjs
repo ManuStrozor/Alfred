@@ -41,6 +41,9 @@ const uuid=/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i;
 const tokenRE=/^[a-zA-Z0-9_-]{43}$/;
 const methods=new Set(['status','banks','begin','finish','sync','history','revoke','cancel']);
 const headers={'Cache-Control':'no-store, private','Pragma':'no-cache','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'"};
+const appOrigin='https://alfred.manustrozor.workers.dev',appReturnPath='/app/return';
+const assetLinks=[{relation:['delegate_permission/common.handle_all_urls'],target:{namespace:'android_app',package_name:'fr.manu.alfred.banque',sha256_cert_fingerprints:['3B:32:A7:DB:EF:E2:3A:9B:64:3C:F9:F5:F5:7D:DA:8C:D1:D1:84:1B:5E:9A:EB:16:64:FD:1B:96:B6:01:75:F2']}}];
+const returnPage=()=>new Response('<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Retour dans Alfred</title><h1>Retour dans Alfred</h1><p>Ouvre Alfred pour vérifier la connexion bancaire.</p><p><a href="intent://bank-return#Intent;scheme=alfred-prive;package=fr.manu.alfred.banque;end">Ouvrir Alfred</a></p><p>Si le bouton ne fonctionne pas, reviens manuellement dans l’application.</p></html>',{headers:{...headers,'Content-Type':'text/html; charset=utf-8'}});
 const reply=(s,code=200)=>Response.json(s,{status:code,headers});
 const fail=(code)=>reply({error:code},code===401?401:400);
 const strEQ=(a,b)=>{if(typeof a!=='string'||typeof b!=='string'||a.length!==b.length)return false;let d=0;for(let i=0;i<a.length;i++)d|=a.charCodeAt(i)^b.charCodeAt(i);return d===0;};
@@ -48,11 +51,13 @@ async function authenticated(r,e){const m=/^Bearer ([\w-]{43})$/.exec(r.headers.
 function www(e){const u=new URL(e.PUBLIC_ORIGIN);valid(u.protocol==='https:'&&u.href===u.origin+'/');return u.origin;}
 function route(req,e){
  const u=new URL(req.url);if(u.origin!==www(e))return null;
+ if(req.method==='GET'&&u.origin===appOrigin&&!u.search&&u.pathname==='/.well-known/assetlinks.json')return 'assetlinks';
+ if(req.method==='GET'&&u.origin===appOrigin&&!u.search&&u.pathname===appReturnPath)return 'appReturn';
  if(req.method==='GET'&&u.pathname==='/callback'&&req.url.length<=5000&&tokenRE.test(u.searchParams.get('state')||''))return 'callback';
  if(req.method==='POST'&&!u.search&&!req.headers.get('Origin')&&req.headers.get('Content-Type')?.startsWith('application/json')&&methods.has(u.pathname.slice(5))&&u.pathname.startsWith('/api/'))return u.pathname.slice(5);
  return null;
 }
-export default {async fetch(req,e){try{const a=route(req,e);if(!a)return new Response('Not found',{status:404,headers});if(a!=='callback'&&!(await authenticated(req,e)))return fail(401);return await e.OWNER.get(e.OWNER.idFromName('single-owner-v1')).fetch(req);}catch{return fail(400);}}};
+export default {async fetch(req,e){try{const a=route(req,e);if(!a)return new Response('Not found',{status:404,headers});if(a==='assetlinks')return reply(assetLinks);if(a==='appReturn')return returnPage();if(a!=='callback'&&!(await authenticated(req,e)))return fail(401);return await e.OWNER.get(e.OWNER.idFromName('single-owner-v1')).fetch(req);}catch{return fail(400);}}};
 async function body(req){const reader=req.body?.getReader();if(!reader)return {};let n=0,s='';const dec=new TextDecoder();while(true){const {value,done}=await reader.read();if(done)break;n+=value.length;if(n>2048){await reader.cancel();throw Error('REQUEST');}s+=dec.decode(value,{stream:true});}return JSON.parse(s+dec.decode());}
 async function jwt(e){valid(uuid.test(e.EB_APP_ID),'CONFIG');const pem=e.EB_PRIVATE_KEY||'';valid(pem.includes('-----BEGIN PRIVATE KEY-----'),'CONFIG');const bits=pem.replace(/-----[^\n]+?-----/g,'').replace(/\s/g,'');const key=await crypto.subtle.importKey('pkcs8',un64(bits),{name:'RSASSA-PKCS1-v1_5',hash:'SHA-256'},false,['sign']);const now=Math.floor(Date.now()/1000),part=v=>b64(te.encode(JSON.stringify(v)));const msg=part({alg:'RS256',typ:'JWT',kid:e.EB_APP_ID})+'.'+part({iss:'enablebanking.com',aud:'api.enablebanking.com',iat:now,exp:now+120});return msg+'.'+b64(await crypto.subtle.sign('RSASSA-PKCS1-v1_5',key,te.encode(msg)));}
 async function api(c,path,method='get',data){c.jwt??=await jwt(c.env);const res=await (c.transport||fetch)('https://api.enablebanking.com'+path,{method,headers:{Authorization:'Bearer '+c.jwt,Accept:'application/json','Content-Type':'application/json'},...(data?{body:JSON.stringify(data)}:{}),redirect:'error',signal:AbortSignal.timeout(15000)});if(method==='delete'&&res.status===404)return null;valid(res.ok,'PROVIDER_'+res.status);return method==='delete'?null:res.json();}
@@ -92,18 +97,19 @@ async function begin(c,bank,arg){
  const until=Date.now()+(sec-60)*1000,state=random();
  const r=await api(c,'/auth','post',{access:{valid_until:new Date(until).toISOString(),balances:true,transactions:true},aspsp:{name:a.name,country:'FR'},state,redirect_url:c.cb,psu_type:'personal'});
  valid(/^https:\/\/(?:auth|tilisy)\.enablebanking\.com\/ais\/[^\s\\#]+$/.test(r.url),'BANK_URL');
- const deadline=Date.now()+600000;await save(c,modern?'pending_multi':'pending',{stateHash:await hash(state),bank:a.name,logo:bankLogo(a.logo),deadline,until});await c.db.setAlarm(deadline+1000);return {url:r.url};
+ const deadline=Date.now()+600000,returnId=modern&&arg.appReturn===true&&www(c.env)===appOrigin?random():null;await save(c,modern?'pending_multi':'pending',{stateHash:await hash(state),bank:a.name,logo:bankLogo(a.logo),deadline,until,...(returnId?{returnId}:{})});await c.db.setAlarm(deadline+1000);return {url:r.url,...(returnId?{returnId}:{})};
 }
 async function callback(c,q){
  const pp=await pending(c);const p=pp?.p;
  valid(p&&!p.code&&strEQ(p.stateHash,await hash(q.get('state')||'')),'STATE');
- if(q.has('error')){await save(c,pp.k,null);return false;}
+ valid(q.getAll('state').length===1&&q.getAll('code').length<=1&&q.getAll('error').length<=1&&!(q.has('error')&&q.has('code')),'STATE');
+ if(q.has('error')){await save(c,pp.k,null);return {ok:false,appReturn:!!p.returnId};}
  const code=q.get('code');valid(typeof code==='string'&&code.length>0&&code.length<2049,'CODE');
- delete p.stateHash;p.code=code;await save(c,pp.k,p);return true;
+ delete p.stateHash;p.code=code;await save(c,pp.k,p);return {ok:true,appReturn:!!p.returnId};
 }
 export function bankAccountKind(v){return v==='SVGS'?'savings':v==='CACC'?'checking':'unknown';}
 async function finish(c,arg){
- const pp=await pending(c);if(!pp?.p.code||(!multi(arg)&&pp.k!=='pending'))return;
+ const pp=await pending(c);if(arg.returnId!==undefined){valid(multi(arg)&&tokenRE.test(arg.returnId)&&pp?.k==='pending_multi'&&strEQ(pp.p.returnId,arg.returnId)&&pp.p.bank===arg.institution,'PENDING');}if(!pp?.p.code||(!multi(arg)&&pp.k!=='pending'))return;
  const p=pp.p,ss=await sessions(c);
  valid(!ss.all.some(x=>x.bank===p.bank)&&ss.all.length<maxBanks,'REVOKE_FIRST');
  await save(c,pp.k,null);
@@ -129,7 +135,7 @@ async function status(c,arg){
  const ss=await sessions(c);
  if(!multi(arg))return ss.primary?summary(ss.primary):{status:'none',accounts:[]};
  const pp=await pending(c);
- return {protocol:2,connections:ss.all.map(s=>({...summary(s),logo:bankLogo(s.logo)})),pending:pp?{institution:pp.p.bank,ready:!!pp.p.code}:null};
+ return {protocol:2,connections:ss.all.map(s=>({...summary(s),logo:bankLogo(s.logo)})),pending:pp?{institution:pp.p.bank,ready:!!pp.p.code,...(pp.p.returnId?{returnId:pp.p.returnId}:{})}:null};
 }
 async function accountSession(c,arg){
  const ss=await sessions(c);
@@ -233,7 +239,7 @@ export class BankOwner {
  context(){return {env:this.env,db:this.ctx.storage,cb:www(this.env)+'/callback'};}
  async alarm(){return this.serialized(async()=>{const c=this.context();await pending(c);});}
  async fetch(req){return this.serialized(async()=>{const c=this.context(),action=route(req,this.env);
- if(action==='callback'){let ok=false;try{ok=await callback(c,new URL(req.url).searchParams);}catch{}return new Response(ok?'Retour reçu. Reviens dans Alfred pour terminer la connexion.':'Retour expiré, inconnu ou refusé. Retourne dans Alfred.',{status:ok?200:400,headers:{...headers,'Content-Type':'text/plain; charset=utf-8'}});}
+ if(action==='callback'){let result={ok:false,appReturn:false};try{result=await callback(c,new URL(req.url).searchParams);}catch{}if(result.appReturn&&www(c.env)===appOrigin)return new Response(null,{status:303,headers:{...headers,Location:appOrigin+appReturnPath}});return new Response(result.ok?'Retour reçu. Reviens dans Alfred pour terminer la connexion.':'Retour expiré, inconnu ou refusé. Retourne dans Alfred.',{status:result.ok?200:400,headers:{...headers,'Content-Type':'text/plain; charset=utf-8'}});}
  if(!action||!await authenticated(req,this.env))return fail(401);
  try{const arg=await body(req);valid(arg&&typeof arg==='object'&&(arg.protocol===undefined||arg.protocol===2),'REQUEST');let result;
  switch(action){case 'status':result=await status(c,arg);break;

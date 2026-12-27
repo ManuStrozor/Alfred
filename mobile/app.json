@@ -6,9 +6,26 @@
         "foregroundImage": "./assets/alfred-adaptive.png"
       },
       "package": "fr.manu.alfred.banque",
-      "versionCode": 37,
+      "versionCode": 38,
       "allowBackup": false,
-      "edgeToEdgeEnabled": true
+      "edgeToEdgeEnabled": true,
+      "intentFilters": [
+        {
+          "action": "VIEW",
+          "autoVerify": true,
+          "data": [
+            {
+              "scheme": "https",
+              "host": "alfred.manustrozor.workers.dev",
+              "path": "/app/return"
+            }
+          ],
+          "category": [
+            "BROWSABLE",
+            "DEFAULT"
+          ]
+        }
+      ]
     },
     "backgroundColor": "#0d0d1a",
     "icon": "./assets/alfred-icon.png",
@@ -23,7 +40,7 @@
     "scheme": "alfred-prive",
     "slug": "alfred",
     "userInterfaceStyle": "light",
-    "version": "0.9.2",
+    "version": "0.9.3",
     "androidNavigationBar": {
       "backgroundColor": "#00000000",
       "barStyle": "light-content"

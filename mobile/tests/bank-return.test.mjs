@@ -1,0 +1,22 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {readFileSync} from 'node:fs';
+import {appReturnOrigin,isBankReturn,validBankReturn,completeBankReturn} from '../src/data/bankReturn.ts';
+const marker={origin:appReturnOrigin,institution:'Test Bank',returnId:'A'.repeat(43)};
+test('wake only exact clean links, local scope required, no untrusted URL data',()=>{
+ assert.ok(isBankReturn(appReturnOrigin+'/app/return'));assert.ok(isBankReturn('alfred-prive://bank-return'));
+ for(const u of [null,appReturnOrigin+'/app/return?state=x',appReturnOrigin+'/callback',appReturnOrigin+'/app/return#token',appReturnOrigin+'.invalid/app/return','alfred-prive://bank-return?code=x'])assert.equal(isBankReturn(u),false);
+ assert.ok(validBankReturn(marker,appReturnOrigin));assert.equal(validBankReturn(marker,'https://other.invalid'),false);assert.equal(validBankReturn({...marker,returnId:'wrong'},appReturnOrigin),false);
+});
+test('foreground and deep link complete only the expected paired authorization, once',async()=>{
+ let calls=0,state={pending:{institution:marker.institution,returnId:marker.returnId,ready:false},connections:[]};
+ const status=async()=>state,finish=async args=>{calls++;assert.deepEqual(args,{institution:marker.institution,returnId:marker.returnId});state={pending:null,connections:[{institution:marker.institution,status:'active'}]};return state};
+ assert.equal((await completeBankReturn(marker,status,finish)).done,false);assert.equal(calls,0);
+ state.pending.ready=true;const r=await completeBankReturn(marker,status,finish);assert.equal(r.done,true);assert.equal(r.connected,true);assert.equal(calls,1);
+ assert.equal((await completeBankReturn(marker,status,finish)).connected,true);assert.equal(calls,1);
+ state={pending:{institution:marker.institution,returnId:'B'.repeat(43),ready:true},connections:[]};assert.equal((await completeBankReturn(marker,status,finish)).connected,false);assert.equal(calls,1);
+ state={pending:null,connections:[]};assert.equal((await completeBankReturn(marker,status,finish)).done,true);assert.equal(calls,1);
+});
+test('actual Android entry and configuration wire cold start, foreground and exact signed App Link with manual fallback',()=>{
+ const app=JSON.parse(readFileSync(new URL('../app.json',import.meta.url)));assert.deepEqual(app.expo.android.intentFilters,[{action:'VIEW',autoVerify:true,data:[{scheme:'https',host:'alfred.manustrozor.workers.dev',path:'/app/return'}],category:['BROWSABLE','DEFAULT']}]);
+ const panel=readFileSync(new URL('../LiveBankPanel.tsx',import.meta.url),'utf8'),screen=readFileSync(new URL('../JalonDeux.tsx',import.meta.url),'utf8'),entry=readFileSync(new URL('../jalon2.js',import.meta.url),'utf8');
+ assert.match(entry,/JalonDeux/);assert.match(screen,/<LiveBankPanel onReturn=/);assert.match(panel,/Linking.getInitialURL/);assert.match(panel,/Linking.addEventListener\('url'/);assert.match(panel,/AppState.addEventListener\('change'/);assert.match(panel,/handledResume.current===resume/);assert.match(panel,/savedBankReturn\(x.origin\)/);assert.match(panel,/saveBankReturn\(\{origin:pair.origin,institution:name,returnId:r.returnId\}\)/);assert.match(panel,/Terminer la connexion/);
+});
