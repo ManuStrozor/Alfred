@@ -18,12 +18,12 @@ import type { ForecastInput } from '../domain/forecast.ts';
  */
 
 import { validateSalary, checkReceiver, checkRemoval, type Salary, type Removable } from './budgetTools.ts';
-import { retimeAnnual } from './provisions.ts';
+import { retimeAnnual,fundNewAnnual } from './provisions.ts';
 import { dueOpenings, type CalendarOpening } from './calendarPeriods.ts';
 import { planMonthly } from './monthly.ts';
 import type { MonthlyRenewal } from './monthly.ts';
 
-export type BankBalanceReference={amountCents:number;asOf:string;observedAt:string;balanceType:'ITAV'|'CLAV'};
+export type BankBalanceReference={amountCents:number;asOf:string;observedAt:string;balanceType:'ITAV'|'CLAV'|'XPCD'};
 export interface AlfredData {
   bankBalanceReferences?:Record<string,BankBalanceReference>;
   /** Confirmed internal bank movements kept for continuity and actual balance only. */
@@ -303,7 +303,7 @@ export class MemoryAlfredRepository implements AlfredRepository {
       const ix=this.data.pockets.findIndex(x=>x.id===p.id);
       if (isNew ? ix!==-1 : ix===-1) throw Error('Cette pochette a changé.');
       if(!isNew&&editDay){for(const e of retimeAnnual(this.data,this.data.pockets[ix]!,p,editDay))this.data.renewals=this.data.renewals!.map(x=>x.accountId===e.accountId&&x.month===e.month?e:x);}
-      if(isNew) this.data.pockets.push(clone(p)); else this.data.pockets[ix]=clone(p);
+      if(isNew){this.data.pockets.push(clone(p));if(editDay){const e=fundNewAnnual(this.data,p,editDay);if(e)this.data.renewals=this.data.renewals!.map(x=>x.accountId===e.accountId&&x.month===e.month?e:x);}} else this.data.pockets[ix]=clone(p);
       if(adjustment){validatePocketAllocation(adjustment);this.data.allocations.push(clone(adjustment));}
     });
   }

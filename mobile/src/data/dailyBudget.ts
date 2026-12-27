@@ -11,7 +11,7 @@ import {envelopeFigures,rawFunding} from './monthly.ts';
 export type PaydaySchedule={accountId:string;dayOfMonth:number;linkedCreditId?:string};
 export const budgetRules=['Besoins','Envies','Épargne','Dette'] as const;
 export type BudgetRule=typeof budgetRules[number];
-export type BudgetPrefs={dailyGoalEuros:number;forecastHorizonMonths:number;lightTheme?:boolean;hideAmounts?:boolean;hideNavLabels?:boolean;transLimit?:number;pocketRules?:Record<string,BudgetRule>;hiddenAccountIds?:string[];duplicateSavingsIds?:string[];paydaySchedule?:PaydaySchedule};
+export type BudgetPrefs={dailyGoalEuros:number;forecastHorizonMonths:number;lightTheme?:boolean;hideAmounts?:boolean;hideNavLabels?:boolean;transLimit?:number;pocketRules?:Record<string,BudgetRule>;operationRules?:Record<string,BudgetRule>;hiddenAccountIds?:string[];duplicateSavingsIds?:string[];paydaySchedule?:PaydaySchedule};
 export function validPaydaySchedule(s:unknown):s is PaydaySchedule {
  const v=s as PaydaySchedule|null;return !!v&&typeof v.accountId==="string"&&!!v.accountId&&Number.isInteger(v.dayOfMonth)&&v.dayOfMonth>=1&&v.dayOfMonth<=31&&(v.linkedCreditId===undefined||typeof v.linkedCreditId==="string");
 }
@@ -28,6 +28,7 @@ export function budgetPrefs(json:string|null):BudgetPrefs{
  if(typeof x.hideNavLabels==="boolean")v.hideNavLabels=x.hideNavLabels;
  if(typeof x.transLimit==="number"&&Number.isInteger(x.transLimit)&&x.transLimit>=1&&x.transLimit<=5)v.transLimit=x.transLimit;
  if(x.pocketRules&&typeof x.pocketRules==="object"&&!Array.isArray(x.pocketRules))v.pocketRules=Object.fromEntries(Object.entries(x.pocketRules).filter(([id,value])=>id.length>0&&id.length<200&&budgetRules.includes(value as BudgetRule))) as Record<string,BudgetRule>;
+ if(x.operationRules&&typeof x.operationRules==='object'&&!Array.isArray(x.operationRules))v.operationRules=Object.fromEntries(Object.entries(x.operationRules).filter(([id,value])=>id.length>0&&id.length<400&&budgetRules.includes(value as BudgetRule))) as Record<string,BudgetRule>;
  if(Array.isArray(x.hiddenAccountIds))v.hiddenAccountIds=[...new Set(x.hiddenAccountIds.filter((id):id is string=>typeof id==="string"&&id.length>0&&id.length<200))];
  if(Array.isArray(x.duplicateSavingsIds))v.duplicateSavingsIds=[...new Set(x.duplicateSavingsIds.filter((id):id is string=>typeof id==='string'&&id.length>0&&id.length<200&&!id.startsWith('eb:')))];
  if(validPaydaySchedule(x.paydaySchedule))v.paydaySchedule=x.paydaySchedule;
@@ -38,6 +39,7 @@ export async function saveBudgetPrefs(r:AlfredRepository,patch:Partial<BudgetPre
  if(patch.forecastHorizonMonths!==undefined&&(!Number.isInteger(patch.forecastHorizonMonths)||patch.forecastHorizonMonths<1||patch.forecastHorizonMonths>24))throw Error('Choisis entre 1 et 24 mois.');
  if(patch.hiddenAccountIds!==undefined&&(!Array.isArray(patch.hiddenAccountIds)||patch.hiddenAccountIds.some(id=>typeof id!=="string"||!id||id.length>=200)))throw Error("Liste de comptes invalide.");
  if(patch.duplicateSavingsIds!==undefined&&(!Array.isArray(patch.duplicateSavingsIds)||patch.duplicateSavingsIds.some(id=>typeof id!=='string'||!id||id.length>=200||id.startsWith('eb:'))))throw Error('Liste de doublons invalide.');
+ if(patch.operationRules!==undefined&&Object.entries(patch.operationRules).some(([id,value])=>!id||id.length>=400||!budgetRules.includes(value)))throw Error('Règle budgétaire invalide.');
  if(patch.pocketRules!==undefined&&Object.entries(patch.pocketRules).some(([id,value])=>!id||id.length>=200||!budgetRules.includes(value)))throw Error("Règle budgétaire invalide.");
  if(patch.transLimit!==undefined&&(!Number.isInteger(patch.transLimit)||patch.transLimit<1||patch.transLimit>5))throw Error("Choisis 1 à 5 opérations.");
  if(patch.hideAmounts!==undefined&&typeof patch.hideAmounts!=="boolean"||patch.hideNavLabels!==undefined&&typeof patch.hideNavLabels!=="boolean")throw Error("Préférence invalide.");

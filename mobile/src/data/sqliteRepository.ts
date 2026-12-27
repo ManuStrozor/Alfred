@@ -11,7 +11,7 @@ import type { AlfredData, AlfredRepository } from './repositories.ts';
 import { validateAlfredData } from './repositories.ts';
 import { planMonthly, type MonthlyRenewal } from './monthly.ts';
 import { validateSalary, checkReceiver, checkRemoval, type Salary, type Removable } from './budgetTools.ts';
-import { retimeAnnual } from './provisions.ts';
+import { retimeAnnual,fundNewAnnual } from './provisions.ts';
 import { dueOpenings, type CalendarOpening } from './calendarPeriods.ts';
 import { MIGRATIONS } from './schema.ts';
 
@@ -107,6 +107,7 @@ export class SqliteAlfredRepository implements AlfredRepository {
         color: r.color === null ? undefined : String(r.color),
         icon: r.icon === null ? undefined : String(r.icon),
         pinned: Number(r.pinned) === 1,
+        excludedFromBudget: Number(r.excluded_from_budget)===1,
         archivedAt: r.archived_at === null ? undefined : String(r.archived_at),
         savingsRules: rulesByAccount.get(String(r.id)) ?? [],
       })),
@@ -204,6 +205,7 @@ export class SqliteAlfredRepository implements AlfredRepository {
         a.openingBalanceCents, a.openingDate, opt(a.color), opt(a.icon),
         a.pinned ? 1 : 0, opt(a.archivedAt), t, t],
     );
+    if(a.excludedFromBudget)await this.db.runAsync('UPDATE accounts SET excluded_from_budget=1 WHERE id=?',[a.id]);
     for (const rule of a.savingsRules) {
       await this.db.runAsync(
         `INSERT INTO savings_rules (id,account_id,rate_bps,effective_from,
@@ -326,11 +328,11 @@ export class SqliteAlfredRepository implements AlfredRepository {
     await this.db.withTransactionAsync(async () => {
       await this.db.runAsync(
         `UPDATE accounts SET name=?,type=?,currency=?,institution=?,iban_masked=?,
-          opening_balance_cents=?,opening_date=?,color=?,icon=?,pinned=?,
+          opening_balance_cents=?,opening_date=?,color=?,icon=?,pinned=?,excluded_from_budget=?,
           archived_at=?,updated_at=?,version=version+1 WHERE id=?`,
         [account.name, account.type, account.currency, opt(account.institution),
           opt(account.ibanMasked), account.openingBalanceCents, account.openingDate,
-          opt(account.color), opt(account.icon), account.pinned ? 1 : 0,
+          opt(account.color), opt(account.icon), account.pinned ? 1 : 0, account.excludedFromBudget?1:0,
           opt(account.archivedAt), now(), account.id],
       );
       await this.db.runAsync('DELETE FROM savings_rules WHERE account_id=?', [account.id]);
@@ -430,7 +432,7 @@ export class SqliteAlfredRepository implements AlfredRepository {
     validatePocket(p); if(adjustment) validatePocketAllocation(adjustment);
     await this.db.withTransactionAsync(async()=>{
       if(!isNew&&editDay){const d=await this.loadAll(),old=d.pockets.find(x=>x.id===p.id);if(old)for(const e of retimeAnnual(d,old,p,editDay))await this.insertPeriod(e);}
-      if(isNew) await this.insertPocket(p); else await this.updatePocket(p);
+      if(isNew){await this.insertPocket(p);if(editDay){const e=fundNewAnnual(await this.loadAll(),p,editDay);if(e)await this.insertPeriod(e);}} else await this.updatePocket(p);
       if(adjustment) await this.insertAllocation(adjustment);
     });
   }

@@ -100,9 +100,9 @@ export function portfolioOutlook(d:AlfredData,day:string,count:number){
   return {month,day:end,rows,available:rows.reduce((n,r)=>assertCents(n+r.available),0)};
  });
 }
-export function monthlyAnalysis(d:AlfredData,month:string,accountId:string|null,day:string,pocketRules:Record<string,string>={}){
+export function monthlyAnalysis(d:AlfredData,month:string,accountId:string|null,day:string,pocketRules:Record<string,string>={},operationRules:Record<string,string>={}){
  const from=monthStart(month),to=monthEnd(month)<day?monthEnd(month):day;
- const ids=new Set(d.accounts.filter(a=>a.currency==='EUR'&&(accountId?a.id===accountId:!isSavingsAccount(a))).map(a=>a.id));
+ const ids=new Set(d.accounts.filter(a=>a.currency==='EUR'&&(accountId?a.id===accountId:!isSavingsAccount(a)&&!a.excludedFromBudget)).map(a=>a.id));
  const tx=d.transactions.filter(t=>ids.has(t.accountId)&&t.date>=from&&t.date<=to&&t.status==='booked');
  const out=new Map<string,number>(),categories=new Map<string,number>(),rules=new Map<string,number>();let income=0,expense=0,history=0;
  const plus=(map:Map<string,number>,key:string,n:number)=>map.set(key,assertCents((map.get(key)??0)+n));
@@ -111,8 +111,8 @@ export function monthlyAnalysis(d:AlfredData,month:string,accountId:string|null,
   if(t.amountCents>0)income=assertCents(income+t.amountCents);
   if(t.amountCents<0){const spent=-t.amountCents;expense=assertCents(expense+spent);
    let allocated=0;
-   for(const a of t.pocketAssignments){const amount=Math.min(Math.max(0,spent-allocated),a.amountCents);allocated+=amount;const pocket=d.pockets.find(p=>p.id===a.pocketId),name=pocket?.name??'Pochette archivée',duplicate=d.pockets.filter(p=>p.name===name).length>1;plus(out,duplicate?name+' · '+(d.accounts.find(x=>x.id===t.accountId)?.name??'Compte'):name,amount);plus(rules,pocketRules[a.pocketId]??'Non classé',amount);}
-   if(spent>allocated){plus(out,'Hors pochettes',spent-allocated);plus(rules,'Non classé',spent-allocated);}
+   for(const a of t.pocketAssignments){const amount=Math.min(Math.max(0,spent-allocated),a.amountCents);allocated+=amount;const pocket=d.pockets.find(p=>p.id===a.pocketId),name=pocket?.name??'Pochette archivée',duplicate=d.pockets.filter(p=>p.name===name).length>1;plus(out,duplicate?name+' · '+(d.accounts.find(x=>x.id===t.accountId)?.name??'Compte'):name,amount);plus(rules,operationRules[t.id]??pocketRules[a.pocketId]??'Non classé',amount);}
+   if(spent>allocated){plus(out,'Hors pochettes',spent-allocated);plus(rules,operationRules[t.id]??'Non classé',spent-allocated);}
    plus(categories,t.categoryId||'Non catégorisé',spent);
   }
  }

@@ -206,4 +206,5 @@ CREATE TABLE calendar_openings (
   {version:8,sql:`ALTER TABLE calendar_openings ADD COLUMN annual_legacy_cents INTEGER;`},
   {version:9,sql:`CREATE INDEX IF NOT EXISTS transfers_from_date ON transfers(from_account_id,date);
     CREATE INDEX IF NOT EXISTS transfers_to_date ON transfers(to_account_id,date);`},
+  {version:10,sql:'ALTER TABLE accounts ADD COLUMN excluded_from_budget INTEGER NOT NULL DEFAULT 0;'},
 ];

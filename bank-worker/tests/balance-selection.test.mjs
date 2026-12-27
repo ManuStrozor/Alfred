@@ -20,3 +20,11 @@ test('duplicates, recent reference dates, timestamps; conflicting data never ord
  assert.equal(selectBankBalance([b('ITAV','70',today,'2026-12-26T01:00:00Z'),b('ITAV','75',today,'2026-12-26T02:00:00Z')],today,true).balance,7500);
  for(const raw of [[b('ITAV','60'),b('ITAV','70'),b('CLBD','80')],[b('ITAV','60',yesterday),b('ITAV','70',null)],[b('ITAV','60',today,'2026-12-26T01:00:00Z'),b('ITAV','70',today,'2026-12-26T01:00:00Z')]])assert.throws(()=>selectBankBalance(raw,today,true),/BALANCE/);
 });
+
+test('new explicit instant capability, general fallback and diagnostics; legacy unchanged',()=>{
+ assert.deepEqual(selectBankBalance([b('XPCD','108')],today,true,true),{kind:'instant',type:'XPCD',asOf:today,balance:10800});
+ assert.equal(selectBankBalance([b('ITBD','10'),b('XPCD','20')],today,true,true).kind,'booked');
+ assert.throws(()=>selectBankBalance([b('INFO','10'),b('OPAV','15')],today,true,true),/BALANCE_TYPES:INFO,OPAV/);
+ assert.throws(()=>selectBankBalance([b('XPCD','10'),b('XPCD','20')],today,true,true),/BALANCE/);
+ assert.throws(()=>selectBankBalance([b('XPCD','10')],today,true),/BALANCE/);
+});

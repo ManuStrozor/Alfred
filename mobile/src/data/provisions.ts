@@ -40,7 +40,15 @@ export function annualOutlook(d:AlfredData,p:Pocket,day:string,legacy:number) {
   if(at&&at>day){const anchor=Number(at.slice(8));let m=event!.month;
     while(at<due){m=addMonths(m,1);projected=Math.min(target,projected+annualInstalment(target,m));at=dateInMonth(addMonths(monthKeyOf(at),1),anchor);}
   }
-  return {due,saved,shortfall:Math.max(0,target-projected)};
+  return {due,saved,monthly:annualInstalment(target,monthKeyOf(day)),reserved:saved+Math.max(0,legacy),shortfall:Math.max(0,target-projected)};
+}
+/** A newly created annual envelope joins the already-confirmed current pay
+ * horizon at most once. Never invent a past pay or provision retroactively. */
+export function fundNewAnnual(d:AlfredData,p:Pocket,day:string){
+ if(p.budgetFrequency!=='yearly'||!p.schedule)return null;
+ const pay=lastPay(d,p.accountId,day);if(!pay?.until||pay.until<=day||pay.annual?.some(c=>c.id===p.id))return null;
+ const target=p.budgetCents??0,due=nextBoundary(p.schedule,day);
+ return {...pay,annual:[...(pay.annual??[]),{id:p.id,due,amount:annualInstalment(target,pay.month)}]};
 }
 // Retarget only still-locked annual money when the user changes the anniversary.
 export function retimeAnnual(d:AlfredData,old:Pocket,p:Pocket,day:string) {

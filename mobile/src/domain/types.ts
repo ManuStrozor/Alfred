@@ -62,6 +62,7 @@ export interface Account {
   icon?: string;
   /** Épinglé sur l'écran Budget (cartes de comptes). */
   pinned?: boolean;
+  excludedFromBudget?: boolean;
   archivedAt?: CivilDate;
   /** Règles datées, triées ou non ; le moteur trie. Vide = non rémunéré. */
   savingsRules: SavingsRule[];

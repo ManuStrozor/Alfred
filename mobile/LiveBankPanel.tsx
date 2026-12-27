@@ -9,7 +9,7 @@ type Bank={name:string;logo?:string|null};
 type Connection={institution:string;logo?:string|null;status:'active'|'expired';until:number;accounts:Acct[]};
 type Pending={institution:string;ready:boolean};
 const parisToday=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Paris'}).format(new Date());
-const button=(name:string,run:()=>void,disabled=false)=><Pressable key={name} accessibilityRole="button" accessibilityLabel={name==='+'?'Ajouter une banque':name==='↻'?'Synchroniser toutes les banques':name} disabled={disabled} onPress={run} style={{padding:10,minHeight:44,backgroundColor:'#2c2c42',borderRadius:8,opacity:disabled?.5:1,justifyContent:'center'}}><Text style={{fontWeight:'700',color:'#a5b4fc'}}>{name}</Text></Pressable>;
+const button=(name:string,run:()=>void,disabled=false,selected?:boolean)=><Pressable key={name} accessibilityRole="button" accessibilityLabel={name==='+'?'Ajouter une banque':name==='↻'?'Synchroniser toutes les banques':name} disabled={disabled} accessibilityState={{selected}} onPress={run} style={{padding:10,minHeight:44,backgroundColor:selected?'#292843':'#2c2c42',borderColor:selected?'#818cf8':'#2c2c42',borderWidth:1,borderRadius:12,opacity:disabled?.5:1,justifyContent:'center'}}><Text style={{fontWeight:'700',color:'#a5b4fc'}}>{name}</Text></Pressable>;
 function logoURL(v?:string|null){try{const u=new URL(v||'');return u.protocol==='https:'&&u.hostname==='enablebanking.com'&&!u.port&&!u.username&&!u.password&&!u.search&&!u.hash&&/^\/brands\/FR\/[^/]+\/$/.test(u.pathname)&&!/%(?:2f|5c|00|0a|0d)/i.test(u.pathname)?u.href:null;}catch{return null;}}
 function Logo({name,value}:{name:string;value?:string|null}){
  const url=logoURL(value),[failed,setFailed]=useState(false);
@@ -35,7 +35,7 @@ export function LiveBankPanel({repo,commit,commitHistory,locked,visible=true}:{r
   if(!pair)return 0;
   const today=parisToday(),since=await repo.since(a.key),from=since??historyStart(today,days);
   if(from<historyStart(today,90))throw Error('Dernière lecture trop ancienne pour la limite de 90 jours.');
-  const result:Statement=await request(pair,'sync',{institution:b.institution,key:a.key,balanceMode:'available',metadata:true,from});
+  const result:Statement=await request(pair,'sync',{institution:b.institution,key:a.key,balanceMode:'available',instantBalance:true,metadata:true,from});
   if(result.key!==a.key||result.institution!==b.institution||!result.balanceKind)throw Error('Relevé incompatible.');
   const n=await commit(result);if(n===null)throw Error('Import non appliqué.');
   return n;
@@ -44,7 +44,7 @@ export function LiveBankPanel({repo,commit,commitHistory,locked,visible=true}:{r
   let count=0,n=0;const failures:string[]=[];
   for(const b of bs){
    if(b.status!=='active'){failures.push(b.institution+' : autorisation expirée');continue;}
-   for(const a of b.accounts){try{n+=await fetchCurrent(b,a);count++;}catch(e){failures.push(b.institution+' : '+(e instanceof Error?e.message:'Lecture indisponible'));}}
+   for(const a of b.accounts){try{if((await repo.removedAccounts()).includes('eb:'+a.key))continue;n+=await fetchCurrent(b,a);count++;}catch(e){failures.push(b.institution+' : '+(e instanceof Error?e.message:'Lecture indisponible'));}}
   }
   note(count+' compte(s) actualisé(s) · '+n+' nouvelle(s) opération(s).'+(failures.length?'\n'+failures.join('\n'):''));
  };
@@ -77,7 +77,7 @@ export function LiveBankPanel({repo,commit,commitHistory,locked,visible=true}:{r
  {selected===b.institution&&<View style={{paddingLeft:10,gap:7}}>
  {b.status==='active'&&act('Synchroniser cette banque',()=>syncAll([b]))}
  {b.accounts.map(a=><View key={a.key} style={{gap:5}}><Pressable accessibilityRole="button" accessibilityState={{expanded:selectedAccount===a.key}} onPress={()=>{setSelectedAccount(selectedAccount===a.key?'':a.key);setCustom(false);}} style={{minHeight:44,justifyContent:'center'}}><Text>{a.label}{a.accountKind==='savings'?' · Épargne':''} {selectedAccount===a.key?'▴':'▾'}</Text></Pressable>
- {selectedAccount===a.key&&b.status==='active'&&<View style={{gap:6,paddingLeft:8}}><Text>Premier import</Text><View style={{flexDirection:'row',gap:5}}>{([30,60,90] as const).map(d=>button((days===d?'✓ ':'')+d+' j',()=>setDays(d),disabled))}</View>{act('Synchroniser ce compte',()=>syncAll([{...b,accounts:[a]}]))}{button(custom?'Masquer historique':'Période personnalisée',()=>setCustom(!custom),disabled)}
+ {selectedAccount===a.key&&b.status==='active'&&<View style={{gap:6,paddingLeft:8}}><Text>Premier import</Text><View style={{flexDirection:'row',gap:5}}>{([30,60,90] as const).map(d=>button(d+' j',()=>setDays(d),disabled,days===d))}</View>{act('Synchroniser ce compte',async()=>{if((await repo.removedAccounts()).includes('eb:'+a.key)){Alert.alert('Réactiver ce compte supprimé ?', 'Nouvel import local, sans restaurer les anciennes pochettes.',[{text:'Annuler',style:'cancel'},{text:'Réactiver',onPress:()=>run(async()=>{await repo.reenableAccount(a.key);await syncAll([{...b,accounts:[a]}]);})}]);return;}await syncAll([{...b,accounts:[a]}]);})}{button(custom?'Masquer historique':'Période personnalisée',()=>setCustom(!custom),disabled)}
  {custom&&<View style={{gap:6}}><View style={{flexDirection:'row',flexWrap:'wrap',gap:6}}>{button('90 jours',()=>{setFromDate(historyStart(parisToday(),90));setToDate(parisToday())},disabled)}{button('2 ans',()=>{setFromDate(twoYearsBefore(parisToday()));setToDate(parisToday())},disabled)}</View><TextInput accessibilityLabel="Date de début" placeholder="AAAA-MM-JJ" value={fromDate} onChangeText={setFromDate}/><TextInput accessibilityLabel="Date de fin" placeholder="AAAA-MM-JJ" value={toDate} onChangeText={setToDate}/>{b.institution.toLowerCase()==='revolut'&&fromDate.trim()<historyStart(parisToday(),90)&&<Text>Revolut : historique ancien limité après autorisation.</Text>}{button('Importer l’historique',()=>run(()=>fetchCustom(b,a)),disabled||!customHistoryValid(fromDate.trim(),toDate.trim(),parisToday()))}</View>}</View>}</View>)}
  {button('Renouveler',()=>revoke(b,true),disabled||!!pending)}{button('Déconnecter',()=>revoke(b,false),disabled||!!pending)}{b.accounts.length===0&&button('Comptes liés · Enable Banking',()=>{void Linking.openURL('https://enablebanking.com/cp/applications')},disabled)}</View>}</View>)}
  {button(advanced?'Masquer les réglages':'⚙ Réglages techniques',()=>setAdvanced(!advanced),disabled)}

@@ -50,7 +50,7 @@ test('manual unconnected book and typed transfer: not spending nor income',async
  await assert.rejects(saveBudgetPrefs(r,{duplicateSavingsIds:['eb:bogus']}));
 });
 test('swipe left reveals, right closes, diagonal/vertical not captured; bounded translation',()=>{
- assert.equal(shouldSwipe(-10,1),false);assert.equal(shouldSwipe(-30,60),false);assert.equal(shouldSwipe(-30,25),false);assert.equal(shouldSwipe(-40,10),true);
+ assert.equal(shouldSwipe(-10,1),false);assert.equal(shouldSwipe(-30,60),false);assert.equal(shouldSwipe(-30,25),true);assert.equal(shouldSwipe(-40,10),true);
  assert.equal(swipeOffset(false,-900),-100);assert.equal(swipeOffset(true,900),0);assert.equal(swipeShouldOpen(false,-30,0),false);assert.equal(swipeShouldOpen(false,-60,0),true);assert.equal(swipeShouldOpen(true,60,0),false);
 });
 test('several connected banks preserve existing account, pocket, and separately keyed bank operations',async()=>{

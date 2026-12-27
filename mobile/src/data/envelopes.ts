@@ -1,5 +1,6 @@
 import type { BudgetFrequency, Pocket, Transaction } from '../domain/types.ts';
 import {validSymbol,validColor} from '../design/pocketAppearance.ts';
+import {fundNewAnnual} from './provisions.ts';
 import { validRule } from '../domain/calendar.ts';
 import { normalizeMerchant, pocketMatches } from '../domain/pockets.ts';
 import { assertCents } from '../domain/money.ts';
@@ -38,7 +39,8 @@ export async function saveEnvelope(r:AlfredRepository,accountId:string,form:Enve
   }
   const {funded,spent}=old?envelopeFigures(d,old,day):{funded:0,spent:0}, delta=form.frequency==='yearly'&&p.schedule?0:assertCents(form.budget-funded);
   const adjustment=delta?{id:newId('allocation'),pocketId:p.id,amountCents:delta,date:day,source:'manual' as const,note:'Budget de la pochette'}:undefined;
-  const draft={...d,pockets:[...d.pockets.filter(x=>x.id!==p.id),p],allocations:adjustment?[...d.allocations,adjustment]:d.allocations};
+  const event=isNew?fundNewAnnual(d,p,day):null;
+  const draft={...d,renewals:event?d.renewals?.map(e=>e.accountId===event.accountId&&e.month===event.month?event:e):d.renewals,pockets:[...d.pockets.filter(x=>x.id!==p.id),p],allocations:adjustment?[...d.allocations,adjustment]:d.allocations};
   assertCents(form.budget-spent);euroPortfolio(draft,day);
   await r.saveEnvelope(p,isNew,adjustment,day);
 }
