@@ -141,3 +141,30 @@ test('migration historique seule 0.4.8 additive conserve données et référence
  const migrated=new LiveRepository(adapter);await migrated.enableLive();
  assert.deepEqual(await migrated.loadAll(),previous);assert.equal(await migrated.since(key),since);
 });
+
+test('incomplete independent OTHR snapshots: 0 then 300 exactly, stable prior rows retained, no double deduction or watermark advance',async()=>{
+ const r=await setup(),gap={missing:2,ambiguous:0,withheld:3};
+ const other=(balance,entries,observedAt,extra={})=>({...s,balance,entries,observedAt,balanceKind:'other',balanceType:'OTHR',referenceDateKnown:false,metadataVersion:1,...extra});
+ await r.importStatement(other(0,[e(-1000)],'2026-12-25T10:00:00Z'));
+ const since=await r.since(key);assert.equal(reservationView(await r.loadAll(),id,day).real,0);
+ assert.equal(await r.importStatement(other(30000,[],'2026-12-25T11:00:00Z',{referenceGap:gap})),0);
+ let d=await r.loadAll();assert.equal(reservationView(d,id,day).real,30000);assert.equal(d.transactions.length,1);assert.equal(d.accounts[0].excludedFromBudget,true);assert.equal(d.bankReferenceGaps[id].withheld,3);assert.equal(await r.since(key),since);
+ await assert.rejects(r.importStatement(other(0,[],'2026-12-25T09:00:00Z',{referenceGap:gap})));assert.equal(reservationView(await r.loadAll(),id,day).real,30000);
+ await assert.rejects(r.importStatement(other(40000,[e(-1000)],'2026-12-25T12:00:00Z',{referenceGap:gap})));
+ const full=other(30000,[e(-1000),{...e(-1000),id:'C'.repeat(43)}],'2026-12-25T12:00:00Z');
+ assert.equal(await r.importStatement(full),1);assert.equal(await r.importStatement(full),0);d=await r.loadAll();assert.equal(d.transactions.length,2);assert.equal(d.bankReferenceGaps,undefined);assert.equal(reservationView(d,id,day).real,30000);
+});
+test('first partial snapshot creates only an independently reported balance; booked mode cannot invent opening',async()=>{
+ const r=await setup(),gap={missing:1,ambiguous:0,withheld:2};
+ await assert.rejects(r.importStatement({...s,balance:30000,balanceKind:'booked',balanceType:'CLBD',observedAt:'2026-12-25T10:00:00Z',metadataVersion:1,referenceGap:gap}));
+ assert.equal((await r.loadAll()).accounts.length,0);
+ await r.importStatement({...s,balance:30000,balanceKind:'other',balanceType:'OTHR',referenceDateKnown:false,observedAt:'2026-12-25T10:00:00Z',metadataVersion:1,referenceGap:gap});
+ const d=await r.loadAll();assert.equal(reservationView(d,id,day).real,30000);assert.equal(d.transactions.length,0);assert.equal(d.bankReferenceGaps[id].withheld,2);assert.equal(await r.since(key),s.from);
+});
+test('rate limit per account: first read free, attempted reads survive reloading, exactly five minutes, other accounts independent',async()=>{
+ const r=await setup(),now=Date.now(),other='C'.repeat(43);
+ assert.equal(await r.claimBankRead(key,now),0);assert.equal(await r.claimBankRead(key,now+1),300);
+ assert.equal(await r.claimBankRead(other,now+1),0);await r.enableLive();
+ assert.equal(await r.claimBankRead(key,now+299000),1);assert.equal(await r.claimBankRead(key,now+300000),0);
+ assert.equal(await r.claimBankRead(other,now+300000),1);
+});

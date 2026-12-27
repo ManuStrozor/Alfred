@@ -196,22 +196,24 @@ export function selectBankBalance(raw,today,preferAvailable,allowInstant=false,a
 }
 
 // A single complete bounded read. No synthetic data, retries or partial pages.
-async function readRows(c,s,a,day,end,metadata){
- const path='/accounts/'+a.uid,rows=new Map(),seen=new Set();let cursor='';
+async function readRows(c,s,a,day,end,metadata,referenceGap=false){
+ const path='/accounts/'+a.uid,rows=new Map(),seen=new Set(),duplicates=new Map();let cursor='',total=0,missing=0;
  for(let i=0;i<35;i++){
   valid(s.until>Date.now(),'NO_SESSION');
   const q='?transaction_status=BOOK&date_from='+day+'&date_to='+end+(cursor?'&continuation_key='+encodeURIComponent(cursor):'');
   const p=await api(c,path+'/transactions'+q);valid(Array.isArray(p.transactions),'PAGE');
   for(const t of p.transactions){
    valid(typeof t.status==='string','ENTRY');if(t.status!=='BOOK')continue;
-   valid(typeof t.entry_reference==='string'&&t.entry_reference.length&&t.entry_reference.length<=512,'REFERENCE');
+   const usable=typeof t.entry_reference==='string'&&t.entry_reference.trim().length>0&&t.entry_reference.length<=512;
+   if(referenceGap){valid(++total<=3000,'VOLUME');if(!usable){missing++;continue;}}else valid(usable,'REFERENCE');
    const date=t.booking_date,amt=cents(t.transaction_amount);
    valid(civil(date)&&date>=day&&date<=end&&amt>=0&&['CRDT','DBIT'].includes(t.credit_debit_indicator),'ENTRY');
    const id=await hash(a.key+'|'+t.entry_reference),counter=t.credit_debit_indicator==='DBIT'?t.creditor:t.debtor;
    const row={id,date,cents:amt*(t.credit_debit_indicator==='DBIT'?-1:1),label:String(t.remittance_information?.[0]||counter?.name||'Opération bancaire').slice(0,130),...(metadata?{metadata:classificationMetadata(t)}:{})};
+   if(referenceGap&&rows.has(id)){duplicates.set(id,(duplicates.get(id)||1)+1);continue;}
    valid(!rows.has(id)||JSON.stringify(rows.get(id))===JSON.stringify(row),'REFERENCE');rows.set(id,row);valid(rows.size<=3000,'VOLUME');
   }
-  cursor=p.continuation_key;if(!cursor)return [...rows.values()];
+  cursor=p.continuation_key;if(!cursor){const ambiguous=[...duplicates.values()].reduce((n,x)=>n+x,0);return referenceGap&&(missing||ambiguous)?{entries:[],referenceGap:{missing,ambiguous,withheld:total}}:{entries:[...rows.values()]};}
   valid(typeof cursor==='string'&&cursor.length<4096&&!seen.has(cursor),'PAGE');seen.add(cursor);
  }
  throw Error('VOLUME');
@@ -221,17 +223,18 @@ async function sync(c,arg){
  const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Paris'}).format(new Date()),day=arg.from||new Date(Date.parse(today)-29*864e5).toISOString().slice(0,10);
  valid(civil(day)&&day<=today&&Date.parse(day)>=Date.parse(today)-89*864e5,'RANGE');
  const path='/accounts/'+a.uid;valid(arg.balanceMode===undefined||arg.balanceMode==='available','BALANCE');
- const raw=(await api(c,path+'/balances')).balances;let selected;try{selected=selectBankBalance(raw,today,arg.balanceMode==='available',arg.instantBalance===true,arg.otherBalance===true);}catch(e){if(arg.otherBalance===true&&arg.historyIfBalanceUnavailable===true&&arg.metadata===true&&/^BALANCE(?:_TYPES:[A-Z,]*)?$/.test(String(e?.message))&&Array.isArray(raw)&&raw.length<=128){const types=[...new Set(raw.map(b=>['CLAV','CLBD','FWAV','INFO','ITAV','ITBD','OPAV','OPBD','OTHR','PRCD','VALU','XPCD'].includes(b?.balance_type)?b.balance_type:'UNKNOWN'))].sort();return {historyOnly:true,key:a.key,institution:s.bank,accountName:a.label,currency:'EUR',from:day,to:today,entries:await readRows(c,s,a,day,today,true),metadataVersion:1,balanceUnavailable:types};}if(arg.instantBalance===true&&String(e?.message)==='BALANCE'&&Array.isArray(raw)&&raw.length<=128){const types=[...new Set(raw.map(b=>['CLAV','CLBD','FWAV','INFO','ITAV','ITBD','OPAV','OPBD','OTHR','PRCD','VALU','XPCD'].includes(b?.balance_type)?b.balance_type:'UNKNOWN'))].sort();throw Error('BALANCE_TYPES:'+types.join(','));}throw e;}const observedAt=new Date().toISOString();
+ const raw=(await api(c,path+'/balances')).balances;let selected;try{selected=selectBankBalance(raw,today,arg.balanceMode==='available',arg.instantBalance===true,arg.otherBalance===true);}catch(e){if(arg.otherBalance===true&&arg.historyIfBalanceUnavailable===true&&arg.metadata===true&&/^BALANCE(?:_TYPES:[A-Z,]*)?$/.test(String(e?.message))&&Array.isArray(raw)&&raw.length<=128){const types=[...new Set(raw.map(b=>['CLAV','CLBD','FWAV','INFO','ITAV','ITBD','OPAV','OPBD','OTHR','PRCD','VALU','XPCD'].includes(b?.balance_type)?b.balance_type:'UNKNOWN'))].sort();return {historyOnly:true,key:a.key,institution:s.bank,accountName:a.label,currency:'EUR',from:day,to:today,...(await readRows(c,s,a,day,today,true,arg.referenceGap===true)),metadataVersion:1,balanceUnavailable:types};}if(arg.instantBalance===true&&String(e?.message)==='BALANCE'&&Array.isArray(raw)&&raw.length<=128){const types=[...new Set(raw.map(b=>['CLAV','CLBD','FWAV','INFO','ITAV','ITBD','OPAV','OPBD','OTHR','PRCD','VALU','XPCD'].includes(b?.balance_type)?b.balance_type:'UNKNOWN'))].sort();throw Error('BALANCE_TYPES:'+types.join(','));}throw e;}const observedAt=new Date().toISOString();
  const {asOf,balance}=selected;valid(civil(asOf)&&asOf>=day&&asOf<=today,'RANGE');
- return {key:a.key,institution:s.bank,accountName:a.label,currency:'EUR',...(a.accountKind?{accountKind:a.accountKind}:{}),from:day,asOf,balance,entries:await readRows(c,s,a,day,asOf,arg.metadata===true),...(arg.metadata===true?{metadataVersion:1}:{}),...(arg.balanceMode==='available'?{balanceKind:selected.kind,balanceType:selected.type,observedAt,...(selected.kind==='other'?{referenceDateKnown:selected.referenceDateKnown}:{})}:{})};
+ const rows=await readRows(c,s,a,day,asOf,arg.metadata===true,arg.referenceGap===true&&arg.metadata===true&&arg.balanceMode==='available');
+ return {key:a.key,institution:s.bank,accountName:a.label,currency:'EUR',...(a.accountKind?{accountKind:a.accountKind}:{}),from:day,asOf,balance,...rows,...(arg.metadata===true?{metadataVersion:1}:{}),...(arg.balanceMode==='available'?{balanceKind:selected.kind,balanceType:selected.type,observedAt,...(selected.kind==='other'?{referenceDateKnown:selected.referenceDateKnown}:{})}:{})};
 }
 // Historical read does not call balances or return a balance at the requested end.
 async function history(c,arg){
  const {s,a}=await accountSession(c,arg);
  const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Paris'}).format(new Date()),{from,to}=arg;
  valid(civil(from)&&civil(to)&&from>='0001-01-01'&&from<=to&&to<=today,'RANGE');
- const entries=await readRows(c,s,a,from,to,true);
- return {historyOnly:true,key:a.key,institution:s.bank,accountName:a.label,currency:'EUR',from,to,entries,metadataVersion:1};
+ const rows=await readRows(c,s,a,from,to,true,arg.referenceGap===true);
+ return {historyOnly:true,key:a.key,institution:s.bank,accountName:a.label,currency:'EUR',from,to,...rows,metadataVersion:1};
 }
 export class BankOwner {
  constructor(ctx,env){this.ctx=ctx;this.env=env;this.queue=Promise.resolve();}

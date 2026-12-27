@@ -144,3 +144,16 @@ test('expired modern callback cannot open the app or exchange a code',async t=>{
  assert.equal((await(await f.call('status',{protocol:2})).json()).pending,null);
  assert.equal((await f.call('finish',{protocol:2,institution:f.bank,returnId:r.returnId})).status,422);assert.equal(f.calls.filter(x=>x[0]==='/sessions').length,0);
 });
+test('reference gaps never invent transaction IDs; complete current snapshot isolated from ambiguous history, old clients remain strict',async()=>{
+ const f=fixture(),base=f.obj.context.bind(f.obj),today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Paris'}).format(new Date());let amount='0.00',entries=[];
+ const row=(ref,transaction_id)=>({entry_reference:ref,transaction_id,status:'BOOK',booking_date:today,transaction_amount:{amount:'12.00',currency:'EUR'},credit_debit_indicator:'DBIT',remittance_information:['Identique']});
+ f.obj.context=()=>{const c=base(),old=c.transport;c.transport=async(url,opt)=>{const u=new URL(url);if(u.pathname.endsWith('/balances'))return Response.json({balances:[{balance_type:'OTHR',balance_amount:{amount,currency:'EUR'}}]});if(u.pathname.endsWith('/transactions'))return Response.json({transactions:entries});return old(url,opt);};return c;};
+ await f.call('begin',{bank:f.bank});await f.ret(f.calls.find(x=>x[0]==='/auth')[2].state);const k=(await(await f.call('finish')).json()).accounts[0].key;
+ const args={key:k,balanceMode:'available',instantBalance:true,otherBalance:true,metadata:true,from:today};
+ entries=[row(undefined,'unstable-1'),row(undefined,'unstable-2'),row('known','other')];
+ assert.deepEqual(await(await f.call('sync',args)).json(),{error:'REFERENCE'});
+ const zero=await(await f.call('sync',{...args,referenceGap:true})).json();assert.equal(zero.balance,0);assert.deepEqual(zero.referenceGap,{missing:2,ambiguous:0,withheld:3});assert.deepEqual(zero.entries,[]);
+ amount='300.00';entries=[row('duplicate','x'),row('duplicate','y'),row('known','z')];const result=await(await f.call('sync',{...args,referenceGap:true})).json();assert.equal(result.balance,30000);assert.deepEqual(result.referenceGap,{missing:0,ambiguous:2,withheld:3});assert.deepEqual(result.entries,[]);
+ entries=[row('first','x'),row('second','y'),row('known','z')];const full=await(await f.call('sync',{...args,referenceGap:true})).json();assert.equal(full.referenceGap,undefined);assert.equal(new Set(full.entries.map(t=>t.id)).size,3);
+ entries=entries.map((t,i)=>({...t,transaction_id:'changed-'+i}));const again=await(await f.call('sync',{...args,referenceGap:true})).json();assert.deepEqual(again.entries,full.entries);
+});
