@@ -1,0 +1,36 @@
+# Banques — API et parcours multi-banque
+
+**Sources :** [worker.mjs](../bank-worker/worker.mjs), [wrangler.toml](../bank-worker/wrangler.toml), [LiveBankPanel.tsx](../mobile/LiveBankPanel.tsx), [privateBank.ts](../mobile/src/data/privateBank.ts), [liveBank.ts](../mobile/src/data/liveBank.ts), [bankReturn.ts](../mobile/src/data/bankReturn.ts).
+
+## Contrat et topologie
+Un Worker Cloudflare privé + Durable Object `BankOwner` singleton (`OWNER`). Le Worker sert les RPC HTTPS `POST /api/{action}`, Content-Type JSON, aucune origine navigateur et aucun paramètre URL, appairage Bearer. Le réseau est limité à Enable Banking (service AIS lecture de comptes personnels FR, EUR). Protocole moderne : `protocol:2` ; clients anciens conservent uniquement connexion historique. Max 12 banques, 18 comptes EUR par connexion, un consentement en préparation. Session principale chiffrée dans `session`, autres dans `extra_sessions`; ne pas remplacer/écraser ces clés en migrant.
+
+| Action | Objet attendu / rôle |
+|---|---|
+| banks | vérifie app de production AIS active et callback, catalogue FR sans sandbox, logos allowlist HTTPS |
+| status | `connections` (institution, état, expiration, comptes key/label/type), `pending` |
+| begin | bank, appReturn (opt-in) → URL autorisation Enable Banking valide, returnId éventuel |
+| finish | institution + returnId si retour lié ; échange code en session, compte pseudonymisé stable |
+| cancel | institution (annulation seulement avant code) |
+| sync | institution, key, from, balanceMode/metadata/instantBalance/otherBalance/historyIfBalanceUnavailable/referenceGap ; solde + opérations ou historique-only |
+| history | institution, key, from, to ; aucune récupération de solde |
+| revoke | institution ; révoque une seule connexion, autres et données locales inchangées |
+
+`BankOwner.serialized` sérialise l'accès au Durable Object, appels API avec délai limité et sans redirection ; la session peut expirer. Consentement demandé au plus pour 24 h, réduction selon plafond annoncé banque ; ne pas promettre durée ancienne GAS. Pour application restreinte, comptes liés individuellement côté Enable Banking, un consentement valide ne garantit pas la liste de tous les comptes. Voir documentation historique [bank-worker/README.md](../bank-worker/README.md) et guide officiel [Linked accounts](https://enablebanking.com/docs/api/linked-accounts/) (à revérifier au besoin).
+
+## Retour navigateur (0.9.4)
+`begin` stocke l'état aléatoire sous hash, expiration dix minutes, retour unique. `GET /callback` valide état/code sans échange bancaire et conserve code chiffré. Retour app moderne 303 vers URL propre `/app/return` (aucun code ni identifiant dans URL). `/.well-known/assetlinks.json` publie association certificat/package, manifest Android restreint exactement au domaine et chemin. Sinon page/bouton intent ou retour manuel. `privateBank` conserve le marqueur `returnId` en SecureStore ; `completeBankReturn` et vérification serveur lient le parcours à l'institution/pending exacts ; aucune finalisation par un lien nu ou une autre session. Une fois retour valide, finalisation et synchronisation via le téléphone appairé. Tests [bank-return.test.mjs](../mobile/tests/bank-return.test.mjs).
+
+## Synchronisation
+`LiveBankPanel` expose `BankRefreshHandle.sync` ; latch commun pour boutons, geste, retour du consentement. `syncAll` parcourt comptes séquentiellement, `claimBankRead` réserve l'essai avant réseau (même erreur ou 429), cooldown **5 min par compte**, conservé localement, première lecture libre. Pas de polling bancaire automatique ; rafraîchissement local du calendrier séparé. Le `sync` Worker lit de max 90 jours avec chevauchement contrôlé par `since` ; la période historique personnalisée utilise le contrat distinct `history`. Voir [opérations](operations.md) pour refus des références manquantes et [comptes](comptes.md) pour sélection de solde.
+
+## Diagnostic (sans données réelles)
+- 401 : appairage / jeton, origine ou configuration. Ne jamais demander token en chat. 
+- 422 `UNAVAILABLE` : erreur fournisseur ou format rejeté ; vérifier configuration via noms/présence des secrets et logs synthétiques, pas afficher valeurs ni traces.
+- `BALANCE`/ `balanceTypes` : vérifier les familles de solde et l'ambiguïté ; ne pas choisir premier ou zéro. 
+- `REFERENCE`/ `referenceGap` : identité manquante/ambiguë ; pas de doublon créé, conserver l'état.
+- `NO_SESSION` : renouvellement individuel après confirmation ; `ACCOUNT_NOT_LINKED` : vérifier côté portail (utilisateur).
+- Distinguer déconnexion bancaire et oubli clé locale et suppression locale (voir [Sécurité](securite.md)).
+
+## Tests
+[worker.test.mjs](../bank-worker/tests/worker.test.mjs), [balance-selection.test.mjs](../bank-worker/tests/balance-selection.test.mjs), [classification-metadata.test.mjs](../bank-worker/tests/classification-metadata.test.mjs), [workerd-compat-test.mjs](../bank-worker/tests/workerd-compat-test.mjs), [live-bank.test.mjs](../mobile/tests/live-bank.test.mjs), [bank-return.test.mjs](../mobile/tests/bank-return.test.mjs). Les banques et comptes de test sont fictifs. L'autorisation bancaire réelle, ouverture automatique Android et valeur remontée ne sont validées que sur téléphone par le propriétaire.

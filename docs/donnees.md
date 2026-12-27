@@ -1,0 +1,32 @@
+# Données — stockage, migrations, intégrité
+
+**Sources canoniques :** [schema.ts](../mobile/src/data/schema.ts), [repositories.ts](../mobile/src/data/repositories.ts), [sqliteRepository.ts](../mobile/src/data/sqliteRepository.ts), [liveBank.ts](../mobile/src/data/liveBank.ts).
+
+## Source de vérité
+`openLiveRepository()` ouvre `alfred-jalon1.db` via Expo SQLite et appelle `enableLive()`. Ne jamais renommer le fichier dans une mise à jour. Le stockage des préférences est local (`app_preferences`, JSON via get/setPreferencesJson). Distinct de SecureStore (appairage/retour de consentement). Les répertoires et helpers tests ne doivent jamais être confondus avec cette base réellement installée.
+
+| Tables de base | Fonction |
+|---|---|
+| accounts, savings_rules | comptes, solde initial/date, classement, règles de livret |
+| pockets, pocket_allocations, pocket_assignments | budgets/fonds virtuels, montants, liens des opérations |
+| transactions, transfers | opérations, écritures de virement compté sur deux comptes |
+| recurring_forecasts | prévisions et rapprochements |
+| bank_connections, bank_account_links | abstraction initiale de connexion |
+| app_preferences, envelope_periods, salary_setup, calendar_openings | état UI, snapshots de renouvellement, compte/seuil de paie, échéances |
+
+`MIGRATIONS` ordonne V1 à V10. V2 rattache pochettes/paie ; V3 préférences ; V4/V5 fréquence, budget brut, snapshots ; V6 salaire ; V7/V8 calendrier et héritage annuel ; V9 index virements ; V10 exclusion budget. Respecter les migrations installées : append de version, pas de réécriture destructrice. `enableLive` crée les extensions de banque et migre l'ancienne table de référence de solde vers OTHR, en transaction.
+
+## Tables bancaires locales (préfixe mb_)
+- `mb_watermark` : début de suivi et dernière date de lecture valide ; `mb_available_balance` : instantané indépendant, type/date/heure et date OTHR connue ou non.
+- `mb_history_only` : opérations historiques hors horizon comptable ; `mb_reference_gap` : période incomplète à reprendre ; `mb_bank_sync_rate` : dernier essai par clé.
+- `mb_transaction_metadata`, `mb_pocket_movement_rules`, `mb_pocket_movements`, `mb_custom_movement_rules`, `mb_custom_movement_marks` : classification réversible ; opérations masquées rendues séparément dans `bankInternalMovements`, jamais détruites.
+- `mb_removed_accounts` : empêche une résynchronisation automatique de recréer un compte supprimé ; `mb_test_copies` : copies fictives isolées et sans effet réel.
+
+## Invariants d'écriture
+- Identifiants textes locaux, dates civiles, centimes entiers avec validation des entités et références. Index unique `(account_id,external_id)` lorsque renseigné ; aucun dédoublonnage par simple libellé/montant.
+- `AlfredData` et `validateAlfredData` constituent le contrat ; la mémoire et SQLite doivent conserver les mêmes invariants. `loadAll()` réunit en un snapshot ; `toForecastInput()` exclut l'historique-only des calculs pertinents.
+- `LiveRepository.deleteAccountCascade` exige le mot SUPPRIMER, effectue la cascade atomique **locale**, conserve la contrepartie des virements des autres comptes en opération manuelle, nettoie les préférences associées. Aucune suppression dans la banque ; réactivation explicite nécessaire pour un compte importé supprimé.
+- `importStatement`, `importHistorical`, `refreshCalendar`, `confirmSalaryPeriod`, `saveEnvelope` sont des écritures structurées ; éviter SQL ad hoc côté composant. Ne pas calculer le solde d'hier à partir d'un instantané actuel.
+
+## Tests utiles
+[repositories.test.ts](../mobile/tests/repositories.test.ts), [live-bank.test.mjs](../mobile/tests/live-bank.test.mjs), [review-090.test.mjs](../mobile/tests/review-090.test.mjs), [calendar.test.mjs](../mobile/tests/calendar.test.mjs), [test-copies.test.mjs](../mobile/tests/test-copies.test.mjs). Vérifier sur téléphone migration depuis la version signée précédente sans désinstaller ni effacer. Un test sur repository mémoire ne prouve pas une migration SQLite réelle.

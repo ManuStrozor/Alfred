@@ -1,0 +1,27 @@
+# Alfred — index de connaissance du projet
+
+**Entrée pour humains et IA.** Application Android de gestion budgétaire personnelle. Deux générations coexistent : Android autonome (prioritaire sur `android/alfred-build`) et ancienne Web App Google Apps Script (GAS, historique). Ne pas confondre leurs modèles, écrans ni workflows.
+
+## Lire seulement ce qui concerne la tâche
+
+| Secteur / symptôme | Fiche de référence |
+|---|---|
+| Point d'entrée, composants, héritage GAS | [Architecture](docs/architecture.md) |
+| SQLite, migration, intégrité, suppression | [Données](docs/donnees.md) |
+| Budget, paie, météo, pochettes, renouvellements, objectifs | [Budget et provisions](docs/budget.md) |
+| Opérations, rapprochement, filtres, historique, doublons | [Opérations](docs/operations.md) |
+| Comptes, soldes, épargne, virements | [Comptes et épargne](docs/comptes.md) |
+| Connecter une banque, consentement, contrats HTTP, erreurs, synchronisation | [Banques et Worker](docs/banques.md) |
+| Secrets, accès, sécurité et confidentialité | [Sécurité](docs/securite.md) |
+| Interface, navigation, gestes, thème et alertes | [Interface](docs/interface.md) |
+| Tests, scénarios, compilation, signature et déploiement | [Qualité et livraison](docs/livraison.md) |
+| Historique des décisions et limites réelles | [Décisions et limites](docs/decisions.md) |
+
+## Règles de lecture et de mise à jour
+
+1. Lire cet index, **une fiche secteur**, puis uniquement ses sources et tests pertinents. Lire un autre secteur seulement si son invariant est affecté. Les liens relatifs visent le code versionné du dépôt ; pas besoin de charger tout le répertoire.
+2. Distinguer **implémenté** (sources), **vérifié CI** (run exact), **vérifié utilisateur** (essai réel), **à vérifier**. Le code et les tests priment sur les notes historiques ; ne pas déduire une validation bancaire réelle d'un test synthétique.
+3. Ne pas copier un ancien document GAS dans Android. Aucune dépendance d'exécution à GAS. Aucune manipulation de secrets, de comptes réels ou de banque par un test automatisé.
+4. Mettre à jour la ou les fiches touchées **dans la même évolution** (invariants, chemins, tests, limites) ; garder l'index court. Enregistrer une décision durable dans [Décisions et limites](docs/decisions.md), pas chaque petite correction ni les données utilisateur. Si une fonctionnalité est retirée, le préciser et corriger les références.
+5. Pour reprendre après interruption : identifier le SHA de la branche et le run GitHub correspondant, puis le dernier statut vérifié. Numéro Android et état déploiement Worker sont indépendants. Ne jamais supposer que le code poussé est signé ou déployé.
+

@@ -1,0 +1,33 @@
+# Qualité, compilation, signature et déploiement
+
+**Branche Android de travail :** `android/alfred-build` cumulative ; ne pas pousser main ni modifier workflow de déploiement GAS pour Android. Préserver la version sémantique à trois chiffres, `versionCode` monotone. Les identifiants de workflow/champs de version doivent correspondre à la source réelle.
+
+## Tests sans banque réelle
+| Commande depuis la racine (ou cwd précisé) | Portée |
+|---|---|
+| `cd mobile && npm ci && npm run typecheck && npm test` | Tests TypeScript/Node du domaine, data, UI logique ; Node >=22.6 (CI 24) |
+| `node --test bank-worker/tests/*.test.mjs sandbox/enable-banking/adapter.test.mjs` | Contrats Worker et adaptateur simulé |
+| `python3 bank-worker/tests/activation_test.py` | Activation locale fictive et sans clé/déploiement |
+| `cd bank-worker && npx --yes --package workerd@1.20261223.1 workerd test tests/workerd-compat.capnp` | Régression runtime Cloudflare (versions épinglées à vérifier dans workflow) |
+| `cd mobile && javac -d /tmp/alfred-pull-test native/pull/PullGesture.java native/pull/PullGestureTest.java && java -cp /tmp/alfred-pull-test fr.manu.alfred.banque.PullGestureTest` | Automate natif de traction (0.9.5), sans émulateur |
+| root `npm test` | GAS historique (Jest), si périmètre GAS touché seulement |
+
+Source d'autorité pour la liste exacte : [mobile/package.json](../mobile/package.json) et [enable-banking-cloudflare.yml](../.github/workflows/enable-banking-cloudflare.yml). Les tests Node n'émulent pas l'APK ni la banque réelle ; le workflow exécute aussi wrangler dry-run et serveur HTTPS local avec faux jeton : pas de production. Utiliser uniquement données synthétiques ; aucune activation de consentement réel.
+
+## Compilation Android non signée
+- Workflow actif [enable-banking-cloudflare.yml](../.github/workflows/enable-banking-cloudflare.yml), push sur branche cumulative + changements `mobile/**`, `bank-worker/**` ou fichier workflow. Node 24, JDK 17, SDK 36. Expo prebuild Android, plugin navigation, contrôles manifest et icône adaptative, Gradle arm64-v8a release non signé. Retrait de la signature debug ; validation `aapt`, non debuggable, `zipalign`, absence de signature, SHA256. Tag non signé associé au SHA exact, interdit à l'installation.
+- Gradle home isolé + cache de compilation stable `setup-gradle` ; ne pas renommer job/workflow/branche sans nécessité. Cache compilation séparé de signature. Gains mesurés historique environ 6m → 3m cache chaud ; une modification native ou cache froid peut rallonger.
+- Version dans [app.json](../mobile/app.json) et package.json/lock, nom/numéro des vérifications et artifact dans le workflow. Ne pas modifier le nom de package `fr.manu.alfred.banque`.
+- Historique : [mobile-apk.yml](../.github/workflows/mobile-apk.yml) est l'ancien build démo debug, **pas** le workflow à utiliser pour livrer le budget réel.
+
+## Signature et livraison (aucune approbation par agent)
+1. Attendre CI verte sur le commit final, vérifier tag, package/versionCode, SHA non signé. Demande dédiée sur branche `android/alfred-release-signing` au workflow protégé (distinct du build). Cette branche a sa propre configuration de signature, vérifier la demande exacte avant toute action.
+2. Propriétaire approuve via GitHub Actions → Review deployments → environnement `alfred-release-signing` → Approve and deploy. Ne jamais approuver à sa place ou exporter le secret. Pour dépannage historique voir [SIGNER-ANDROID.md](../bank-worker/migration/SIGNER-ANDROID.md), qui n'est pas le flux CI courant.
+3. Vérifier jobs sign/release verts, tag = source finale, `apksigner` (certificat historique), manifeste, SHA256 exact d'APK publiée, URL directe APK ; pas ZIP. Fournir lien APK après publication vérifiée ; installation de mise à jour sans effacer base. Téléphone doit être testé par utilisateur.
+4. Si doc seule, fichiers hors chemins build Android : pas de bump, pas de build ni de signature nécessaire. Ne pas re-signature d'une source ancienne/intermédiaire.
+
+## Worker production distinct
+Une compilation Android ne déploie pas le Worker. Demander accord explicite pour la version et le code exact avant production ; ne jamais déployer incidemment. Contrôler hash source, compatibilité protocole, liaison OWNER / secrets existants (noms seulement), absence de donnée bancaire dans réponse publique, version active. Si retour App Links modifié, vérifier association package/certificat publique ; ne pas tester avec consentement ou appel réel. Ne pas revenir à Worker antérieur 0.8 en présence de connexions supplémentaires. Vérifier l'état réel avant annoncer livraison.
+
+## Reprise
+Dernier run signé, source et tests dans [Décisions](decisions.md). Pour une nouvelle release préciser « en développement », « compilation », « signature à approuver », « publiée vérifiée », « à valider sur téléphone » ; les statuts ne sont pas interchangeables.

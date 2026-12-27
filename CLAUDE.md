@@ -1,5 +1,7 @@
 # Alfred — CLAUDE.md
 
+> **Documentation par secteur :** commencer par [index.md](index.md). Ce fichier décrit l’ancienne génération Google Apps Script (historique), pas l’architecture de l’APK Android actuelle.
+
 **A**utomated **L**ocal **F**inance **R**adar & **E**xpense **D**ashboard.
 Outil de prévisionnel budgétaire personnel : Google Sheets (backend de données) + Web App GAS (frontend SPA mobile-first).
 

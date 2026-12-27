@@ -1,5 +1,7 @@
 # Alfred
 
+> **Documentation par secteur :** commencer par [index.md](index.md). Ce fichier décrit l’ancienne génération Google Apps Script (historique), pas l’architecture de l’APK Android actuelle.
+
 **A**utomated **L**ocal **F**inance **R**adar & **E**xpense **D**ashboard — **v3.0.0**
 
 Outil de **prévisionnel budgétaire** et de **suivi d'épargne** sur plusieurs mois, composé de deux parties complémentaires :
