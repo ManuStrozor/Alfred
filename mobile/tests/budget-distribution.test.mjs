@@ -77,7 +77,7 @@ test('SQLite : refresh répété, métadonnées et préférences conservées, pa
 
 test('donut : règle explicite hors pochette et sur une part assignée, cycle et exclusions',async()=>{
  const {r,id}=await setup(),other=await createTestAccount(r,'B',40000,'2026-12-01');
- await saveEnvelope(r,id,{id:'food',name:'Courses',budget:20000,frequency:'monthly',words:[]},day,true);
+ await saveEnvelope(r,id,{id:'food',name:'Courses',budget:20000,frequency:'monthly',words:[]},'2026-12-24',true);
  await r.setSalary({accountId:id,monthlyCents:100000});
  await recordExpense(r,id,null,2000,'Avant paie','2026-12-24','before');
  await r.confirmSalaryPeriod(id,'2026-12-25','2027-01','2027-01-25');
