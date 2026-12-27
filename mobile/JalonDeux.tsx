@@ -5,6 +5,7 @@ import {pocketPalette,pocketSymbol,pocketColor,symbols,progressRatio,type Pocket
 import {budgetMonthLabel} from './src/data/dailyBudget';
 import {LocalBudgetLifecycle,displayedMonth,parisBudgetDay,type LocalSnapshot} from './src/data/localRefresh';
 import {budgetDistribution,type BudgetSliceLabel} from './src/data/budgetDistribution';
+import {pendingDisplay,type PendingDisplay} from './src/data/bankPending';
 import {candidateMatches,observationGapLabel,type ReconcileSlot} from './src/data/bankReconcile';
 import {PullSurface} from './src/design/PullSurface';
 import {PullLoader} from './src/design/PullLoader';
@@ -14,7 +15,7 @@ import * as NavigationBar from 'expo-navigation-bar';
 import {dailyBudget,budgetRules,budgetPrefs,saveBudgetPrefs,associateSalaryCredit,eligibleSalaryCredit,estimatedPayday,type BudgetPrefs,type PaydaySchedule,type BudgetRule} from './src/data/dailyBudget';
 import {weatherForRatio} from './src/domain/budget';
 import {estimatePurchase} from './src/data/expenseEstimate';
-import {sections,operationList,historyStart, type Section,type OperationMode} from './src/design/operationList';
+import {sections,operationList,historyStart,normalizeSearch, type Section,type OperationMode} from './src/design/operationList';
 import {movementFields,validCustomRule,customCandidates,isBankMovementCandidate,type CustomMovementRule} from './src/data/customMovementRules';
 import {LiveBankPanel,type BankRefreshHandle} from './LiveBankPanel';
 import {LiveRepository,openLiveRepository} from './src/data/liveBank';
@@ -327,6 +328,10 @@ function BankReviews({data,scope,save,saving}:{data:AlfredData;scope:string|null
  <Link label="Ignorer cette observation" disabled={saving} run={()=>confirmAction('Ignorer cette observation ?','Elle restera consultable et pourra être réintégrée à la vérification.',()=>act(accountId,slot,'ignore'),false)}/></>)}</View>})}</>}
  </View>;
 }
+function PendingLine({row,account,run}:{row:PendingDisplay;account?:string;run?:()=>void}){
+ const content=<><Text style={s.muted}>{row.date?frenchDate(row.date):'—'}</Text><View style={{flex:1,minWidth:0,gap:2}}><Text numberOfLines={2} style={s.label}>{row.label||'Sans libellé'}</Text><Text style={s.muted}>En attente{row.stale?' · non vérifiée':''}{account?' · '+account:''}</Text></View><Text style={s.amount}>{formatEUR(row.cents)}</Text></>;
+ return run?<Pressable accessibilityRole="button" onPress={run} style={[s.txLine,s.listItem]}>{content}</Pressable>:<View style={[s.txLine,s.listItem]}>{content}</View>;
+}
 function History(props:Shared&{rows:Row[];prefs:BudgetPrefs;initialTx:string|null;scope:string|null}){
  const {data,save,saving,rows}=props;
  const [mode,setMode]=useState<OperationMode>('all'),[query,setQuery]=useState(''),[swiped,setSwiped]=useState<string|null>(props.initialTx),[editing,setEditing]=useState<string|null>(null),[salaryEditor,setSalaryEditor]=useState<string|null>(null),
@@ -338,6 +343,10 @@ function History(props:Shared&{rows:Row[];prefs:BudgetPrefs;initialTx:string|nul
  const validGroup=!group||(group.startsWith('p:')?Object.hasOwn(names,group.slice(2)):owned.some(t=>t.categoryId===group.slice(2)));
  useEffect(()=>{if(!validGroup)setGroup('')},[validGroup]);
  const txs=operationList(owned,scope,mode,query,names,typeof period==='number'?historyStart(props.day,period):undefined).filter(t=>(period!=='month'||t.date.startsWith(month+'-'))&&(!group||!validGroup||(group.startsWith('p:')?t.pocketAssignments.some(x=>x.pocketId===group.slice(2)):t.categoryId===group.slice(2))));
+ const provisional=useMemo(()=>pendingDisplay(data),[data]);
+ const pendingRows=provisional.filter(t=>allowed.has(t.accountId)&&(mode==='ignored'?t.ignored:!t.ignored)&&(mode==='debits'?t.cents<0:mode==='credits'?t.cents>=0:true)&&(!group||!validGroup)&&(period==='all'||!!t.date&&(period==='month'?t.date.startsWith(month+'-'):t.date>=historyStart(props.day,period)))&&(!query||normalizeSearch([t.label,t.date??'',t.date?.split('-').reverse().join('/')??''].join(' ')).includes(normalizeSearch(query))));
+ const pendingUnavailable=included.filter(x=>data.bankPending?.[x.account.id]?.status==='unavailable');
+ const pendingBooked=included.some(x=>pendingRows.some(t=>t.accountId===x.account.id)&&['ITBD','CLBD'].includes(data.bankBalanceReferences?.[x.account.id]?.balanceType??''));
  const reset=()=>{setEditing(null);setSalaryEditor(null);setSwiped(null);setLimit(25);};
  const modes:[OperationMode,string][]=[['all','Tout'],['debits','Débits'],['credits','Crédits'],['ignored','Ignorés']];
  return <View style={s.card}><View style={[s.row,{alignItems:'center'}]}><Text style={s.cardTitle}>{mode==='ignored'?'Opérations ignorées':'Relevé'}</Text><View style={{flexDirection:'row',gap:4}}><IconAction icon="search" label="Rechercher" selected={search||!!query} run={()=>{setSearch(!search);if(search){setQuery('');reset();}}}/><IconAction icon="filter" label="Filtres" selected={filters||mode!=='all'||period!=='all'||!!group} run={()=>setFilters(!filters)}/></View></View>
@@ -348,7 +357,9 @@ function History(props:Shared&{rows:Row[];prefs:BudgetPrefs;initialTx:string|nul
  {period==='month'&&<View style={s.row}><Link label="‹" run={()=>{setMonth(addMonths(month,-1));reset()}}/><Text>{budgetMonthLabel(month+'-01',null)}</Text><Link label="›" disabled={month>=monthKeyOf(props.day)} run={()=>{setMonth(addMonths(month,1)>=monthKeyOf(props.day)?null:addMonths(month,1));reset()}}/></View>}
  {mode!=='ignored'&&<><Text style={s.muted}>Pochette / catégorie</Text><View style={s.chips}><PocketGrid pockets={included.flatMap(r=>r.view.pockets)} choice={group.startsWith('p:')?group.slice(2):null} set={v=>{setGroup(v?'p:'+v:'');reset()}} saving={saving} emptyLabel="Toutes les pochettes"/>{[...new Set(owned.map(t=>t.categoryId).filter(Boolean))].map(c=><Radio key={c} label={String(c)} selected={group==='c:'+c} disabled={saving} run={()=>{setGroup('c:'+c);reset()}}/>)}</View></>}
  <Link label="Réinitialiser" run={()=>{setMode('all');setPeriod('all');setMonth(null);setGroup('');setQuery('');reset()}}/></View>}
- {!txs.length&&<Text style={s.muted}>Aucune opération.</Text>}
+ {pendingUnavailable.length>0&&<Text style={s.muted}>En attente non vérifiées : {pendingUnavailable.map(x=>x.account.name).join(', ')}.</Text>}
+ {pendingRows.length>0&&<><Text style={s.muted}>En attente · non comptabilisées{pendingBooked?' · solde comptabilisé non anticipé':''}</Text>{pendingRows.slice(0,limit).map(t=><PendingLine key={t.id} row={t} account={rows.find(x=>x.account.id===t.accountId)?.account.name}/>)}</>}
+ {!txs.length&&!pendingRows.length&&<Text style={s.muted}>Aucune opération{pendingUnavailable.length?' comptabilisée':''}.</Text>}
  {txs.slice(0,limit).map(t=>{const account=rows.find(x=>x.account.id===t.accountId)!;const ignored=mode==='ignored';
  const local=t.source==='manual'&&!t.accountId.startsWith('eb:');
  const canEdit=!ignored&&t.status==='booked',salaryEligible=!!eligibleSalaryCredit(data,t.accountId,t.id,props.day),pocket=account.view.pockets.find(p=>p.id===t.pocketAssignments[0]?.pocketId);
@@ -360,7 +371,7 @@ function History(props:Shared&{rows:Row[];prefs:BudgetPrefs;initialTx:string|nul
  <SwipeRow tapToReveal open={swiped===t.id} setOpen={v=>{setSwiped(v?t.id:null);if(v){setEditing(null);setSalaryEditor(null)}}} edit={chooseEdit} remove={chooseRemove} removeLabel={canIgnore?(ignored?'Réintégrer':'Ignorer'):'Supprimer'} extra={salaryEligible&&!ignored?{name:'pay',label:'Paie',icon:'wallet',run:()=>{setEditing(null);setSalaryEditor(t.id)}}:undefined} disabled={saving}>
  <Pressable accessibilityRole="button" accessibilityState={{expanded:swiped===t.id}} onPress={()=>{setEditing(null);setSalaryEditor(null)}} disabled={saving} style={s.txLine}><Text style={s.muted}>{t.date.slice(8)}/{t.date.slice(5,7)}</Text><View style={{flex:1,minWidth:0,gap:2}}><Text numberOfLines={2} style={s.label}>{t.label||'Sans libellé'}</Text><Text style={s.muted}>{account.account.name}</Text></View>{pocket&&<View accessibilityLabel={'Pochette '+pocket.name}><Icon name={pocketSymbol(pocket)} color={pocketColor(pocket)}/></View>}<Text style={[s.amount,t.amountCents>0&&{color:'#34d399'}]}>{formatEUR(t.amountCents)}</Text></Pressable></SwipeRow>
  {editing===t.id&&<HistoryRow key={t.id} {...props} row={account} tx={t} done={()=>setEditing(null)}/>} {salaryEditor===t.id&&<SalaryCredit tx={t} {...props} row={account} key={t.id} initialOpen/>}</View>})}
- {txs.length>limit&&<Link label="Afficher plus" run={()=>setLimit(limit+25)}/>}</View>;
+ {(txs.length>limit||pendingRows.length>limit)&&<Link label="Afficher plus" run={()=>setLimit(limit+25)}/>}</View>;
 }
 function PayPeriod({row,data,day,save,saving,prefs}:Shared&{prefs:BudgetPrefs}) {
   const accountId=row.account.id, current=monthKeyOf(day), next=addMonths(current,1);
@@ -721,6 +732,7 @@ function Screen() {
     return ()=>{mounted=false;sub.remove();clearInterval(timer);repo.current=null;lifecycle.current=null;};
   },[]);
   const total=useMemo(()=>data?euroPortfolio(data,day):null,[data,day]),portfolio=useMemo(()=>data&&total?monthlyBudgetPortfolio(data,day,total):null,[data,day,total]),rows=total?.rows??[],budgetRows=portfolio?.rows??[],checkingRows=rows.filter(r=>!isSavingsAccount(r.account)),savingsRows=portfolio?.savingsRows??[];
+  const pendingRecent=useMemo(()=>data?pendingDisplay(data).filter(t=>!t.ignored&&budgetRows.some(r=>r.account.id===t.accountId)):[],[data,portfolio]);
   const duplicateSavings=new Set(savingsRows.some(r=>r.account.id.startsWith('eb:'))?(prefs.duplicateSavingsIds??[]):[]);
   const displayedSavings=savingsRows.filter(r=>!duplicateSavings.has(r.account.id)&&data?.bankBalanceReferences?.[r.account.id]?.balanceType!=='OTHR').reduce((n,r)=>n+r.view.real,0);
   const selectable=section==='estimate'?budgetRows:section==='pockets'?checkingRows:rows;
@@ -767,8 +779,9 @@ function Screen() {
           <Link label="Gérer mes comptes" disabled={saving} run={()=>navigate('accounts')}/>
         </View>
         <View style={s.card}><Text style={s.cardTitle}>Transactions récentes</Text>
-         {operationList(data.transactions.filter(t=>budgetRows.some(r=>r.account.id===t.accountId)),null,'all','').slice(0,prefs.transLimit??5).map(t=><Pressable key={t.id} accessibilityRole="button" onPress={()=>{pick(t.accountId);navigate('operations');setInitialTx(t.id)}} style={[s.txLine,s.listItem]}><Text style={s.muted}>{t.date.slice(8)}/{t.date.slice(5,7)}</Text><View style={{flex:1,minWidth:0}}><Text style={s.label} numberOfLines={1}>{t.label}</Text></View><Text style={[s.amount,t.amountCents>0&&{color:'#34d399'}]}>{formatEUR(t.amountCents)}</Text></Pressable>)}
-         {!data.transactions.length&&<Text style={s.note}>Aucune transaction.</Text>}
+         {pendingRecent.slice(0,prefs.transLimit??5).map(t=><PendingLine key={t.id} row={t} run={()=>{pick(t.accountId);setInitialTx(null);navigate('operations')}}/>)}
+         {operationList(data.transactions.filter(t=>budgetRows.some(r=>r.account.id===t.accountId)),null,'all','').slice(0,Math.max(0,(prefs.transLimit??5)-pendingRecent.length)).map(t=><Pressable key={t.id} accessibilityRole="button" onPress={()=>{pick(t.accountId);navigate('operations');setInitialTx(t.id)}} style={[s.txLine,s.listItem]}><Text style={s.muted}>{t.date.slice(8)}/{t.date.slice(5,7)}</Text><View style={{flex:1,minWidth:0}}><Text style={s.label} numberOfLines={1}>{t.label}</Text></View><Text style={[s.amount,t.amountCents>0&&{color:'#34d399'}]}>{formatEUR(t.amountCents)}</Text></Pressable>)}
+         {!data.transactions.length&&!pendingRecent.length&&<Text style={s.note}>Aucune transaction.</Text>}
          <Link label="Tout afficher" run={()=>navigate('operations')}/>
         </View>
       </>}

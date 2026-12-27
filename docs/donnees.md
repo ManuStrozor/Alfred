@@ -31,5 +31,9 @@ Les mutations UI et accès bancaires locaux passent par `LocalBudgetLifecycle` ;
 - `LiveRepository.deleteAccountCascade` exige le mot SUPPRIMER, effectue la cascade atomique **locale**, conserve la contrepartie des virements des autres comptes en opération manuelle, nettoie les préférences associées. Aucune suppression dans la banque ; réactivation explicite nécessaire pour un compte importé supprimé.
 - `importStatement`, `importHistorical`, `refreshCalendar`, `confirmSalaryPeriod`, `saveEnvelope` sont des écritures structurées ; éviter SQL ad hoc côté composant. Ne pas calculer le solde d'hier à partir d'un instantané actuel.
 
+
+### Instantané en attente (0.11.0)
+`mb_pending_snapshot` est une table additive par compte avec cascade locale. Les lignes PDNG et leur dernier état de lecture sont enregistrés atomiquement avec le relevé via `persistPending`; `AlfredData.bankPending` n'entre jamais dans `transactions`, `toForecastInput`, les affectations ou la paie. Un échec de lecture PDNG marque l'ancien instantané comme non vérifié, sans supprimer de données comptables. Une lecture historique personnalisée ne le remplace pas. Les suppressions de compte retirent aussi cet instantané.
+
 ## Tests utiles
 [repositories.test.ts](../mobile/tests/repositories.test.ts), [live-bank.test.mjs](../mobile/tests/live-bank.test.mjs), [review-090.test.mjs](../mobile/tests/review-090.test.mjs), [calendar.test.mjs](../mobile/tests/calendar.test.mjs), [test-copies.test.mjs](../mobile/tests/test-copies.test.mjs). Vérifier sur téléphone migration depuis la version signée précédente sans désinstaller ni effacer. Un test sur repository mémoire ne prouve pas une migration SQLite réelle.

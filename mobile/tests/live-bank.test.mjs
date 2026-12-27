@@ -275,3 +275,40 @@ test('v3 reason-only amounts survive persistence and re-read, valid rows not dou
  const corrected=observationStatement([obs('F','R',{dateSource:'booking',cents:-2500}),obs('G','S',{dateSource:'booking',cents:2500})],{reconcileVersion:3});
  assert.equal(await r.importStatement(corrected),1);assert.equal(await r.importStatement(corrected),0);d=await r.loadAll();assert.equal(d.transactions.length,2);assert.equal(reservationView(d,id,day).real,30000);assert.equal(d.bankReferenceGaps,undefined);
 });
+
+test('instantané PDNG séparé : répétition, absence de référence, échec, comptabilisation, solde et pochette',async()=>{
+ const {pendingDisplay}=await import('../src/data/bankPending.ts');
+ const r=await setup();
+ const p=(rows,observedAt='2026-12-25T10:00:00Z')=>({status:'complete',observedAt,rows});
+ const row={reference:'B'.repeat(43),date:day,label:'CARREFOUR',cents:-5000,metadata:{}};
+ const noRef={...row,reference:null,date:null};
+ const base=avail(100000);await r.importStatement({...base,pendingRead:p([row,noRef,noRef])});await saveEnvelope(r,id,{id:'courses',name:'Courses',budget:20000,frequency:'once',words:['Carrefour']},day,true);
+ let d=await r.loadAll();assert.equal(d.transactions.length,0);assert.equal(pendingDisplay(d).length,3);assert.equal(reservationView(d,id,day).unallocatedCents,80000);
+ const pending=avail(95000,[],'2026-12-25T11:00:00Z');await r.importStatement({...pending,pendingRead:p([row,noRef,noRef],'2026-12-25T11:00:00Z')});await r.importStatement({...pending,pendingRead:p([row,noRef,noRef],'2026-12-25T11:00:00Z')});
+ d=await r.loadAll();assert.equal(pendingDisplay(d).length,3);assert.equal(d.transactions.length,0);assert.equal(reservationView(d,id,day).unallocatedCents,75000);
+ const booked=avail(95000,[e(-5000)],'2026-12-25T12:00:00Z');
+ assert.equal(await r.importStatement({...booked,pendingRead:{status:'unavailable',observedAt:'2026-12-25T12:00:00Z',reason:'unavailable'}}),1);
+ d=await r.loadAll();assert.equal(pendingDisplay(d).length,2);assert.ok(pendingDisplay(d).every(x=>x.stale));assert.equal(d.transactions.length,1);assert.equal(reservationView(d,id,day).unallocatedCents,80000);
+ // Complete new snapshot replaces provisional rows, never deletes booked.
+ assert.equal(await r.importStatement({...booked,pendingRead:p([],'2026-12-25T13:00:00Z')}),0);
+ d=await r.loadAll();assert.equal(pendingDisplay(d).length,0);assert.equal(d.transactions.length,1);
+ // A dated historical fetch without PDNG must never replace a pending snapshot.
+ await r.importStatement({...booked,pendingRead:p([noRef],'2026-12-25T14:00:00Z')});
+ await r.importHistorical({historyOnly:true,key,currency:'EUR',institution:s.institution,accountName:s.accountName,from:s.from,to:day,entries:[],metadataVersion:1});
+ assert.equal(pendingDisplay(await r.loadAll()).length,1);
+ await r.deleteAccountCascade(id,'SUPPRIMER');assert.equal(pendingDisplay(await r.loadAll()).length,0);
+});
+test('provisoires filtrés par règles de mouvements mais jamais par similarité de montant/date',async()=>{
+ const {pendingDisplay,validatePendingRead}=await import('../src/data/bankPending.ts');
+ const r=await setup();
+ const debit={reference:null,date:day,label:'To EUR Pocket',cents:-100,metadata:{}};
+ const another={...debit,label:'Dépense véritable',cents:-100};
+ const p={status:'complete',observedAt:'2026-12-25T10:00:00Z',rows:[debit,another]};
+ const a={...avail(100000,[e(-100)]),institution:'Revolut',pendingRead:p};
+ await r.importStatement(a);const d=await r.loadAll();
+ d.bankMovementRules=[{id:'rule',accountId:id,label:'To EUR',direction:'out',kind:'to-eur-prefix'}];
+ assert.equal(pendingDisplay(d).find(x=>x.label===debit.label).ignored,true);
+ assert.equal(pendingDisplay(d).find(x=>x.label===another.label).ignored,false);
+ assert.equal(pendingDisplay(d).length,2);
+ for(const bad of [{...p,rows:[{...debit,cents:.5}]},{...p,rows:[{...debit,date:'2026-02-31'}]},{...p,rows:[{...debit,reference:'R'.repeat(43)},{...debit,reference:'R'.repeat(43)}]}])assert.throws(()=>validatePendingRead(bad));
+});

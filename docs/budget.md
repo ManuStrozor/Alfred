@@ -25,5 +25,9 @@
 ## Classification et projection
 `budgetDistribution` agrège catégories Besoins, Envies, Épargne, Dette, À classer si nécessaire, Reste ; une opération et sa pochette ne doivent pas être comptées deux fois. `estimatePurchase` simule sans écrire. `monthlyAnalysis`, `portfolioOutlook`, `remainingCashflows` séparent réel, prévisions et occurrences rapprochées ; horizon UI 1–24 mois. Les prévisions déjà rapprochées ne doivent pas doubler les opérations réelles. Comptes d'épargne réels traités à part.
 
+
+### En attente (0.11.0)
+Une opération PDNG n'est pas une dépense/revenu confirmé et ne consomme pas la provision. Le solde disponible ITAV/CLAV peut déjà retenir l'autorisation ; ne pas la déduire une seconde fois. Avec un solde comptabilisé ITBD/CLBD, le montant provisoire est visible mais pas anticipé dans ce solde, signalé dans le relevé. Pour XPCD/OTHR, aucune hypothèse de liquidité ou de débit ajouté. Le passage réel à BOOK déclenche classement, rapprochement et consommation habituels. Le reste à vivre conserve son modèle existant.
+
 ## Tests
 [salary-budget.test.mjs](../mobile/tests/salary-budget.test.mjs), [monthly.test.mjs](../mobile/tests/monthly.test.mjs), [provisions.test.mjs](../mobile/tests/provisions.test.mjs), [calendar.test.mjs](../mobile/tests/calendar.test.mjs), [goals.test.mjs](../mobile/tests/goals.test.mjs), [envelopes.test.mjs](../mobile/tests/envelopes.test.mjs), [daily-budget.test.mjs](../mobile/tests/daily-budget.test.mjs), [budget-distribution.test.mjs](../mobile/tests/budget-distribution.test.mjs), [expense-estimate.test.mjs](../mobile/tests/expense-estimate.test.mjs), [parity.test.mjs](../mobile/tests/parity.test.mjs). Rejouer : changement de jour sans réseau, paie avancée, double confirmation, échéance hebdo/annuelle et simulation sans mutation.

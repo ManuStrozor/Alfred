@@ -39,5 +39,9 @@ Le bouton Renouveler révoque la session ciblée, puis démarre un nouveau conse
 - `NO_SESSION` : renouvellement individuel après confirmation ; `ACCOUNT_NOT_LINKED` : vérifier côté portail (utilisateur).
 - Distinguer déconnexion bancaire et oubli clé locale et suppression locale (voir [Sécurité](securite.md)).
 
+
+## Opérations en attente (0.11.0)
+Le client demande `pendingVersion:1` avec le sync courant (pas l'historique personnalisé). Après le relevé BOOK, le Worker lit séparément `transaction_status=PDNG`, sans imposer de date comptable ni de période historique ; l'API applique sa portée par défaut. Pagination bornée identique (35 pages, 3000 lignes, curseurs distincts), consentement et cooldown communs, aucune interrogation de fond. Les anciens clients ne déclenchent pas cette lecture. `pendingRead` retourne soit un instantané complet daté, soit un état indisponible/incomplet sans corps fournisseur. Une erreur PDNG ne bloque pas BOOK ni le solde. Les banques qui n'exposent pas de PDNG ne garantissent pas la visibilité de leurs autorisations. Réf. officielle [transactions](https://enablebanking.com/docs/api/reference/#get-account-transactions) et [FAQ](https://enablebanking.com/docs/faq/#are-there-unique-identifiers-for-transactions).
+
 ## Tests
 [worker.test.mjs](../bank-worker/tests/worker.test.mjs), [balance-selection.test.mjs](../bank-worker/tests/balance-selection.test.mjs), [classification-metadata.test.mjs](../bank-worker/tests/classification-metadata.test.mjs), [workerd-compat-test.mjs](../bank-worker/tests/workerd-compat-test.mjs), [live-bank.test.mjs](../mobile/tests/live-bank.test.mjs), [bank-return.test.mjs](../mobile/tests/bank-return.test.mjs). Les banques et comptes de test sont fictifs. L'autorisation bancaire réelle, ouverture automatique Android et valeur remontée ne sont validées que sur téléphone par le propriétaire.

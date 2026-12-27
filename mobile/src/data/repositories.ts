@@ -26,6 +26,8 @@ import type { MonthlyRenewal } from './monthly.ts';
 import type {ReconcileState,ObservationGap} from './bankReconcile.ts';
 export type BankBalanceReference={amountCents:number;asOf:string;observedAt:string;balanceType:'ITAV'|'CLAV'|'ITBD'|'CLBD'|'XPCD'|'OTHR';referenceDateKnown?:boolean};
 export interface AlfredData {
+  /** Provisional bank snapshots; deliberately outside transactions and forecasts. */
+  bankPending?:Record<string,import('./bankPending.ts').PendingSnapshot>;
   bankBalanceReferences?:Record<string,BankBalanceReference>;
   bankReconciliation?:Record<string,ReconcileState>;
   bankReferenceGaps?:Record<string,{from:string;to:string;missing:number;ambiguous:number;withheld:number;observationGap?:ObservationGap}>;

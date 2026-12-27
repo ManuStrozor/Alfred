@@ -3,8 +3,8 @@ import type { Transaction } from '../domain/types.ts';
 
 /** Explicitly limited to the currently observed provider name. No guesses based
  * on amount, payment type TRANSFER, or a loosely matching transaction label. */
-export function canClassifyPocketMovement(d:AlfredData,t:Transaction) {
-  return t.source==='bank'&&t.status==='booked'&&t.amountCents!==0&&
+export function canClassifyPocketMovement(d:AlfredData,t:Transaction,allowPending=false) {
+  return t.source==='bank'&&(t.status==='booked'||allowPending&&t.status==='pending')&&t.amountCents!==0&&
     d.accounts.some(a=>a.id===t.accountId&&!a.archivedAt&&a.institution?.trim().toLowerCase()==='revolut');
 }
 
@@ -25,8 +25,8 @@ export function toEurCandidates(d:AlfredData,accountId:string) {
   const restored=new Set(d.bankMovementIncludedIds??[]);
   return d.transactions.filter(t=>t.accountId===accountId&&canClassifyPocketMovement(d,t)&&toEurCandidate(t)&&!restored.has(t.id));
 }
-export function matchingMovementRule(d:AlfredData,t:Transaction) {
-  if(!canClassifyPocketMovement(d,t))return undefined;
+export function matchingMovementRule(d:AlfredData,t:Transaction,allowPending=false) {
+  if(!canClassifyPocketMovement(d,t,allowPending))return undefined;
   const rules=d.bankMovementRules?.filter(r=>r.accountId===t.accountId&&r.direction===bankMovementDirection(t.amountCents))??[];
   return rules.find(r=>r.kind==='exact'&&specificMovementLabel(t.label)&&r.label===t.label)??
     rules.find(r=>r.kind==='to-eur-prefix'&&r.label==='To EUR'&&toEurCandidate(t));

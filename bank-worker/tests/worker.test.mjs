@@ -236,3 +236,25 @@ test('already closed consent can be disconnected, unknown 401 on a non-delete re
  assert.equal((await(await f.call('revoke',{institution:f.bank,protocol:2})).json()).connections.length,0);
  fail=true;assert.deepEqual(await(await f.call('begin',{bank:f.bank,protocol:2})).json(),{error:'PROVIDER_401'});
 });
+
+test('opt-in pending snapshot separate from BOOK, pagination, missing date, stable references and old clients',async()=>{
+ const f=fixture(),base=f.obj.context.bind(f.obj);let unavailable=false,incomplete=false,calls=0;
+ f.obj.context=()=>{const c=base(),old=c.transport;c.transport=async(url,opt)=>{
+ const u=new URL(url);if(u.searchParams.get('transaction_status')!=='PDNG')return old(url,opt);
+ calls++;assert.equal(u.searchParams.get('date_from'),null);assert.equal(u.searchParams.get('date_to'),null);
+ if(unavailable)return new Response('private failure',{status:422});
+ const row={status:'PDNG',entry_reference:'01',transaction_date:f.calls.find(x=>x[3]?.includes('transaction_status=BOOK'))?.[3]&&new Date().toISOString().slice(0,10),transaction_amount:{currency:'EUR',amount:'18.0000'},credit_debit_indicator:'DBIT',remittance_information:['Courses'],transaction_id:'PRIVATE_TEMP'};
+ if(!u.searchParams.get('continuation_key'))return Response.json({transactions:[row,{...row,entry_reference:undefined,transaction_date:undefined,transaction_amount:{amount:'2.00',currency:'EUR'},credit_debit_indicator:'CRDT'}],continuation_key:'pending-page2'});
+ assert.equal(u.searchParams.get('continuation_key'),'pending-page2');
+ return Response.json({transactions:incomplete?[{...row,transaction_amount:{currency:'USD',amount:'3.00'}}]:[{...row,entry_reference:'same-duplicated'},{...row,entry_reference:'same-duplicated'}]});
+ };return c};
+ const modern=(a,arg={})=>f.call(a,{protocol:2,...arg});await modern('begin',{bank:f.bank});await f.ret(f.calls.find(x=>x[0]==='/auth')[2].state);
+ const state=await(await modern('finish')).json(),key=state.connections[0].accounts[0].key;
+ const opts={key,institution:f.bank,balanceMode:'available',metadata:true,referenceGap:true,reconcileVersion:3};
+ const legacy=await(await modern('sync',opts)).json();assert.equal(legacy.pendingRead,undefined);assert.equal(calls,0);
+ const fresh=await(await modern('sync',{...opts,pendingVersion:1})).json();
+ assert.equal(fresh.pendingRead.status,'complete');assert.equal(fresh.pendingRead.rows.length,4);assert.equal(fresh.pendingRead.rows[0].reference,fresh.observations[0].reference);
+ assert.deepEqual(fresh.pendingRead.rows.map(r=>r.cents),[-1800,200,-1800,-1800]);assert.deepEqual(fresh.pendingRead.rows.slice(1).map(r=>r.reference),[null,null,null]);assert.equal(fresh.pendingRead.rows[1].date,null);assert.ok(!JSON.stringify(fresh).includes('PRIVATE_TEMP'));assert.equal(fresh.balance,legacy.balance);assert.equal(calls,2);
+ for(const x of ['unavailable','incomplete']){unavailable=x==='unavailable';incomplete=x==='incomplete';const partial=await(await modern('sync',{...opts,pendingVersion:1})).json();assert.equal(partial.balance,legacy.balance);assert.equal(partial.observations.length,legacy.observations.length);assert.equal(partial.pendingRead.status,'unavailable');assert.equal(partial.pendingRead.reason,x);assert.equal(partial.pendingRead.rows,undefined);}
+ const before=calls;const date=new Date().toISOString().slice(0,10);const history=await(await modern('history',{key,institution:f.bank,from:date,to:date,reconcileVersion:3,pendingVersion:1})).json();assert.equal(history.pendingRead,undefined);assert.equal(calls,before);
+});
