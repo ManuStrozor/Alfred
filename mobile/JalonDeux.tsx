@@ -305,9 +305,9 @@ function SalaryCredit({tx,data,day,save,saving,prefs,initialOpen=false}:{tx:Tran
  {open?<><Text>Confirme que ce crédit est ta paie. Aucun crédit bancaire ne sera ajouté.</Text>
  <Field label="Jour habituel de paie (1–31)" numeric value={anchor} set={setAnchor}/>
  {preview&&<><Text style={s.label}>{budgetMonthLabel(preview.month+'-01',null)} · {frenchDate(preview.day)} → {frenchDate(addDays(preview.until,-1))}</Text>
- {preview.kind==='already'?<Text style={s.note}>Période déjà provisionnée, pas de double réservation.</Text>:<><Text style={s.note}>Renouvelle les pochettes mensuelles sur cette période. Les dépenses après la paie restent comptées ; les débits déjà importés le même jour restent dans la période précédente.</Text>{preview.event?.annual?.map(a=><Text key={a.id}>{data.pockets.find(p=>p.id===a.id)?.name??'Annuel'} : +{formatEUR(a.amount)} mis de côté</Text>)}<Text style={s.label}>Disponible après : {formatEUR(preview.available)}</Text></>}
+ {preview.kind==='already'?<Text style={s.note}>Période déjà provisionnée, pas de double réservation.</Text>:preview.kind==='repair'?<><Text style={s.note}>Corrige la date de départ à celle du crédit. Les provisions déjà effectuées sont conservées et les dépenses de la période recalculées.</Text><Text style={s.label}>Disponible après : {formatEUR(preview.available)}</Text></>:<><Text style={s.note}>Renouvelle les pochettes mensuelles sur cette période. Les dépenses après la paie restent comptées ; les débits déjà importés le même jour restent dans la période précédente.</Text>{preview.event?.annual?.map(a=><Text key={a.id}>{data.pockets.find(p=>p.id===a.id)?.name??'Annuel'} : +{formatEUR(a.amount)} mis de côté</Text>)}<Text style={s.label}>Disponible après : {formatEUR(preview.available)}</Text></>}
  </>}{err&&<Text style={s.warn}>{err}</Text>}
- <Button label="Confirmer la paie et les provisions" disabled={saving||!valid||!preview} onPress={async()=>{if(await save(r=>confirmLinkedSalary(r,tx.id,tx.accountId,day,v),'Paie associée ; provisions actualisées.'))setOpen(false)}}/>
+ <Button label={preview?.kind==='repair'?'Confirmer la correction':'Confirmer la paie et les provisions'} disabled={saving||!valid||!preview} onPress={async()=>{if(await save(r=>confirmLinkedSalary(r,tx.id,tx.accountId,day,v),'Paie associée ; provisions actualisées.'))setOpen(false)}}/>
  <Link label="Annuler" run={()=>setOpen(false)}/></>:<Link label={linked?'Gérer ma paie et les provisions':'Associer à ma paie'} run={()=>{setAnchor(String(prefs.paydaySchedule?.accountId===tx.accountId?prefs.paydaySchedule.dayOfMonth:Number(tx.date.slice(8))));setOpen(true)}}/>}
  </View>;
 }
@@ -395,16 +395,27 @@ function PayPeriod({row,data,day,save,saving,prefs}:Shared&{prefs:BudgetPrefs}) 
   const lines=monthly.map(p=>({p,...envelopeFigures(data,p,day)}));
   const upgrade=latest&&!latest.until&&latest.month===month;
   const blocked=!upgrade&&!!latest&&(latest.month>=month||latest.day>=day);
+  let linkedPreview:ReturnType<typeof previewSalaryAssociation>|undefined,linkedError='';
+  const linkedId=prefs.paydaySchedule?.accountId===accountId?prefs.paydaySchedule.linkedCreditId:undefined;
+  const linkedCredit=linkedId?eligibleSalaryCredit(data,accountId,linkedId,day):undefined;
+  if(linkedCredit&&configured){try{linkedPreview=previewSalaryAssociation(data,linkedCredit.id,accountId,day,configured);}catch(e){linkedError=(e as Error).message;}}
   let after=data,err='';
-  if(mode==='preview'&&!blocked)try{const e=planMonthly(data,accountId,day,month,until);if(e)after={...data,renewals:[...(data.renewals??[]).filter(x=>x.month!==e.month||x.accountId!==accountId),e]};}catch(e){err=(e as Error).message;}
+  if(mode==='preview'&&!blocked&&!linkedPreview)try{const e=planMonthly(data,accountId,day,month,until);if(e)after={...data,renewals:[...(data.renewals??[]).filter(x=>x.month!==e.month||x.accountId!==accountId),e]};}catch(e){err=(e as Error).message;}
   const newAvailable=reservationView(after,accountId,day).unallocatedCents;
   return <View style={s.card}><Text style={s.heading}>De paie à paie · {row.account.name}</Text>
     {latest&&<Text>Période confirmée : {monthLabel(latest.month)}.</Text>}
     {mode==='closed'?<>
-      {!!(monthly.length+dated.length+goals.length)&&<Button label="Ma paie est arrivée" disabled={saving||(!!latest?.until&&latest.day===day)} onPress={()=>{choose(inferFundsMonth(day));changeUntil(defaultUntil);setMode('preview')}}/>}
+      {!!(monthly.length+dated.length+goals.length)&&<Button label={linkedPreview?.kind==='repair'?'Corriger la date de paie':'Ma paie est arrivée'} disabled={saving||linkedPreview?.kind==='already'||(!linkedPreview&&!!latest?.until&&latest.day===day)} onPress={()=>{choose(inferFundsMonth(day));changeUntil(defaultUntil);setMode('preview')}}/>}
       {latest&&!latest.until&&!!dated.length&&<Link label="Provisionner la paie déjà confirmée" run={()=>{choose(latest.month);changeUntil(defaultUntil);setMode('preview')}}/>}
       {latest&&<Link label="Annuler la dernière confirmation" run={()=>setMode('undo')} disabled={saving}/>}
+    </>:mode==='preview'&&linkedPreview?<>
+      <Text style={s.label}>{monthLabel(linkedPreview.month)} · {frenchDate(linkedPreview.day)} → {frenchDate(addDays(linkedPreview.until,-1))}</Text>
+      <Text>{linkedPreview.kind==='repair'?'Corrige la date de départ sur le crédit associé, sans renouveler les provisions.':'Renouvelle les pochettes à la date du crédit associé à ta paie.'}</Text>
+      <Text style={s.label}>Disponible après : {formatEUR(linkedPreview.available)}</Text>
+      <Button label={linkedPreview.kind==='repair'?'Confirmer la correction':'Confirmer le renouvellement'} disabled={saving||linkedPreview.kind==='already'} onPress={async()=>{if(configured&&linkedCredit&&await save(r=>confirmLinkedSalary(r,linkedCredit.id,accountId,day,configured),'Paie actualisée, solde bancaire inchangé.'))setMode('closed');}}/>
+      <Link label="Annuler" disabled={saving} run={()=>setMode('closed')}/>
     </>:mode==='preview'?<>
+      {linkedError&&<Text style={s.note}>Le crédit précédemment associé ne peut pas ouvrir cette période. Associe la nouvelle opération de paie ou confirme une période manuelle.</Text>}
       <Text style={s.label}>Quel mois cette paie finance-t-elle ?</Text>
       <View style={s.chips}>{[current,next].map(m=><Radio key={m} label={monthLabel(m)} selected={month===m} disabled={saving} run={()=>choose(m)}/>)}</View>
       <Field label="Prochaine paie prévue (AAAA-MM-JJ)" value={until} set={changeUntil}/>

@@ -75,9 +75,24 @@ export function previewSalaryAssociation(data:AlfredData,id:string,accountId:str
  let until=dateInMonth(monthKeyOf(credit.date),dayOfMonth);
  if(credit.date>=addDays(until,-10))until=dateInMonth(addMonths(monthKeyOf(until),1),dayOfMonth);
  const month=monthKeyOf(until);
- const prior=(data.renewals??[]).find(e=>e.accountId===accountId&&(e.salaryCreditId===id||e.month===month||e.day===credit.date));
+ const events=(data.renewals??[]).filter(e=>e.accountId===accountId);
+ const matches=events.filter(e=>e.salaryCreditId===id||e.month===month||e.day===credit.date);
+ if(matches.length>1)throw Error('Plusieurs périodes correspondent : vérifie la paie associée.');
+ const prior=matches[0];
+ if(prior?.salaryCreditId&&prior.salaryCreditId!==id)throw Error('Cette période est déjà liée à une autre paie.');
  if(prior?.until&&prior.until<=day)throw Error('Cette paie est historique : les provisions passées restent inchangées.');
- if(prior?.until)return {schedule,event:null,kind:'already' as const,month:prior.month,until:prior.until,day:prior.day,available:reservationView(data,accountId,day).unallocatedCents};
+ if(prior?.until){
+   if(prior.day===credit.date)return {schedule,event:null,kind:'already' as const,month:prior.month,until:prior.until,day:prior.day,available:reservationView(data,accountId,day).unallocatedCents};
+   if(prior.month!==month||credit.date>prior.day||prior.day>day||data.bankHistoryOnlyIds?.includes(id)||credit.date<(data.accounts.find(a=>a.id===accountId)?.openingDate??credit.date)||events.some(e=>e!==prior&&(e.month>=prior.month||e.day>=credit.date)))throw Error('Cette paie ne peut pas corriger la période actuelle sans toucher à son historique.');
+   // Rebase monthly opening snapshots without funding any pocket again.
+   // Preserve the actual confirmation timestamp and already reserved annual/goal amounts.
+   const event={...prior,day:credit.date,salaryCreditId:id,provisionedOn:prior.provisionedOn??prior.day,
+     provisionPreviousToday:prior.provisionPreviousToday??prior.previousToday,
+     previousToday:data.transactions.filter(t=>t.accountId===accountId&&t.date===credit.date&&t.amountCents<0).map(t=>t.id),
+     pockets:prior.pockets.map(p=>{const raw=rawFunding(data,p.id,credit.date);return {...p,rawFunding:raw,target:assertCents(p.target-p.rawFunding+raw)};})};
+   const after={...data,renewals:(data.renewals??[]).map(e=>e===prior?event:e)};
+   return {schedule,event,kind:'repair' as const,month:prior.month,until:prior.until,day:credit.date,available:reservationView(after,accountId,day).unallocatedCents};
+ }
  const isCurrent=until>day&&!data.bankHistoryOnlyIds?.includes(id)&&credit.date>=(data.accounts.find(a=>a.id===accountId)?.openingDate??credit.date)&&!data.renewals?.some(e=>e.accountId===accountId&&(e.day>credit.date||e.month>month));
  if(!isCurrent)throw Error('Cette opération ne correspond pas au cycle actuel : les provisions passées ne seront pas recréées.');
  const event=planMonthly(data,accountId,prior?.day??credit.date,prior?.month??month,until,{id,confirmedOn:day});

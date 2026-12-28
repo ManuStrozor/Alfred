@@ -413,7 +413,7 @@ export class SqliteAlfredRepository implements AlfredRepository {
     });
   }
   private async insertPeriod(e:MonthlyRenewal) {
-    await this.db.runAsync('INSERT INTO envelope_periods(account_id,month,day,snapshot) VALUES(?,?,?,?) ON CONFLICT(account_id,month) DO UPDATE SET snapshot=excluded.snapshot',
+    await this.db.runAsync('INSERT INTO envelope_periods(account_id,month,day,snapshot) VALUES(?,?,?,?) ON CONFLICT(account_id,month) DO UPDATE SET day=excluded.day,snapshot=excluded.snapshot',
       [e.accountId,e.month,e.day,JSON.stringify(e)]);
   }
   async confirmMonthly(accountId:string,day:string,month:string) {
