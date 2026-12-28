@@ -19,7 +19,7 @@ export function suggestions(name:string):string[] {
 export { envelopeFigures } from './monthly.ts';
 import { envelopeFigures } from './monthly.ts';
 export type EnvelopeForm={id:string;name:string;budget:number;frequency:BudgetFrequency;words:string[];calendarRule?:string;icon?:string;color?:string};
-export async function saveEnvelope(r:AlfredRepository,accountId:string,form:EnvelopeForm,day:string,isNew:boolean) {
+export async function saveEnvelope(r:AlfredRepository,accountId:string,form:EnvelopeForm,day:string,isNew:boolean,preferencesJson?:string) {
   if(!form.name.trim()||!form.id||assertCents(form.budget)<0||!Object.hasOwn(rhythm,form.frequency))throw Error('Vérifie le nom, le budget et la fréquence.');
   if(form.calendarRule!==undefined&&!validRule(form.calendarRule,form.frequency))throw Error('Choisis un jour de renouvellement valide.');
   if(form.icon!==undefined&&!validSymbol(form.icon)||form.color!==undefined&&!validColor(form.color))throw Error('Apparence de la pochette invalide.');
@@ -42,7 +42,7 @@ export async function saveEnvelope(r:AlfredRepository,accountId:string,form:Enve
   const event=isNew?fundNewAnnual(d,p,day):null;
   const draft={...d,renewals:event?d.renewals?.map(e=>e.accountId===event.accountId&&e.month===event.month?event:e):d.renewals,pockets:[...d.pockets.filter(x=>x.id!==p.id),p],allocations:adjustment?[...d.allocations,adjustment]:d.allocations};
   assertCents(form.budget-spent);euroPortfolio(draft,day);
-  await r.saveEnvelope(p,isNew,adjustment,day);
+  await r.saveEnvelope(p,isNew,adjustment,day,preferencesJson);
 }
 export type Choice=string|null|'auto';
 export function resolveEnvelope(pockets:Pocket[],accountId:string,label:string,category:string,choice:Choice){

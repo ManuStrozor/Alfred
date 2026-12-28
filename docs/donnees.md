@@ -43,3 +43,8 @@ Les règles `operationMatchers`, les identifiants en revue `matchingReviewIds` e
 
 ### 0.12.4 : préférences d’affichage
 `budgetRhythm` et `mainAccountId` sont validés dans app_preferences existant, sans nouveau schéma ni migration destructive. Le compte principal supprimé est retiré du JSON ; toutes les allocations, journaux de paie et transactions des comptes conservés restent inchangés. Retrait de Tâches : aucun effacement des anciennes données.
+
+
+### 0.13.0 — Préférences d’interface séparées
+`uiProfile` est une clé JSON versionnée dans les préférences locales, validée strictement par [uiProfile.ts](../mobile/src/design/uiProfile.ts) et [dailyBudget.ts](../mobile/src/data/dailyBudget.ts). Si absente/invalide, les quatre champs historiques d’apparence servent à construire Alfred actuel. Le patch ne modifie ni règles métier, ni autres clés connues/inconnues, ni les tables de données ; reset limité au profil.
+`saveEnvelope` (mémoire et SQLite) accepte un JSON de préférences préparé via `pocketRulePreferences` uniquement lorsque la règle choisie à la création/édition change. En SQLite l’enregistrement pochette/objectif, allocation/provision existantes et règle est transactionnel. Le test de rollback simule une écriture de préférence refusée ; aucun schéma modifié.

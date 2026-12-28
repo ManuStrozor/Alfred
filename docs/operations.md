@@ -36,3 +36,7 @@ Catégorie utilisateur : `transactions.category_id` local, indépendante de la r
 
 ### 0.12.4 : catégories organisées
 `groupedCategories` affiche un catalogue proposé par thèmes (Logement, Vie quotidienne, Transport, Santé, Loisirs, Famille, Finances, Revenus, Autres) et les catégories personnalisées. La saisie libre et les anciennes valeurs exactes restent valides ; pas de doublon prédéfini pour une valeur existante qui diffère seulement par casse. Les filtres de relevé regroupent les catégories réellement utilisées et les rapprochements conservent leurs données. Ce catalogue n’est pas un mapping automatique banque/règle/pochette.
+
+
+### 0.13.0 — Entrées contextuelles
+Tout afficher depuis l’accueil sélectionne explicitement tous les comptes ; une récente sélectionne compte et ID d’opération (y compris attente), vue ciblée puis Tout le relevé. Règles et vérifications fournit les quatre destinations sans fusionner les décisions ; l’identité bancaire reste accessible par ce hub. Sélecteur et retour suivent la provenance. Aucune modification du rapprochement, des contrats bancaires, ni de l'import.

@@ -46,3 +46,7 @@ Le relevé AIS ne fournit que des dates civiles. « Compter dans la période en 
 
 ### 0.12.4 : rythme et détail du cycle
 La préférence locale `budgetRhythm` Jour/Semaine ne change ni solde, ni provisions, ni seuils de météo, ni objectif quotidien. La semaine est un rythme moyen de sept jours, même si moins de sept jours restent, pas une autorisation de dépense supplémentaire. `rhythmRate` transforme uniquement les montants présentés. `budgetDistribution.ruleDetails` ventile chaque règle du compte en parts exclusives : pochettes avec réserve restante et dépense assignée, catégories uniquement pour les dépenses hors pochettes, non catégorisé si absent. La règle explicite d’opération prime toujours. Les parts totalisent exactement la règle ; un déficit reste hors cercle. L’annuel présente `annualOutlook.reserved` (provisions confirmées + reliquat historique encore affecté), rapporté à l’objectif annuel, jamais une projection de paie future.
+
+
+### 0.13.0 — Présentation uniquement
+Calculs de `reservationView`, météo, donut, provisions et prévisions inchangés. La météo précise le compte auquel elle s’applique ; le lien du donut vers Pochettes transmet exactement son compte. Les profils peuvent masquer/réordonner les blocs d'accueil, pas changer les calculs. La correction séparée des dépenses prévues et de leur règle budgétaire reste suspendue. La règle des pochettes/objectifs est disponible dès la création, sauvegardée atomiquement avec l’enveloppe ; l’ancien chemin de modification reste accessible.

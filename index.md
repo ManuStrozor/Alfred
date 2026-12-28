@@ -1,12 +1,15 @@
 # Alfred — index de connaissance du projet
 
-**Entrée pour humains et IA.** Application Android de gestion budgétaire personnelle. Deux générations coexistent : Android autonome (prioritaire sur `android/alfred-build`) et ancienne Web App Google Apps Script (GAS, historique). Ne pas confondre leurs modèles, écrans ni workflows.
+**Entrée pour humains et IA.** 0.13.0 : parcours contextualisés et profil de présentation local ; [deltas de parcours](docs/parcours/index.md) et [interface](docs/interface.md). Application Android de gestion budgétaire personnelle. Deux générations coexistent : Android autonome (prioritaire sur `android/alfred-build`) et ancienne Web App Google Apps Script (GAS, historique). Ne pas confondre leurs modèles, écrans ni workflows.
 
 ## Lire seulement ce qui concerne la tâche
 
 | Secteur / symptôme | Fiche de référence |
 |---|---|
 | Point d'entrée, composants, héritage GAS | [Architecture](docs/architecture.md) |
+| Parcours exécutés Android 0.12.4, états, variantes, tests et limites | [Cartographie des parcours](docs/parcours/index.md) |
+| Propositions non implémentées : simplification, personnalisation, widgets Android à terme | [Étude UX](docs/parcours/personnalisation.md) |
+| Préparer un connecteur IA sécurisé (prospective, pas de fournisseur ni d'envoi approuvé) | [Étude connecteur IA](docs/parcours/connecteur-ia.md) |
 | Actualisation après action, invalidation, changement de jour, matrice des dérivés | [Actualisation locale](docs/actualisation-locale.md) |
 | SQLite, migration, intégrité, suppression | [Données](docs/donnees.md) |
 | Budget, paie, météo, pochettes, renouvellements, objectifs | [Budget et provisions](docs/budget.md) |

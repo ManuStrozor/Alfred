@@ -37,3 +37,7 @@ Ce registre est orienté invariants et reprise, non une transcription de convers
 ### Workflow et choix 0.12.4
 - Regrouper les retours et attendre un feu vert explicite de Manu avant de lancer le développement du lot ; valider une idée ne lance pas les travaux. L’approbation de signature APK et l’autorisation du Worker restent séparées.
 - Rythme Jour/Semaine : affichage uniquement. Donut détaillé exclusif par compte/règle. Compte principal : préférence de consultation, indépendante de la paie et du budget. Fonction Tâches retirée de l’APK active sans destruction des données historiques. Worker inchangé.
+
+
+### Alfred 0.13.0 — Feu vert 28/12/2026
+Intégrer l’audit des 39 parcours (branche documentaire `docs/audit-parcours-0.12.4`, commit d38c7204), simplifier les entrées/navigation et permettre une personnalisation locale réversible sans altérer les calculs ni le contrat bancaire. Le profil par défaut reproduit les réglages hérités ; profils Essentiel, Analytique, Sur mesure. Aucune intégration IA ni widgets système ; correction de réservation/classification des prévisions explicitement suspendue. Pas de sauvegarde générale ajoutée. Validation téléphone après build/signature protégée. Ne pas confondre avec les anciens écrans.

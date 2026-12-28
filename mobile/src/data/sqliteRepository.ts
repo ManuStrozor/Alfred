@@ -429,12 +429,13 @@ export class SqliteAlfredRepository implements AlfredRepository {
       await this.db.runAsync('DELETE FROM envelope_periods WHERE account_id=? AND month=?',[accountId,month]);
     });
   }
-  async saveEnvelope(p:Pocket,isNew:boolean,adjustment?:PocketAllocation,editDay?:string) {
+  async saveEnvelope(p:Pocket,isNew:boolean,adjustment?:PocketAllocation,editDay?:string,preferencesJson?:string) {
     validatePocket(p); if(adjustment) validatePocketAllocation(adjustment);
     await this.db.withTransactionAsync(async()=>{
       if(!isNew&&editDay){const d=await this.loadAll(),old=d.pockets.find(x=>x.id===p.id);if(old)for(const e of retimeAnnual(d,old,p,editDay))await this.insertPeriod(e);}
       if(isNew){await this.insertPocket(p);if(editDay){const e=fundNewAnnual(await this.loadAll(),p,editDay);if(e)await this.insertPeriod(e);}} else await this.updatePocket(p);
       if(adjustment) await this.insertAllocation(adjustment);
+      if(preferencesJson!==undefined)await this.setPreferencesJson(preferencesJson);
     });
   }
   async updateAllocation(allocation: PocketAllocation): Promise<void> {

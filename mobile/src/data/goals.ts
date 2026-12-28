@@ -19,7 +19,7 @@ export function goalProgress(d:AlfredData,p:Pocket,day:string,projectedPay?:stri
 }
 
 export type GoalInput={id:string;name:string;target:number;step:number;saved:number;words:string[];icon?:string;color?:string};
-export async function saveGoal(r:AlfredRepository,accountId:string,input:GoalInput,day:string,isNew:boolean){
+export async function saveGoal(r:AlfredRepository,accountId:string,input:GoalInput,day:string,isNew:boolean,preferencesJson?:string){
   if(!input.id||!input.name.trim()||assertCents(input.target)<=0||assertCents(input.step)<0||assertCents(input.saved)<0)throw Error('Vérifie le nom, la cible et les montants.');
   if(input.icon!==undefined&&!validSymbol(input.icon)||input.color!==undefined&&!validColor(input.color))throw Error('Apparence de la pochette invalide.');
   const d=await r.loadAll(),view=reservationView(d,accountId,day),old=view.pockets.find(p=>p.id===input.id);
@@ -33,5 +33,5 @@ export async function saveGoal(r:AlfredRepository,accountId:string,input:GoalInp
   const delta=assertCents(input.saved-prior);
   const adjustment=delta?{id:newId('allocation'),pocketId:p.id,date:day,amountCents:delta,source:'manual' as const,note:'Ajustement de l’objectif'}:undefined;
   euroPortfolio({...d,pockets:[...d.pockets.filter(x=>x.id!==p.id),p],allocations:adjustment?[...d.allocations,adjustment]:d.allocations},day);
-  await r.saveEnvelope(p,isNew,adjustment,day);
+  await r.saveEnvelope(p,isNew,adjustment,day,preferencesJson);
 }

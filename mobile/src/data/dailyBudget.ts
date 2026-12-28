@@ -17,7 +17,8 @@ export type BudgetRhythm='day'|'week';
 export const rhythmDays=(unit:BudgetRhythm|undefined)=>unit==='week'?7:1;
 /** Rate for display only; never used in balance, weather or goal arithmetic. */
 export const rhythmRate=(daily:number,unit:BudgetRhythm|undefined)=>Math.floor(daily*rhythmDays(unit));
-export type BudgetPrefs=Partial<MatchingPrefs>&{mainAccountId?:string;budgetRhythm?:BudgetRhythm;dailyGoalEuros:number;forecastHorizonMonths:number;lightTheme?:boolean;hideAmounts?:boolean;hideNavLabels?:boolean;transLimit?:number;pocketRules?:Record<string,BudgetRule>;operationRules?:Record<string,BudgetRule>;hiddenAccountIds?:string[];duplicateSavingsIds?:string[];paydaySchedule?:PaydaySchedule};
+import {validUiProfile,type UiProfile} from '../design/uiProfile.ts';
+export type BudgetPrefs=Partial<MatchingPrefs>&{uiProfile?:UiProfile;mainAccountId?:string;budgetRhythm?:BudgetRhythm;dailyGoalEuros:number;forecastHorizonMonths:number;lightTheme?:boolean;hideAmounts?:boolean;hideNavLabels?:boolean;transLimit?:number;pocketRules?:Record<string,BudgetRule>;operationRules?:Record<string,BudgetRule>;hiddenAccountIds?:string[];duplicateSavingsIds?:string[];paydaySchedule?:PaydaySchedule};
 export function validPaydaySchedule(s:unknown):s is PaydaySchedule {
  const v=s as PaydaySchedule|null;return !!v&&typeof v.accountId==="string"&&!!v.accountId&&Number.isInteger(v.dayOfMonth)&&v.dayOfMonth>=1&&v.dayOfMonth<=31&&(v.linkedCreditId===undefined||typeof v.linkedCreditId==="string");
 }
@@ -31,6 +32,7 @@ export function budgetPrefs(json:string|null):BudgetPrefs{
  if(typeof x.forecastHorizonMonths==='number'&&Number.isInteger(x.forecastHorizonMonths)&&x.forecastHorizonMonths>=1&&x.forecastHorizonMonths<=24)v.forecastHorizonMonths=x.forecastHorizonMonths;
  if(x.budgetRhythm==='day'||x.budgetRhythm==='week')v.budgetRhythm=x.budgetRhythm;
  if(typeof x.mainAccountId==='string'&&x.mainAccountId.length>0&&x.mainAccountId.length<200)v.mainAccountId=x.mainAccountId;
+ if(validUiProfile(x.uiProfile))v.uiProfile=x.uiProfile;
  if(typeof x.lightTheme==="boolean")v.lightTheme=x.lightTheme;
  if(typeof x.hideAmounts==="boolean")v.hideAmounts=x.hideAmounts;
  if(typeof x.hideNavLabels==="boolean")v.hideNavLabels=x.hideNavLabels;
@@ -43,6 +45,7 @@ export function budgetPrefs(json:string|null):BudgetPrefs{
  const matching=matchingPrefs(x);if(matching.operationMatchers.length)v.operationMatchers=matching.operationMatchers;if(matching.matchingReviewIds.length)v.matchingReviewIds=matching.matchingReviewIds;if(matching.operationCategories.length)v.operationCategories=matching.operationCategories;return v;
 }
 export async function saveBudgetPrefs(r:AlfredRepository,patch:Partial<BudgetPrefs>){
+ if(patch.uiProfile!==undefined&&!validUiProfile(patch.uiProfile))throw Error('Profil de présentation invalide.');
  if(patch.budgetRhythm!==undefined&&patch.budgetRhythm!=='day'&&patch.budgetRhythm!=='week')throw Error('Rythme budgétaire invalide.');
  if(patch.mainAccountId!==undefined&&(typeof patch.mainAccountId!=='string'||!patch.mainAccountId||patch.mainAccountId.length>=200||!(await r.loadAll()).accounts.some(a=>a.id===patch.mainAccountId&&!a.archivedAt&&a.currency==='EUR'&&a.type==='checking')))throw Error('Compte principal invalide.');
  if(patch.dailyGoalEuros!==undefined&&(!Number.isSafeInteger(patch.dailyGoalEuros)||patch.dailyGoalEuros<0||!Number.isSafeInteger(patch.dailyGoalEuros*100)))throw Error('Objectif journalier invalide.');
@@ -60,6 +63,14 @@ export async function saveBudgetPrefs(r:AlfredRepository,patch:Partial<BudgetPre
  if(patch.matchingReviewIds!==undefined&&(!Array.isArray(patch.matchingReviewIds)||patch.matchingReviewIds.some(x=>typeof x!=='string'||!x||x.length>400)))throw Error('Vérification invalide.');
  const previous=parsePrefs(await r.getPreferencesJson());
  await r.setPreferencesJson(JSON.stringify({...previous,...patch}));
+}
+/** Prepare a single validated preference update for an atomic envelope write. */
+export function pocketRulePreferences(json:string|null,id:string,rule:BudgetRule|undefined):string|undefined{
+ if(!id||id.length>=200||rule!==undefined&&!budgetRules.includes(rule))throw Error('Règle budgétaire invalide.');
+ const pocketRules={...budgetPrefs(json).pocketRules};
+ if(pocketRules[id]===rule)return undefined;
+ if(rule)pocketRules[id]=rule;else delete pocketRules[id];
+ return JSON.stringify({...parsePrefs(json),pocketRules});
 }
 /** An imported booked credit is a fact, never a new transaction or provisioning event. */
 export function eligibleSalaryCredit(data:AlfredData,accountId:string,id:string,day:string){
