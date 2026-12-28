@@ -29,3 +29,6 @@ export function customize(p:UiProfile,patch:Partial<Omit<UiProfile,'version'|'pr
 export function moveItem<T>(items:readonly T[],index:number,direction:-1|1):T[]{const to=index+direction,out=[...items];if(index>=0&&index<out.length&&to>=0&&to<out.length)[out[index],out[to]]=[out[to]!,out[index]!];return out;}
 export function accentColor(accent:UiProfile['accent'],light:boolean){return accent==='teal'?light?'#0f766e':'#2dd4bf':accent==='blue'?light?'#1d4ed8':'#60a5fa':light?'#4338ca':'#818cf8';}
 export function routeScope(mode:UiProfile['scope'],previous:string|null|undefined,explicit?:string|null):string|null|undefined{return explicit!==undefined?explicit:mode==='main'?undefined:mode==='all'?null:previous;}
+
+/** 0.13.1: fixed navigation and home, retaining privacy and theme from old profiles. */
+export function stableUi(p:Legacy&{uiProfile?:unknown}):UiProfile{const previous=effectiveUi(p);return {...uiPreset('current',{hideAmounts:previous.hideAmounts}),theme:previous.theme,hideAmounts:previous.hideAmounts,hideNavLabels:false,recent:5,reduceMotion:previous.reduceMotion};}

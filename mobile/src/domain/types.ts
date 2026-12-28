@@ -172,7 +172,9 @@ export interface Transfer {
 export type ForecastKind = 'income' | 'expense' | 'transfer';
 
 /** Prévision récurrente v2 (audit §6.5) : jour du mois, fréquence réelle. */
+export type ForecastBudgetRule='Besoins'|'Envies'|'Épargne'|'Dette';
 export interface RecurringForecast {
+  budgetRule?:ForecastBudgetRule;
   id: string;
   label: string;
   kind: ForecastKind;
@@ -276,6 +278,7 @@ export function validatePocketAllocation(a: PocketAllocation): PocketAllocation 
 }
 
 export function validateRecurringForecast(f: RecurringForecast): RecurringForecast {
+  if(f.budgetRule!==undefined&&(f.kind!=='expense'||!f.id.startsWith('flow-')||f.pocketId||!['Besoins','Envies','Épargne','Dette'].includes(f.budgetRule)))throw Error('Règle budgétaire de prévision invalide.');
   assertCivilDate(f.startDate, 'date de début de la prévision');
   if (f.endDate) {
     assertCivilDate(f.endDate, 'date de fin de la prévision');

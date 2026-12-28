@@ -1,7 +1,7 @@
 import type {AlfredData,AlfredRepository} from './repositories.ts';
 import {assertCents} from '../domain/money.ts';
 import {assertCivilDate,inclusiveDays,addDays,monthKeyOf,monthStart,addMonths,dateInMonth} from '../domain/dates.ts';
-import {reservationView,monthlyBudgetPortfolio} from './reservation.ts';
+import {reservationView} from './reservation.ts';
 import {lastPay,annualInstalment} from './provisions.ts';
 import {weatherForRatio} from '../domain/budget.ts';
 import {nextBoundary} from '../domain/calendar.ts';
@@ -82,7 +82,7 @@ export function suggestedSalaryCredit(data:AlfredData,day:string,schedule?:Payda
  const salary=data.salary;if(!salary||salary.monthlyCents<=0)return null;
  const linked=schedule?.accountId===salary.accountId&&schedule.linkedCreditId?eligibleSalaryCredit(data,salary.accountId,schedule.linkedCreditId,day):undefined;
  const normalize=(s:string)=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase();
- return data.transactions.filter(t=>t.accountId===salary.accountId&&t.source==="bank"&&t.status==="booked"&&t.amountCents>0&&!t.forecastOccurrenceId&&t.date<=day&&t.date>=addDays(day,-44)&&(!linked||t.date>linked.date)&&Math.abs(t.amountCents-salary.monthlyCents)<=salary.monthlyCents*.15&&( /\b(salaire|paie|paye|remuneration)\b/.test(normalize(t.label))||(linked&&normalize(t.label)===normalize(linked.label)))).sort((a,b)=>b.date.localeCompare(a.date)||b.id.localeCompare(a.id))[0]??null;
+ return data.transactions.filter(t=>t.accountId===salary.accountId&&t.source==="bank"&&t.status==="booked"&&t.amountCents>0&&!t.forecastOccurrenceId&&t.date<=day&&t.date>=addDays(day,-44)&&!data.renewals?.some(e=>e.historicalCreditDay&&e.salaryCreditId===t.id)&&(!linked||t.date>linked.date)&&Math.abs(t.amountCents-salary.monthlyCents)<=salary.monthlyCents*.15&&( /\b(salaire|paie|paye|remuneration)\b/.test(normalize(t.label))||(linked&&normalize(t.label)===normalize(linked.label)))).sort((a,b)=>b.date.localeCompare(a.date)||b.id.localeCompare(a.id))[0]??null;
 }
 export async function associateSalaryCredit(r:AlfredRepository,id:string,accountId:string,day:string,dayOfMonth:number){
  const data=await r.loadAll(),credit=eligibleSalaryCredit(data,accountId,id,day);
@@ -103,10 +103,22 @@ export function previewSalaryAssociation(data:AlfredData,id:string,accountId:str
  const matches=events.filter(e=>e.salaryCreditId===id||e.month===month||e.day===credit.date);
  if(matches.length>1)throw Error('Plusieurs périodes correspondent : vérifie la paie associée.');
  const prior=matches[0];
+ const currentCycle=budgetCycle(data,accountId,day,undefined);
+ const historical=(prior?.until??until)<=day||!!events.some(e=>e!==prior&&!e.historicalOnly&&(e.month>month||e.day>credit.date));
  if(prior?.salaryCreditId&&prior.salaryCreditId!==id)throw Error('Cette période est déjà liée à une autre paie.');
- if(prior?.until&&prior.until<=day)throw Error('Cette paie est historique : les provisions passées restent inchangées.');
+ if(historical){
+   // Historical association is a documentary boundary, never new provisioning.
+   // Preserve original snapshots, including their actual day, for pocket replay.
+   if(prior?.salaryCreditId===id&&prior.historicalCreditDay===credit.date)return {schedule,event:null,kind:'historical' as const,month:prior.month,until:prior.until??until,day:credit.date,available:reservationView(data,accountId,day).unallocatedCents};
+   if(events.some(e=>e!==prior&&(e.historicalCreditDay??e.day)===credit.date))throw Error('Une autre période commence déjà ce jour.');
+   const end=prior?.until??until;
+   if(credit.date>=end||end>day||currentCycle&&credit.date>=currentCycle.start)throw Error('Cette paie doit appartenir à un cycle terminé.');
+   const previousToday=prior?.day===credit.date?prior.previousToday:data.transactions.filter(t=>t.accountId===accountId&&t.date===credit.date&&t.amountCents<0).map(t=>t.id);
+   const event=prior?{...prior,salaryCreditId:id,historicalCreditDay:credit.date,historicalPreviousToday:previousToday}:{accountId,month,day:credit.date,until:end,salaryCreditId:id,historicalCreditDay:credit.date,historicalPreviousToday:previousToday,historicalOnly:true,previousToday:[],pockets:[]};
+   return {schedule,event,kind:'historical' as const,month:event.month,until:end,day:credit.date,available:reservationView(data,accountId,day).unallocatedCents};
+ }
  if(prior?.until){
-   if(prior.day===credit.date)return {schedule,event:null,kind:'already' as const,month:prior.month,until:prior.until,day:prior.day,available:reservationView(data,accountId,day).unallocatedCents};
+   if(prior.day===credit.date)return {schedule,event:null,kind:'already' as const,month:prior.month,until:prior.until,day:prior.day,available:reservationView(data,accountId,day,schedule).unallocatedCents};
    if(prior.month!==month||credit.date>prior.day||prior.day>day||data.bankHistoryOnlyIds?.includes(id)||credit.date<(data.accounts.find(a=>a.id===accountId)?.openingDate??credit.date)||events.some(e=>e!==prior&&(e.month>=prior.month||e.day>=credit.date)))throw Error('Cette paie ne peut pas corriger la période actuelle sans toucher à son historique.');
    // Rebase monthly opening snapshots without funding any pocket again.
    // Preserve the actual confirmation timestamp and already reserved annual/goal amounts.
@@ -115,18 +127,18 @@ export function previewSalaryAssociation(data:AlfredData,id:string,accountId:str
      previousToday:data.transactions.filter(t=>t.accountId===accountId&&t.date===credit.date&&t.amountCents<0).map(t=>t.id),
      pockets:prior.pockets.map(p=>{const raw=rawFunding(data,p.id,credit.date);return {...p,rawFunding:raw,target:assertCents(p.target-p.rawFunding+raw)};})};
    const after={...data,renewals:(data.renewals??[]).map(e=>e===prior?event:e)};
-   return {schedule,event,kind:'repair' as const,month:prior.month,until:prior.until,day:credit.date,available:reservationView(after,accountId,day).unallocatedCents};
+   return {schedule,event,kind:'repair' as const,month:prior.month,until:prior.until,day:credit.date,available:reservationView(after,accountId,day,schedule).unallocatedCents};
  }
  const isCurrent=until>day&&!data.bankHistoryOnlyIds?.includes(id)&&credit.date>=(data.accounts.find(a=>a.id===accountId)?.openingDate??credit.date)&&!data.renewals?.some(e=>e.accountId===accountId&&(e.day>credit.date||e.month>month));
  if(!isCurrent)throw Error('Cette opération ne correspond pas au cycle actuel : les provisions passées ne seront pas recréées.');
  const event=planMonthly(data,accountId,prior?.day??credit.date,prior?.month??month,until,{id,confirmedOn:day});
  const after=event?{...data,renewals:[...(data.renewals??[]).filter(e=>e.accountId!==accountId||e.month!==event.month),event]}:data;
- return {schedule,event,kind:'new' as const,month:prior?.month??month,until,day:prior?.day??credit.date,available:reservationView(after,accountId,day).unallocatedCents};
+ return {schedule,event,kind:'new' as const,month:prior?.month??month,until,day:prior?.day??credit.date,available:reservationView(after,accountId,day,schedule).unallocatedCents};
 }
 export async function confirmLinkedSalary(r:AlfredRepository,id:string,accountId:string,day:string,dayOfMonth:number){
  const preview=previewSalaryAssociation(await r.loadAll(),id,accountId,day,dayOfMonth);
  const previous=parsePrefs(await r.getPreferencesJson());
- await r.saveSalaryAssociation(preview.event,JSON.stringify({...previous,paydaySchedule:preview.schedule}));
+ await r.saveSalaryAssociation(preview.event,JSON.stringify(preview.kind==='historical'?previous:{...previous,paydaySchedule:preview.schedule}));
 }
 /**
  * A pay schedule is not an account credit or a pocket renewal.
@@ -172,21 +184,25 @@ export function estimatedPayday(data:AlfredData,accountId:string,day:string,sche
  * to assign the earlier debits to the preceding period. */
 export function budgetPeriod(data:AlfredData,day:string,schedule?:PaydaySchedule,offset=0){
  const salaryAccount=data.salary?.accountId;
- const id=salaryAccount&&monthlyBudgetPortfolio(data,day).rows.some(r=>r.account.id===salaryAccount)?salaryAccount:undefined;
+ const id=salaryAccount&&data.accounts.some(a=>a.id===salaryAccount&&!a.archivedAt&&a.currency==='EUR'&&!a.excludedFromBudget&&a.type!=='regulated_savings'&&a.type!=='bank_savings')?salaryAccount:undefined;
  const at=(d:string)=>id?budgetCycle(data,id,d,schedule):null;
  let reference=day,cycle=at(reference);
  let from=cycle?.start??monthStart(monthKeyOf(reference)),end=cycle?.end??monthStart(addMonths(monthKeyOf(reference),1));
+ let historical:import('./monthly.ts').MonthlyRenewal|undefined;
  for(let step=0;step<offset;step++){
   end=from;reference=addDays(from,-1);cycle=at(reference);
-  const start=cycle?.start??monthStart(monthKeyOf(reference));
+  // A past explicitly identified salary beats an estimated date, bounded by
+  // the next already selected cycle. Never change current or provisioning.
+  historical=(data.renewals??[]).filter(e=>e.accountId===id&&e.historicalCreditDay&&e.historicalCreditDay<end&&e.until&&e.until>=addDays(end,-10)&&e.until<=addDays(end,10)).sort((a,b)=>b.historicalCreditDay!.localeCompare(a.historicalCreditDay!))[0];
+  const start=historical?.historicalCreditDay??cycle?.start??monthStart(monthKeyOf(reference));
   from=start<end?start:reference;
  }
  const event=cycle?.kind==='confirmed'&&id?lastPay(data,id,reference):undefined;
- const previousIds=new Set(event?.day===from?event.previousToday:[]);
- const closingEvent=(data.renewals??[]).find(e=>e.accountId===id&&e.day===end);
- const closingIds=new Set(closingEvent?.previousToday??[]);
- const month=event?.month??(cycle&&cycle.kind!=='calendar'?monthKeyOf(cycle.end):monthKeyOf(from));
- return {from,end,month,estimated:cycle?.estimated??true,calendar:!cycle||cycle.kind==='calendar',previousIds,closingIds};
+ const previousIds=new Set(historical?.historicalPreviousToday??(event?.day===from?event.previousToday:[]));
+ const closingEvent=(data.renewals??[]).find(e=>e.accountId===id&&(e.historicalCreditDay??e.day)===end);
+ const closingIds=new Set(closingEvent?.historicalPreviousToday??closingEvent?.previousToday??[]);
+ const month=historical?.month??event?.month??(cycle&&cycle.kind!=='calendar'?monthKeyOf(cycle.end):monthKeyOf(from));
+ return {from,end,month,estimated:historical?false:cycle?.estimated??true,calendar:!historical&&(!cycle||cycle.kind==='calendar'),previousIds,closingIds};
 }
 export function inBudgetPeriod(period:ReturnType<typeof budgetPeriod>,t:{id:string;date:string},today:string){
  return t.date<=today&&!(t.date===period.from&&period.previousIds.has(t.id))&&t.date>=period.from&&(t.date<period.end||t.date===period.end&&period.closingIds.has(t.id));
@@ -249,13 +265,14 @@ function initialCycleBudget(data:AlfredData,accountId:string,day:string,cycle:No
  // Explicitly planned exceptional cashflows are part of the opening plan,
  // whether realized or not. Do not separately count unrelated bank credits,
  // which could be salary or a transfer.
+ const matched=new Set(data.transactions.filter(t=>t.status==='booked'&&t.date<=day&&!data.bankHistoryOnlyIds?.includes(t.id)).map(t=>t.forecastOccurrenceId));
  const extra=data.recurring.filter(f=>f.id.startsWith('flow-')&&f.accountId===accountId&&f.kind!=='transfer'&&!f.pocketId)
-  .flatMap(f=>generateOccurrences(f,cycle.start,addDays(cycle.end,-1))).reduce((n,o)=>assertCents(n+o.amountCents),0);
+  .flatMap(f=>generateOccurrences(f,cycle.start,addDays(cycle.end,-1))).filter(o=>o.amountCents<0||matched.has(o.id)).reduce((n,o)=>assertCents(n+o.amountCents),0);
  return {initial:income>0?assertCents(income-planned+extra):null,income,planned,extra,source:received!==undefined?'linked' as const:'estimated' as const};
 }
 export function dailyBudget(data:AlfredData,accountId:string,day:string,goalCents:number,schedule?:PaydaySchedule){
  assertCivilDate(day);assertCents(goalCents);if(goalCents<0)throw Error('Objectif négatif.');
- const v=reservationView(data,accountId,day),cycle=budgetCycle(data,accountId,day,schedule);
+ const v=reservationView(data,accountId,day,schedule),cycle=budgetCycle(data,accountId,day,schedule);
  const days=cycle?inclusiveDays(day,addDays(cycle.end,-1)):null;
  const cycleDays=cycle?inclusiveDays(cycle.start,addDays(cycle.end,-1)):null;
  const margin=days?Math.floor(v.unallocatedCents/days):null;

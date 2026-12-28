@@ -6,7 +6,7 @@ import { assertCents } from '../domain/money.ts';
 
 export const nextPay=(day:string)=>dateInMonth(addMonths(monthKeyOf(day),1),Number(day.slice(8)));
 export function lastPay(d:AlfredData,account:string|undefined,day:string) {
-  return (d.renewals??[]).filter(e=>e.accountId===account&&e.day<=day).sort((a,b)=>b.day.localeCompare(a.day))[0];
+  return (d.renewals??[]).filter(e=>e.accountId===account&&e.day<=day&&!e.historicalOnly).sort((a,b)=>b.day.localeCompare(a.day))[0];
 }
 // Weekly reserve is a view of one confirmed horizon, not a series of ledger movements.
 // Key = (pocket, civil renewal date). Editing the rule or amount replaces the projection.

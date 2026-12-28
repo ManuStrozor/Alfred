@@ -157,6 +157,7 @@ export class SqliteAlfredRepository implements AlfredRepository {
           r.forecast_occurrence_id === null ? undefined : String(r.forecast_occurrence_id),
       })),
       recurring: recurring.map((r): RecurringForecast => ({
+        ...(r.budget_rule==null?{}:{budgetRule:r.budget_rule as RecurringForecast['budgetRule']}),
         id: String(r.id), label: String(r.label),
         kind: r.kind as RecurringForecast['kind'],
         amountCents: Number(r.amount_cents),
@@ -277,12 +278,12 @@ export class SqliteAlfredRepository implements AlfredRepository {
       `INSERT INTO recurring_forecasts (id,label,kind,amount_cents,account_id,
         from_account_id,to_account_id,category_id,pocket_id,interval_months,
         day_of_month,start_date,end_date,active_months,annual_indexation_bps,
-        created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        budget_rule,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       [f.id, f.label, f.kind, f.amountCents, opt(f.accountId), opt(f.fromAccountId),
         opt(f.toAccountId), opt(f.categoryId), opt(f.pocketId), f.intervalMonths,
         opt(f.dayOfMonth), f.startDate, opt(f.endDate),
         f.activeMonths ? JSON.stringify(f.activeMonths) : null,
-        opt(f.annualIndexationBps), t, t],
+        opt(f.annualIndexationBps), opt(f.budgetRule), t, t],
     );
   }
 
@@ -525,13 +526,13 @@ export class SqliteAlfredRepository implements AlfredRepository {
       `UPDATE recurring_forecasts SET label=?,kind=?,amount_cents=?,account_id=?,
         from_account_id=?,to_account_id=?,category_id=?,pocket_id=?,
         interval_months=?,day_of_month=?,start_date=?,end_date=?,active_months=?,
-        annual_indexation_bps=?,updated_at=?,version=version+1 WHERE id=?`,
+        annual_indexation_bps=?,budget_rule=?,updated_at=?,version=version+1 WHERE id=?`,
       [forecast.label, forecast.kind, forecast.amountCents, opt(forecast.accountId),
         opt(forecast.fromAccountId), opt(forecast.toAccountId),
         opt(forecast.categoryId), opt(forecast.pocketId), forecast.intervalMonths,
         opt(forecast.dayOfMonth), forecast.startDate, opt(forecast.endDate),
         forecast.activeMonths ? JSON.stringify(forecast.activeMonths) : null,
-        opt(forecast.annualIndexationBps), now(), forecast.id],
+        opt(forecast.annualIndexationBps), opt(forecast.budgetRule), now(), forecast.id],
     );
   }
 

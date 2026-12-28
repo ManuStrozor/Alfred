@@ -9,7 +9,7 @@ import {maskMoneyText} from '../src/design/privacy.ts';
 const day='2026-12-26';
 async function setup(r=new MemoryAlfredRepository()){const id=await createTestAccount(r,'A',100000,'2026-12-01'),b=await createTestAccount(r,'B',40000,'2026-12-01');await saveEnvelope(r,id,{id:'food',name:'Courses',budget:20000,frequency:'monthly',words:[]},day,true);await r.setSalary({accountId:id,monthlyCents:100000});return {r,id,b};}
 const plan=(accountId,amountCents=50000,date='2027-01-05',id=newId('flow'))=>({id,accountId,label:'Prime',kind:amountCents>0?'income':'expense',amountCents,startDate:date,endDate:date,intervalMonths:1});
-test('multi-account forecast includes signed dated plans, not actual balances or pockets',async()=>{
+test('multi-account forecast includes signed dated plans, no fictitious balances or pockets',async()=>{
  const {r,id,b}=await setup(),before=await r.loadAll(),a=plan(id,30000),c=plan(b,-10000);
  await saveCashflow(r,a);await saveCashflow(r,c);
  const d=await r.loadAll(),f=portfolioOutlook(d,day,3);

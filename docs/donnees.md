@@ -48,3 +48,6 @@ Les règles `operationMatchers`, les identifiants en revue `matchingReviewIds` e
 ### 0.13.0 — Préférences d’interface séparées
 `uiProfile` est une clé JSON versionnée dans les préférences locales, validée strictement par [uiProfile.ts](../mobile/src/design/uiProfile.ts) et [dailyBudget.ts](../mobile/src/data/dailyBudget.ts). Si absente/invalide, les quatre champs historiques d’apparence servent à construire Alfred actuel. Le patch ne modifie ni règles métier, ni autres clés connues/inconnues, ni les tables de données ; reset limité au profil.
 `saveEnvelope` (mémoire et SQLite) accepte un JSON de préférences préparé via `pocketRulePreferences` uniquement lorsque la règle choisie à la création/édition change. En SQLite l’enregistrement pochette/objectif, allocation/provision existantes et règle est transactionnel. Le test de rollback simule une écriture de préférence refusée ; aucun schéma modifié.
+
+### 0.13.1
+Migration additive v11 : `recurring_forecasts.budget_rule` nullable ; anciens éléments inchangés. Snapshots de paie historiques documentaires en JSON, distincts des provisions ; les comptes et les transactions sont conservés.

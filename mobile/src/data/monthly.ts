@@ -13,6 +13,9 @@ export interface MonthlyRenewal {
   provisionPreviousToday?:string[];
   /** Booked salary credit that opened this period (optional for legacy/manual periods). */
   salaryCreditId?:string;
+  historicalOnly?:boolean;
+  historicalCreditDay?:string;
+  historicalPreviousToday?:string[];
   goals?: {id:string; amount:number}[];
   annual?: {id:string; due:string; amount:number}[];
   accountId: string;

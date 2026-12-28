@@ -13,7 +13,7 @@ import {dailyBudget,type PaydaySchedule} from './dailyBudget.ts';
 import {weatherForRatio} from '../domain/budget.ts';
 export function estimatePurchase(data:AlfredData,accountId:string,pocketId:string|null,amount:number,day:string,schedule?:PaydaySchedule){
  assertCivilDate(day);assertCents(amount);if(amount<=0)throw Error('Indique un montant positif.');
- const before=reservationView(data,accountId,day);
+ const before=reservationView(data,accountId,day,schedule);
  const account=data.accounts.find(a=>a.id===accountId)!;
  if(isSavingsAccount(account))throw Error('Choisis un compte du budget, hors épargne.');
  if(day<account.openingDate)throw Error('Ce compte n’est pas encore ouvert à cette date.');
@@ -27,7 +27,7 @@ export function estimatePurchase(data:AlfredData,accountId:string,pocketId:strin
  while(used.has(id))id+='-x';
  const simulated:Transaction={id,accountId,label:'Simulation de dépense',date:day,amountCents:-amount,status:'booked',source:'manual',pocketAssignments:pocket&&assignment>0?[{pocketId:pocket.id,amountCents:assignment}]:[]};
  const scenario:AlfredData={...data,transactions:[...data.transactions,simulated]};
- const provisional=reservationView(scenario,accountId,day);
+ const provisional=reservationView(scenario,accountId,day,schedule);
  const realAfter=assertCents(before.real-amount);
  const reservedAfter=provisional.totalReservedCents;
  const availableAfter=assertCents(realAfter-reservedAfter);

@@ -162,7 +162,8 @@ test('0.12.2 : correction explicite du renouvellement manuel tardif, en mémoire
   await assert.rejects(setPaydayExpensePeriod(r,'before',other,actual,'2027-01',today,false));
   await assert.rejects(setPaydayExpensePeriod(r,'after',id,actual,'2027-01',today,true));
   await setPaydayExpensePeriod(r,'before',id,actual,'2027-01',today,false);assert.deepEqual(await r.loadAll(),fixed);
-  await assert.rejects(confirmLinkedSalary(r,'salary-real',id,'2027-01-27',27));
+  await confirmLinkedSalary(r,'salary-real',id,'2027-01-27',27);
+  assert.equal((await r.loadAll()).renewals[0].historicalCreditDay,actual);
   await r.addTransaction({id:'other-credit',accountId:id,date:'2026-12-23',amountCents:100000,label:'Autre crédit',source:'bank',externalId:'other-credit',status:'booked',pocketAssignments:[]});
   await assert.rejects(confirmLinkedSalary(r,'other-credit',id,today,27));
   db.close();

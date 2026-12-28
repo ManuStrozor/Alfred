@@ -1,19 +1,20 @@
 import type {AlfredData} from './repositories.ts';
 import {budgetRules,budgetPeriod,inBudgetPeriod,type BudgetRule,type PaydaySchedule} from './dailyBudget.ts';
-import {monthlyBudgetPortfolio} from './reservation.ts';
+import {linkedPlanRule} from './plannedReservations.ts';
+import {monthlyBudgetPortfolio,euroPortfolio} from './reservation.ts';
 import {protectedFuture} from './provisions.ts';
 import {assertCents} from '../domain/money.ts';
 
 export type BudgetSliceLabel=BudgetRule|'À classer'|'Reste';
 export type BudgetSlice={label:BudgetSliceLabel;amount:number;percent:number|null;reserved:number;spent:number};
-export type RuleDetailSlice={id:string;label:string;kind:'pocket'|'category';color?:string;amount:number;reserved:number;spent:number};
+export type RuleDetailSlice={id:string;label:string;kind:'pocket'|'category'|'plan';color?:string;amount:number;reserved:number;spent:number};
 
 /** Cycle view, not a balance partition: booked expenses already realized in
  * the current cycle + remaining reserves + current spendable funds. Adding a
  * posted debit back to the represented total only affects this visualization;
  * never changes the balance, weather or available budget. */
 export function budgetDistribution(data:AlfredData,day:string,rules:Record<string,BudgetRule>={},operationRules:Record<string,BudgetRule>={},schedule?:PaydaySchedule,scope?:string|null){
- const all=monthlyBudgetPortfolio(data,day);
+ const all=monthlyBudgetPortfolio(data,day,euroPortfolio(data,day,schedule));
  const rows=scope?all.rows.filter(r=>r.account.id===scope):all.rows;
  const real=rows.reduce((n,r)=>assertCents(n+r.view.real),0),reserved=rows.reduce((n,r)=>assertCents(n+r.view.totalReservedCents),0);
  const portfolio={rows,real,reserved,available:assertCents(real-reserved)};
@@ -26,19 +27,20 @@ export function budgetDistribution(data:AlfredData,day:string,rules:Record<strin
  const category=(rule:BudgetRule|undefined):BudgetSliceLabel=>budgetRules.includes(rule!)?rule!:'À classer';
  const details=new Map<BudgetSliceLabel,Map<string,number>>();
  const partitions=new Map<BudgetSliceLabel,Map<string,RuleDetailSlice>>();
- const partition=(label:BudgetSliceLabel,field:'reserved'|'spent',amount:number,pocketId?:string,operationCategory?:string)=>{if(amount<=0)return;const pocket=pocketId?data.pockets.find(p=>p.id===pocketId):undefined;const kind=pocketId?'pocket':'category',name=pocketId?(pocket?.name??'Pochette archivée'):(operationCategory?.trim()||'Non catégorisé');const id=kind+':'+(pocketId??name),map=partitions.get(label)??new Map<string,RuleDetailSlice>();const slice=map.get(id)??{id,label:name,kind,...(pocket?.color?{color:pocket.color}:{}),amount:0,reserved:0,spent:0};slice[field]=assertCents(slice[field]+amount);slice.amount=assertCents(slice.reserved+slice.spent);map.set(id,slice);partitions.set(label,map);};
+ const partition=(label:BudgetSliceLabel,field:'reserved'|'spent',amount:number,pocketId?:string,operationCategory?:string,planId?:string)=>{if(amount<=0)return;const pocket=pocketId?data.pockets.find(p=>p.id===pocketId):undefined;const kind=planId?'plan':pocketId?'pocket':'category',name=pocketId?(pocket?.name??'Pochette archivée'):(operationCategory?.trim()||'Non catégorisé');const id=kind+':'+(planId??pocketId??name),map=partitions.get(label)??new Map<string,RuleDetailSlice>();const slice=map.get(id)??{id,label:name,kind,...(pocket?.color?{color:pocket.color}:{}),amount:0,reserved:0,spent:0};slice[field]=assertCents(slice[field]+amount);slice.amount=assertCents(slice.reserved+slice.spent);map.set(id,slice);partitions.set(label,map);};
  const plus=(label:BudgetSliceLabel,field:'reserved'|'spent',amount:number,operationCategory?:string)=>{if(amount<=0)return;const v=values.get(label)??{reserved:0,spent:0};v[field]=assertCents(v[field]+amount);values.set(label,v);if(field==='spent'){const m=details.get(label)??new Map<string,number>();const k=operationCategory?.trim()||'Non catégorisé';m.set(k,assertCents((m.get(k)??0)+amount));details.set(label,m);}};
  for(const {view} of portfolio.rows){
   for(const p of view.pockets){
    const b=view.balances.find(v=>v.pocketId===p.id)!;
    const amount=assertCents(Math.max(0,b.balanceCents)+protectedFuture(data,p,day));const rule=category(rules[p.id]);plus(rule,'reserved',amount);partition(rule,'reserved',amount,p.id);
   }
+  for(const item of view.planned){const rule=category(item.rule);plus(rule,'reserved',item.amount);partition(rule,'reserved',item.amount,undefined,item.label,item.id);}
  }
  let spent=0;
  for(const t of data.transactions){
   if(t.status!=='booked'||t.amountCents>=0||!inBudgetPeriod(period,t,day)||!eligible.has(t.accountId)||history.has(t.id)||ignored.has(t.id)||t.forecastOccurrenceId&&transferIds.has(t.forecastOccurrenceId.slice(0,t.forecastOccurrenceId.lastIndexOf('@'))))continue;
   const amount=assertCents(-t.amountCents);spent=assertCents(spent+amount);
-  const explicit=budgetRules.includes(operationRules[t.id]!)?operationRules[t.id]:undefined;
+  const explicit=budgetRules.includes(operationRules[t.id]!)?operationRules[t.id]:linkedPlanRule(data,t);
   let left=amount;
   // An operation rule overrides the whole debit. Otherwise inherit the rule
   // of each assigned part; the unassigned remainder is shown as unclassified.

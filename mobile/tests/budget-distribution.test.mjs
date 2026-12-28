@@ -53,7 +53,7 @@ test('météo : budgets hebdomadaire/annuel/objectif et flux ponctuels font part
  await r.confirmSalaryPeriod(id,day,'2027-01','2027-01-26');
  await r.addRecurring({id:'flow-extra',accountId:id,label:'Prime',kind:'income',amountCents:10000,startDate:'2027-01-01',endDate:'2027-01-01',intervalMonths:1});
  const d=await r.loadAll(),a=dailyBudget(d,id,day,0);
- assert.equal(a.planned,75000);assert.equal(a.extra,10000);assert.equal(a.initial,35000);assert.ok(a.weather);assert.deepEqual(await r.loadAll(),d);
+ assert.equal(a.planned,75000);assert.equal(a.extra,0);assert.equal(a.initial,25000);assert.ok(a.weather);assert.deepEqual(await r.loadAll(),d);
 });
 test('refresh local n’appelle que les lectures locales et échéances, même si le solde provient de la banque',async()=>{
  const calls=[],snapshot={accounts:[],transactions:[],pockets:[],allocations:[],transfers:[],recurring:[]};

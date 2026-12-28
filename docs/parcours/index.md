@@ -37,3 +37,6 @@ Les formulaires de pochettes/objectif/opération/classement auto et saisie manue
 - Priorité 2 : personnalisation progressive par presets et blocs, aperçu et reset non destructif.
 - Priorité 3 : couche de lecture/commandes métier structurée et éprouvée, puis connecteur IA en lecture seule. Pas de provider ni partage de données choisi.
 - Recette finale : parcours synthétiques et matrice des invariants + essais Android/TalkBack par propriétaire ; les CI actuelles ne sont pas un test end-to-end d'interface.
+
+### Delta 0.13.1
+Les profils avancés et raccourcis redondants ne sont plus proposés. Navigation fixe, préférences de confidentialité et de thème conservées. La page Prévisions est accessible via Analyse et le choix de règle budgétaire concerne les dépenses hors pochettes. Depuis le relevé, association d'une ancienne paie sans renouvellement rétroactif. Voir [interface](../interface.md) et [budget](../budget.md).

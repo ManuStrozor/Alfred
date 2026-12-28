@@ -40,3 +40,6 @@ Catégorie utilisateur : `transactions.category_id` local, indépendante de la r
 
 ### 0.13.0 — Entrées contextuelles
 Tout afficher depuis l’accueil sélectionne explicitement tous les comptes ; une récente sélectionne compte et ID d’opération (y compris attente), vue ciblée puis Tout le relevé. Règles et vérifications fournit les quatre destinations sans fusionner les décisions ; l’identité bancaire reste accessible par ce hub. Sélecteur et retour suivent la provenance. Aucune modification du rapprochement, des contrats bancaires, ni de l'import.
+
+### 0.13.1
+Associer une opération de crédit historique à la paie passée n’écrit aucun crédit et ne remplace pas la paie actuelle. Un crédit lié à une paie historique est exclu des candidats de rapprochement de prévision. Un débit hors pochette rapprocheable libère la réserve de sa prévision ; sa règle explicite prime sur celle de la prévision, sinon la règle prévue reste dans le donut et l'Analyse.

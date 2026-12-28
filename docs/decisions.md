@@ -41,3 +41,6 @@ Ce registre est orienté invariants et reprise, non une transcription de convers
 
 ### Alfred 0.13.0 — Feu vert 28/12/2026
 Intégrer l’audit des 39 parcours (branche documentaire `docs/audit-parcours-0.12.4`, commit d38c7204), simplifier les entrées/navigation et permettre une personnalisation locale réversible sans altérer les calculs ni le contrat bancaire. Le profil par défaut reproduit les réglages hérités ; profils Essentiel, Analytique, Sur mesure. Aucune intégration IA ni widgets système ; correction de réservation/classification des prévisions explicitement suspendue. Pas de sauvegarde générale ajoutée. Validation téléphone après build/signature protégée. Ne pas confondre avec les anciens écrans.
+
+### 0.13.1
+Manu a demandé de revenir sur la personnalisation avancée : privilégier un parcours principal par fonctionnalité et conserver les actions contextualisées. Les réserves prévisionnelles sont hors pochettes et ne sont pas un débit réel ; l’historique des paies ne déclenche jamais une provision rétroactive. IA et widgets restent reportés.

@@ -1,4 +1,5 @@
 import type {AlfredData,AlfredRepository} from './repositories.ts';
+import {linkedPlanRule} from './plannedReservations.ts';
 import {newId} from './repositories.ts';
 import {assertCents} from '../domain/money.ts';
 import {addDays,addMonths,assertCivilDate,monthEnd,monthKeyOf,monthStart} from '../domain/dates.ts';
@@ -55,7 +56,7 @@ export async function stopCashflow(r:AlfredRepository,id:string,day:string){
 }
 export function matchingCashflowCredits(d:AlfredData,o:ForecastOccurrence,day:string,salaryCreditId?:string){
  const after=addDays(o.date,-31),before=addDays(o.date,31);
- return d.transactions.filter(t=>t.accountId===o.accountId&&t.amountCents===o.amountCents&&t.date>=after&&t.date<=before&&t.date<=day&&t.status==='booked'&&!t.forecastOccurrenceId&&!t.payConfirmed&&t.id!==salaryCreditId&&t.pocketAssignments.length===0&&!d.bankHistoryOnlyIds?.includes(t.id)&&(t.source==='bank'||t.source==='manual'));
+ return d.transactions.filter(t=>t.accountId===o.accountId&&t.amountCents===o.amountCents&&t.date>=after&&t.date<=before&&t.date<=day&&t.status==='booked'&&!t.forecastOccurrenceId&&!t.payConfirmed&&t.id!==salaryCreditId&&!d.renewals?.some(e=>e.salaryCreditId===t.id)&&t.pocketAssignments.length===0&&!d.bankHistoryOnlyIds?.includes(t.id)&&(t.source==='bank'||t.source==='manual'));
 }
 export async function linkCashflow(r:AlfredRepository,occurrenceId:string,txId:string,day:string,salaryCreditId?:string,undo=false){
  const d=await r.loadAll();assertCivilDate(day);salaryCreditId=budgetPrefs(await r.getPreferencesJson()).paydaySchedule?.linkedCreditId??salaryCreditId;
@@ -86,13 +87,14 @@ export async function eraseManualCredit(r:AlfredRepository,id:string){
  * enter only once in the future; past unmatched plans remain available in the plans screen. */
 export function portfolioOutlook(d:AlfredData,day:string,count:number,schedule?:PaydaySchedule){
  if(!Number.isInteger(count)||count<1||count>24)throw Error('Horizon 1–24 mois.');
- const portfolio=monthlyBudgetPortfolio(d,day),salary=portfolio.rows.some(r=>r.account.id===d.salary?.accountId)?forecastMonths(d,day,count,schedule):null;
+ const portfolio=monthlyBudgetPortfolio(d,day,euroPortfolio(d,day,schedule)),salary=portfolio.rows.some(r=>r.account.id===d.salary?.accountId)?forecastMonths(d,day,count,schedule):null;
  const months=salary?.months.map(m=>m.month)??Array.from({length:count},(_,i)=>addMonths(monthKeyOf(day),i+1));
  const outstanding=remainingCashflows(d,day,monthEnd(months.at(-1)!));
  return months.map((month,i)=>{
   const end=monthEnd(month),from=day;
   const rows=portfolio.rows.map(r=>{
-   const net=outstanding.filter(o=>o.accountId===r.account.id&&o.date>=from&&o.date<=end).reduce((n,o)=>assertCents(n+o.amountCents),0);
+   const reservedIds=new Set(r.view.planned.map(p=>p.id));
+   const net=outstanding.filter(o=>o.accountId===r.account.id&&o.date>=from&&o.date<=end&&!reservedIds.has(o.id)).reduce((n,o)=>assertCents(n+o.amountCents),0);
    const baseline=r.account.id===d.salary?.accountId&&salary?salary.months[i]!.available:r.view.unallocatedCents;
    return {id:r.account.id,name:r.account.name,available:assertCents(baseline+net),extra:net};
   });
@@ -110,8 +112,8 @@ export function monthlyAnalysis(d:AlfredData,month:string,accountId:string|null,
   if(t.amountCents>0)income=assertCents(income+t.amountCents);
   if(t.amountCents<0){const spent=-t.amountCents;expense=assertCents(expense+spent);
    let allocated=0;
-   for(const a of t.pocketAssignments){const amount=Math.min(Math.max(0,spent-allocated),a.amountCents);allocated+=amount;const pocket=d.pockets.find(p=>p.id===a.pocketId),name=pocket?.name??'Pochette archivée',duplicate=d.pockets.filter(p=>p.name===name).length>1;plus(out,duplicate?name+' · '+(d.accounts.find(x=>x.id===t.accountId)?.name??'Compte'):name,amount);plus(rules,operationRules[t.id]??pocketRules[a.pocketId]??'Non classé',amount);}
-   if(spent>allocated){plus(out,'Hors pochettes',spent-allocated);plus(rules,operationRules[t.id]??'Non classé',spent-allocated);}
+   for(const a of t.pocketAssignments){const amount=Math.min(Math.max(0,spent-allocated),a.amountCents);allocated+=amount;const pocket=d.pockets.find(p=>p.id===a.pocketId),name=pocket?.name??'Pochette archivée',duplicate=d.pockets.filter(p=>p.name===name).length>1;plus(out,duplicate?name+' · '+(d.accounts.find(x=>x.id===t.accountId)?.name??'Compte'):name,amount);plus(rules,operationRules[t.id]??linkedPlanRule(d,t)??pocketRules[a.pocketId]??'Non classé',amount);}
+   if(spent>allocated){plus(out,'Hors pochettes',spent-allocated);plus(rules,operationRules[t.id]??linkedPlanRule(d,t)??'Non classé',spent-allocated);}
    plus(categories,t.categoryId||'Non catégorisé',spent);
   }
  }

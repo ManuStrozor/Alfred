@@ -207,4 +207,5 @@ CREATE TABLE calendar_openings (
   {version:9,sql:`CREATE INDEX IF NOT EXISTS transfers_from_date ON transfers(from_account_id,date);
     CREATE INDEX IF NOT EXISTS transfers_to_date ON transfers(to_account_id,date);`},
   {version:10,sql:'ALTER TABLE accounts ADD COLUMN excluded_from_budget INTEGER NOT NULL DEFAULT 0;'},
+  {version:11,sql:'ALTER TABLE recurring_forecasts ADD COLUMN budget_rule TEXT;'},
 ];

@@ -22,9 +22,9 @@ export function forecastMonths(d:AlfredData,day:string, count:number,schedule?:P
   if(!Number.isInteger(count)||count<1||count>24)throw Error('Choisis entre 1 et 24 mois.');
   if(!d.salary)return null;
   validateSalary(d,d.salary);
-  const {accountId,monthlyCents}=d.salary, v=reservationView(d,accountId,day);
+  const {accountId,monthlyCents}=d.salary, v=reservationView(d,accountId,day,schedule);
   const budget=v.pockets.filter(p=>p.budgetFrequency==='monthly').reduce((n,p)=>assertCents(n+envelopeFigures(d,p,day).funded),0);
-  const start=(d.renewals??[]).filter(e=>e.accountId===accountId && e.day<=day).reduce((m,e)=>e.month>m?e.month:m,monthKeyOf(day));
+  const start=(d.renewals??[]).filter(e=>e.accountId===accountId && e.day<=day&&!e.historicalOnly).reduce((m,e)=>e.month>m?e.month:m,monthKeyOf(day));
   let available=v.unallocatedCents;
   const calendar=v.pockets.filter(p=>p.budgetFrequency==='weekly'||p.budgetFrequency==='yearly');
   const pending=calendar.filter(p=>!p.schedule).map(p=>p.name);
