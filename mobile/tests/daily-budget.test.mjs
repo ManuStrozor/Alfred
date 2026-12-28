@@ -115,7 +115,7 @@ test('0.12.2 : correction explicite du renouvellement manuel tardif, en mémoire
   const r=sqlite?new LiveRepository(adapter):new MemoryAlfredRepository();if(sqlite)await r.enableLive();
   const start='2026-12-01',actual='2026-12-24',today='2026-12-28',id=await createTestAccount(r,'A',100000,start);
   const other=await createTestAccount(r,'B',10000,start);await saveEnvelope(r,other,{id:'other',name:'Autre',budget:5000,frequency:'monthly',words:[]},start,true);
-  await r.confirmSalaryPeriod(other,start,'2026-12','2026-12-31');
+  await r.setSalary({accountId:other,monthlyCents:10000});await r.confirmSalaryPeriod(other,start,'2026-12','2026-12-31');
   await r.setSalary({accountId:id,monthlyCents:100000});
   await saveEnvelope(r,id,{id:'annual',name:'Annuel',budget:10800,frequency:'yearly',calendarRule:'A11-15',words:[]},start,true);
   await saveEnvelope(r,id,{id:'food',name:'Courses',budget:20000,frequency:'monthly',words:[]},start,true);

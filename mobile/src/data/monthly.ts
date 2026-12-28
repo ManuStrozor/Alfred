@@ -32,12 +32,13 @@ export function envelopeFigures(d: AlfredData, p: Pocket, day: string) {
     // Replay by civil day: cancelling a payday after spending may exhaust a
     // goal, but an old shortfall must never consume the next month's saving.
     const delta=new Map<string,number>(),add=(at:string,n:number)=>delta.set(at,assertCents((delta.get(at)??0)+n));
-    const pay=(d.renewals??[]).filter(e=>e.accountId===p.accountId&&(e.provisionedOn??e.day)<=day&&e.goals?.some(c=>c.id===p.id));
-    const events=new Map(pay.map(e=>[e.provisionedOn??e.day,e]));
+    const provisionDay=(e:MonthlyRenewal)=>e.provisionPreviousToday?e.provisionedOn??e.day:e.day;
+    const pay=(d.renewals??[]).filter(e=>e.accountId===p.accountId&&provisionDay(e)<=day&&e.goals?.some(c=>c.id===p.id));
+    const events=new Map(pay.map(e=>[provisionDay(e),e]));
     for(const a of d.allocations.filter(a=>a.pocketId===p.id&&a.date<=day)){
       const e=events.get(a.date);add(a.date+(e&&!e.previousAllocations?.includes(a.id)?'2':'0'),a.amountCents);
     }
-    for(const e of pay)for(const credit of e.goals??[])if(credit.id===p.id)add((e.provisionedOn??e.day)+'1',credit.amount);
+    for(const e of pay)for(const credit of e.goals??[])if(credit.id===p.id)add(provisionDay(e)+'1',credit.amount);
     let spent=0;
     for(const t of d.transactions.filter(t=>t.amountCents<0&&t.accountId===p.accountId&&t.date<=day)){
       const e=events.get(t.date);for(const a of t.pocketAssignments)if(a.pocketId===p.id){
