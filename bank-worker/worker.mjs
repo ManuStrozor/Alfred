@@ -70,9 +70,10 @@ async function terminalSessionError(res){
 }
 async function api(c,path,method='get',data){c.phase=path.endsWith('/balances')?'balances':path.includes('/transactions')?'transactions':path.startsWith('/sessions')?'sessions':path.startsWith('/aspsps')?'banks':path==='/auth'?'auth':path==='/application'?'application':'unknown';c.jwt??=await jwt(c.env);const res=await (c.transport||fetch)('https://api.enablebanking.com'+path,{method,headers:{Authorization:'Bearer '+c.jwt,Accept:'application/json','Content-Type':'application/json'},...(data?{body:JSON.stringify(data)}:{}),redirect:'error',signal:AbortSignal.timeout(15000)});if(method==='delete'&&/^\/sessions\/[a-f\d-]+$/i.test(path)){
  // A consent already expired/closed is terminal; only accept the documented
- // explicit provider error, never a generic 401 (which can mean invalid JWT).
+ // explicit provider error, never a generic 400/401. Some connectors
+ // report an already closed session as HTTP 400 CLOSED_SESSION.
  if(res.status===404)return null;
- if(res.status===401&&await terminalSessionError(res))return null;
+ if((res.status===400||res.status===401)&&await terminalSessionError(res))return null;
  }
  if(res.status===401&&c.session&&(c.phase==='balances'||c.phase==='transactions')&&await terminalSessionError(res)){
   const ss=await sessions(c),expire=s=>({...s,until:Math.min(s.until,Date.now())});

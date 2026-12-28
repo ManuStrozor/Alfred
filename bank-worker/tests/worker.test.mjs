@@ -203,14 +203,14 @@ test('v3 exact EUR cents and direction: no rounding, conversion or duplicate, v2
  const reread=await(await f.call('sync',{...args,reconcileVersion:3})).json();assert.deepEqual(reread.observations,v3.observations);
  const old=v3.observations[0];rows=[row('A','25.00')];const norm=await(await f.call('sync',{...args,reconcileVersion:3})).json();assert.equal(norm.observations[0].fingerprint,old.fingerprint);assert.equal(norm.observations[0].reference,old.reference);
 });
-test('expired session renewal from 0.9.8 APK: DELETE 401 EXPIRED_SESSION is terminal; other banks and stable identity survive',async t=>{
+for(const [terminalStatus,terminalCode] of [[401,'EXPIRED_SESSION'],[400,'CLOSED_SESSION'],[400,'EXPIRED_SESSION']])test('renewal: DELETE '+terminalStatus+' '+terminalCode+' is terminal; other banks and stable identity survive',async t=>{
  const f=fixture(),base=f.obj.context.bind(f.obj),bank2='Autre banque fictive',sid2=randomUUID(),uid2=randomUUID(),renewedSid=randomUUID(),renewedUid=randomUUID();
  let bank=f.bank,first=true,deleteResponse=()=>Response.json({error:'EXPIRED_SESSION',message:'private'}, {status:401}),sessionPosts=0;
  f.obj.context=()=>{const c=base(),old=c.transport;c.transport=async(url,opt)=>{
  const p=new URL(url).pathname;
- if(p==='/aspsps'){const j=await(await old(url,opt)).json();j.aspsps.push({name:bank2,country:'FR',maximum_consent_validity:86400});return Response.json(j);}
+ if(p==='/aspsps'){const j=await(await old(url,opt)).json();j.aspsps.push({name:bank2,country:'FR',maximum_consent_validity:180*86400});return Response.json(j);}
  if(p==='/auth'){bank=JSON.parse(opt.body).aspsp.name;return old(url,opt);}
- if(p==='/sessions'){sessionPosts++;if(bank===bank2)return Response.json({session_id:sid2,aspsp:{name:bank2,country:'FR'},accounts:[{uid:uid2,identification_hash:'other-synthetic',currency:'EUR'}],access:{valid_until:new Date(Date.now()+86400000).toISOString()}});if(first){first=false;return old(url,opt);}return Response.json({session_id:renewedSid,aspsp:{name:f.bank,country:'FR'},accounts:[{uid:renewedUid,identification_hash:'synthetic',currency:'EUR'}],access:{valid_until:new Date(Date.now()+86400000).toISOString()}});}
+ if(p==='/sessions'){sessionPosts++;if(bank===bank2)return Response.json({session_id:sid2,aspsp:{name:bank2,country:'FR'},accounts:[{uid:uid2,identification_hash:'other-synthetic',currency:'EUR'}],access:{valid_until:new Date(Date.now()+180*86400000).toISOString()}});if(first){first=false;return old(url,opt);}return Response.json({session_id:renewedSid,aspsp:{name:f.bank,country:'FR'},accounts:[{uid:renewedUid,identification_hash:'synthetic',currency:'EUR'}],access:{valid_until:new Date(Date.now()+86400000).toISOString()}});}
  if(p==='/sessions/'+f.sid&&opt.method==='delete')return deleteResponse();
  if(p==='/sessions/'+sid2&&opt.method==='delete')throw Error('wrong bank');
  return old(url,opt);
@@ -221,20 +221,20 @@ test('expired session renewal from 0.9.8 APK: DELETE 401 EXPIRED_SESSION is term
  const now=Date.now();t.mock.method(Date,'now',()=>now+86401000);
  const other=await authorize(bank2),otherKey=other.connections.find(x=>x.institution===bank2).accounts[0].key;
  assert.equal(other.connections.find(x=>x.institution===f.bank).status,'expired');
- // Generic 401 or malformed/unsupported/oversized error must NOT clear local session.
- for(const response of [()=>Response.json({error:'AUTHORIZATION_NOT_PROVIDED'},{status:401}),()=>new Response('EXPIRED_SESSION',{status:401}),()=>Response.json({error:'EXPIRED_SESSION',padding:'x'.repeat(9000)},{status:401}),()=>Response.json({error:'EXPIRED_SESSION'},{status:403})]){
-  deleteResponse=response;const failed=await json(call('revoke',{institution:f.bank}));assert.match(failed.error,/^PROVIDER_(401|403)$/);assert.equal((await json(call('status'))).connections.length,2);
+ // Generic 400/401 or malformed/unsupported/oversized error must NOT clear local session.
+ for(const response of [()=>Response.json({error:'AUTHORIZATION_NOT_PROVIDED'},{status:401}),()=>new Response('EXPIRED_SESSION',{status:401}),()=>Response.json({error:'EXPIRED_SESSION',padding:'x'.repeat(9000)},{status:401}),()=>Response.json({error:'EXPIRED_SESSION'},{status:403}),()=>Response.json({error:'UNKNOWN'},{status:400}),()=>new Response('CLOSED_SESSION',{status:400}),()=>Response.json({error:'CLOSED_SESSION',padding:'x'.repeat(9000)},{status:400}),()=>Response.json({error:'CLOSED_SESSION_OTHER'},{status:400})]){
+  deleteResponse=response;const failed=await json(call('revoke',{institution:f.bank}));assert.match(failed.error,/^PROVIDER_(400|401|403)$/);assert.equal((await json(call('status'))).connections.length,2);
  }
- deleteResponse=()=>Response.json({error:'EXPIRED_SESSION',message:'private'}, {status:401});
- const rev=await json(call('revoke',{institution:f.bank}));assert.equal(rev.connections.length,1);assert.equal(rev.connections[0].accounts[0].key,otherKey);assert.equal(rev.connections[0].status,'active');
- const renewed=await authorize(f.bank);assert.equal(renewed.connections.length,2);assert.equal(renewed.connections.find(x=>x.institution===f.bank).accounts[0].key,oldKey);assert.equal(renewed.connections.find(x=>x.institution===bank2).accounts[0].key,otherKey);assert.equal(sessionPosts,3);assert.doesNotMatch(JSON.stringify(renewed),/private/);
+ deleteResponse=()=>Response.json({error:terminalCode,message:'private'}, {status:terminalStatus});
+ const rev=await json(call('revoke',{institution:f.bank}));assert.equal(rev.connections.length,1);assert.equal(rev.connections[0].accounts[0].key,otherKey);assert.equal(rev.connections[0].status,'active');assert.equal(rev.connections[0].until,other.connections.find(x=>x.institution===bank2).until);assert.ok(rev.connections[0].until-Date.now()>179*86400000);
+ const renewed=await authorize(f.bank);assert.equal(renewed.connections.length,2);assert.equal(renewed.connections.find(x=>x.institution===f.bank).accounts[0].key,oldKey);assert.equal(renewed.connections.find(x=>x.institution===bank2).accounts[0].key,otherKey);assert.equal(renewed.connections.find(x=>x.institution===bank2).until,rev.connections[0].until);assert.equal(sessionPosts,3);assert.doesNotMatch(JSON.stringify(renewed),/private/);
 });
 test('already closed consent can be disconnected, unknown 401 on a non-delete request is never swallowed',async()=>{
  const f=fixture(),base=f.obj.context.bind(f.obj);let fail=false;
- f.obj.context=()=>{const c=base(),old=c.transport;c.transport=async(url,opt)=>{const p=new URL(url).pathname;if(p==='/sessions/'+f.sid&&opt.method==='delete')return Response.json({error:'CLOSED_SESSION'},{status:401});if(fail&&p==='/application')return Response.json({error:'EXPIRED_SESSION'},{status:401});return old(url,opt);};return c;};
+ f.obj.context=()=>{const c=base(),old=c.transport;c.transport=async(url,opt)=>{const p=new URL(url).pathname;if(p==='/sessions/'+f.sid&&opt.method==='delete')return Response.json({error:'CLOSED_SESSION'},{status:401});if(fail&&p==='/application')return Response.json({error:fail===400?'CLOSED_SESSION':'EXPIRED_SESSION'},{status:fail});return old(url,opt);};return c;};
  await f.call('begin',{bank:f.bank,protocol:2});await f.ret(f.calls.find(x=>x[0]==='/auth')[2].state);await f.call('finish',{protocol:2});
  assert.equal((await(await f.call('revoke',{institution:f.bank,protocol:2})).json()).connections.length,0);
- fail=true;assert.deepEqual(await(await f.call('begin',{bank:f.bank,protocol:2})).json(),{error:'PROVIDER_401'});
+ for(const status of [401,400]){fail=status;assert.deepEqual(await(await f.call('begin',{bank:f.bank,protocol:2})).json(),{error:'PROVIDER_'+status});}
 });
 
 test('opt-in pending snapshot separate from BOOK, pagination, missing date, stable references and old clients',async()=>{

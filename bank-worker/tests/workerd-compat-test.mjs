@@ -61,6 +61,16 @@ export default {async test(controller,env){
  const disconnected=await(await call('revoke',token,{protocol:2,institution:'Banque fictive'})).json();check(disconnected.connections.length===0,'expired DELETE 401 must be terminal');
  check((await call('begin',token,{protocol:2,bank:'Banque fictive'})).status===200,'renewal after terminal expired consent');
  console.log('Runtime réel : révocation expirée 401 explicite, nouvelle autorisation possible.');
+ const renewalState=await (await env.STUB.fetch('https://probe.invalid/state')).text();
+ check((await worker.fetch(new Request(origin+'/callback?state='+renewalState+'&code=renouvellement'),e)).status===200,'retour renouvellement simulé refusé');
+ const renewed=await(await call('finish',token,{protocol:2})).json();check(renewed.connections.length===1&&renewed.connections[0].accounts[0].key===k,'identité conservée après renouvellement');
+ await env.STUB.fetch('https://probe.invalid/unknown-delete');
+ const rejected=await call('revoke',token,{protocol:2,institution:'Banque fictive'});check(rejected.status===422&&(await rejected.json()).error==='PROVIDER_400','400 générique non terminal');
+ check((await(await call('status',token,{protocol:2})).json()).connections.length===1,'session conservée après 400 inconnu');
+ await env.STUB.fetch('https://probe.invalid/closed-delete');
+ const closed=await(await call('revoke',token,{protocol:2,institution:'Banque fictive'})).json();check(closed.connections.length===0,'DELETE 400 CLOSED_SESSION doit être terminal');
+ check((await call('begin',token,{protocol:2,bank:'Banque fictive'})).status===200,'nouvelle autorisation après session fermée');
+ console.log('Runtime réel : révocation 400 CLOSED_SESSION explicite, nouvelle autorisation possible ; 400 générique préservé.');
  const beforeRedirect=await metrics();
  await env.STUB.fetch('https://probe.invalid/redirect');
  const rr=await call('banks'),jj=await rr.json(),nn=await metrics();
