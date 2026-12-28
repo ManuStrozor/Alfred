@@ -4,12 +4,13 @@ import {Icon,type IconName} from './src/design/PocketIcons';
 import {pocketPalette,pocketSymbol,pocketColor,symbols,groupedPocketIcons,validColor,progressRatio,type PocketSymbol} from './src/design/pocketAppearance';
 import {budgetMonthLabel} from './src/data/dailyBudget';
 import {LocalBudgetLifecycle,displayedMonth,parisBudgetDay,type LocalSnapshot} from './src/data/localRefresh';
+import {linkedPlanRule} from './src/data/plannedReservations';
 import {budgetDistribution,type BudgetSliceLabel} from './src/data/budgetDistribution';
 import {pendingDisplay,type PendingDisplay} from './src/data/bankPending';
 import {candidateMatches,observationGapLabel,type ReconcileSlot} from './src/data/bankReconcile';
 import {PullSurface} from './src/design/PullSurface';
 import {PullLoader} from './src/design/PullLoader';
-import {extras,saveCashflow,eraseCashflow,stopCashflow,linkedFlow,matchingCashflowCredits,linkCashflow,recordManualCredit,eraseManualCredit,editManualOperation,portfolioOutlook,monthlyAnalysis} from './src/data/parity';
+import {extras,saveCashflow,setCashflowBudgetRule,eraseCashflow,stopCashflow,linkedFlow,matchingCashflowCredits,linkCashflow,recordManualCredit,eraseManualCredit,editManualOperation,portfolioOutlook,monthlyAnalysis} from './src/data/parity';
 import {generateOccurrences} from './src/domain/forecast';
 import * as NavigationBar from 'expo-navigation-bar';
 import {dailyBudget,budgetRules,budgetPrefs,saveBudgetPrefs,pocketRulePreferences,confirmLinkedSalary,previewSalaryAssociation,budgetPeriod,paydayExpenseBoundary,setPaydayExpensePeriod,eligibleSalaryCredit,estimatedPayday,rhythmRate,type BudgetRhythm,type BudgetPrefs,type PaydaySchedule,type BudgetRule} from './src/data/dailyBudget';
@@ -305,10 +306,10 @@ function HistoryRow({tx,row,day,save,saving,data,done,prefs}:{tx:Transaction;don
  const mayAssign=!isSavingsAccount(row.account)&&tx.amountCents<0&&tx.status==='booked'&&!historical&&tx.pocketAssignments.length<=1;
  return <FormScreen title="Modifier l’opération" close={done} saving={saving}><View style={s.card}><Text style={s.heading}>{tx.label}</Text><Text style={s.muted}>{frenchDate(tx.date)} · {row.account.name}</Text><Text style={s.amount}>{formatEUR(tx.amountCents)}</Text>
  {mayAssign&&<><Text style={s.label}>Pochette</Text><PocketSelect row={row} saving={saving} choice={which} set={setWhich}/></>}
- <Text style={s.label}>Règle budgétaire</Text><View style={s.chips}>{[undefined,...budgetRules].map(r=><Radio key={r??'none'} label={r??'Automatique'} selected={r===rule} disabled={saving} run={()=>setRule(r)}/>)}</View>
+ <Text style={s.label}>Règle budgétaire</Text>{!rule&&linkedPlanRule(data,tx)&&<Text style={s.muted}>Automatique : {linkedPlanRule(data,tx)} (prévision)</Text>}<View style={s.chips}>{[undefined,...budgetRules].map(r=><Radio key={r??'none'} label={r??'Automatique'} selected={r===rule} disabled={saving} run={()=>setRule(r)}/>)}</View>
  <CategoryPicker data={data} prefs={prefs} value={category} set={setCategory} saving={saving}/>
- {boundary&&<><Text style={s.label}>{(boundary.event.until??'')>day?'Compter dans la période en cours ?':'Compter dans la période ouverte le '+frenchDate(boundary.event.day)+' ?'}</Text><Text style={s.muted}>Même jour que la paie, heure inconnue.</Text><View style={s.chips}><Radio label="Oui" selected={inCurrent===true} disabled={saving} run={()=>setInCurrent(true)}/><Radio label="Non · période précédente" selected={inCurrent===false} disabled={saving} run={()=>setInCurrent(false)}/></View></>}
- <Button label="Appliquer le classement" disabled={saving||!!category.trim()&&!validCategory(category.trim())} onPress={async()=>{if(await save(async r=>{await r.saveOperationClassification(tx.id,tx.accountId,day,mayAssign&&which!=='auto'?which:undefined,rule??null,category.trim()||null);if(boundary&&inCurrent!==undefined&&inCurrent!==boundary.inCurrent)await setPaydayExpensePeriod(r,tx.id,tx.accountId,boundary.event.day,boundary.event.month,day,inCurrent);},'Classement corrigé, aucun nouveau débit.'))done()}}/><Link label="Annuler" run={done}/>
+ {boundary&&<><Text style={s.label}>{(boundary.event.until??'')>day?'Compter dans la période en cours ?':'Compter dans la période ouverte le '+frenchDate(boundary.day)+' ?'}</Text><Text style={s.muted}>Même jour que la paie, heure inconnue.</Text><View style={s.chips}><Radio label="Oui" selected={inCurrent===true} disabled={saving} run={()=>setInCurrent(true)}/><Radio label="Non · période précédente" selected={inCurrent===false} disabled={saving} run={()=>setInCurrent(false)}/></View></>}
+ <Button label="Appliquer le classement" disabled={saving||!!category.trim()&&!validCategory(category.trim())} onPress={async()=>{if(await save(async r=>{await r.saveOperationClassification(tx.id,tx.accountId,day,mayAssign&&which!=='auto'?which:undefined,rule??null,category.trim()||null);if(boundary&&inCurrent!==undefined&&inCurrent!==boundary.inCurrent)await setPaydayExpensePeriod(r,tx.id,tx.accountId,boundary.day,boundary.event.month,day,inCurrent);},'Classement corrigé, aucun nouveau débit.'))done()}}/><Link label="Annuler" run={done}/>
  {tx.source==='manual'&&<ManualEdit key={tx.id} tx={tx} row={row} data={data} day={day} save={save} saving={saving} initialOpen done={done}/>}
  </View></FormScreen>;
 }
@@ -719,7 +720,7 @@ function PlannedFlows({data,rows,day,save,saving,prefs}:{data:AlfredData;rows:Ro
  {expanded===f.id&&<>{displayed.map(o=><FlowOccurrence key={o.id} o={o} data={data} day={day} save={save} saving={saving} prefs={prefs}/>)}{occurrences.length>displayed.length&&<Link label={all?'Voir moins':'Toutes les échéances'} run={()=>setAll(!all)}/>}
 
  {f.startDate!==f.endDate&&f.startDate<=day&&(!f.endDate||f.endDate>day)&&<ConfirmMovementAction label="Arrêter la récurrence" detail="Conserver l’historique rapproché, arrêter les échéances futures ?" saving={saving} act={()=>save(r=>stopCashflow(r,f.id,day),"Récurrence arrêtée.")}/>}
- {linked&&<Text style={s.note}>Historique rapproché conservé.</Text>}</>}
+ {linked&&<><Text style={s.note}>Historique rapproché conservé.</Text>{f.kind==='expense'&&<><Text style={s.label}>Règle budgétaire</Text><View style={s.chips}>{[undefined,...budgetRules].map(rule=><Radio key={rule??'none'} label={rule??'À classer'} selected={f.budgetRule===rule} disabled={saving} run={()=>{void save(r=>setCashflowBudgetRule(r,f.id,rule),'Règle actualisée.')}}/>)}</View></>}</>}</>}
  </View>})}</>;
 }
 function ForecastChart({values,light}:{values:number[];light:boolean}){

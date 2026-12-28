@@ -211,23 +211,24 @@ export function inBudgetPeriod(period:ReturnType<typeof budgetPeriod>,t:{id:stri
  * no time of day: this is a local allocation choice, not a change to the posting.
  * Use the same previousToday snapshot in monthly envelopes and budgetPeriod. */
 export function paydayExpenseBoundary(data:AlfredData,t:Transaction,today:string){
- if(t.status!=='booked'||t.amountCents>=0||t.date>today||data.bankHistoryOnlyIds?.includes(t.id)||!data.transactions.some(x=>x.id===t.id&&x.accountId===t.accountId)||data.bankInternalMovements?.some(x=>x.id===t.id))return null;
+ if(t.status!=='booked'||t.amountCents>=0||t.date>today||!data.transactions.some(x=>x.id===t.id&&x.accountId===t.accountId)||data.bankInternalMovements?.some(x=>x.id===t.id))return null;
  const a=data.accounts.find(x=>x.id===t.accountId&&!x.archivedAt&&x.currency==='EUR');
- if(!a||t.date<a.openingDate||t.forecastOccurrenceId&&data.recurring.some(f=>f.kind==='transfer'&&t.forecastOccurrenceId!.startsWith(f.id+'@')))return null;
- const events=(data.renewals??[]).filter(e=>e.accountId===t.accountId&&e.day===t.date&&e.until);
+ if(!a||t.forecastOccurrenceId&&data.recurring.some(f=>f.kind==='transfer'&&t.forecastOccurrenceId!.startsWith(f.id+'@')))return null;
+ const events=(data.renewals??[]).filter(e=>e.accountId===t.accountId&&(e.historicalCreditDay??e.day)===t.date&&e.until);
  if(events.length!==1)return null;
- const event=events[0]!;
- return {event,inCurrent:!event.previousToday.includes(t.id)};
+ const event=events[0]!,historical=event.historicalCreditDay===t.date&&event.until!<=today;
+ if(!historical&&(t.date<a.openingDate||data.bankHistoryOnlyIds?.includes(t.id)))return null;
+ return {event,day:t.date,historical,inCurrent:!(historical?event.historicalPreviousToday??[]:event.previousToday).includes(t.id)};
 }
 export async function setPaydayExpensePeriod(r:AlfredRepository,id:string,accountId:string,payDay:string,targetMonth:string,today:string,inCurrent:boolean){
  const data=await r.loadAll(),t=data.transactions.find(x=>x.id===id&&x.accountId===accountId);
  const boundary=t?paydayExpenseBoundary(data,t,today):null;
- if(!boundary||boundary.event.day!==payDay||boundary.event.month!==targetMonth||typeof inCurrent!=='boolean')throw Error('La période de paie a changé. Vérifie le classement.');
+ if(!boundary||boundary.day!==payDay||boundary.event.month!==targetMonth||typeof inCurrent!=='boolean')throw Error('La période de paie a changé. Vérifie le classement.');
  if(inCurrent===boundary.inCurrent)return;
- const e=boundary.event,previousToday=inCurrent?e.previousToday.filter(x=>x!==id):[...e.previousToday,id];
+ const e=boundary.event,previous=boundary.historical?e.historicalPreviousToday??[]:e.previousToday,previousToday=inCurrent?previous.filter(x=>x!==id):[...previous,id];
  // If provisioning occurred on another day, its actual ordering remains intact.
  // Otherwise the explicit classification also resolves the same-day goal replay.
- const next={...e,previousToday};
+ const next=boundary.historical?{...e,historicalPreviousToday:previousToday}:{...e,previousToday};
  await r.saveSalaryAssociation(next,(await r.getPreferencesJson())??'{}');
 }
 /** Original GAS baseline adapted to the single-pochette budget model: initial

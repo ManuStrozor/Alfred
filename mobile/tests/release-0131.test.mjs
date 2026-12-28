@@ -7,7 +7,7 @@ import {createTestAccount,reservationView,euroPortfolio,monthlyBudgetPortfolio,r
 import {saveEnvelope} from '../src/data/envelopes.ts';
 import {confirmLinkedSalary,budgetPeriod,inBudgetPeriod,dailyBudget,budgetPrefs} from '../src/data/dailyBudget.ts';
 import {budgetDistribution} from '../src/data/budgetDistribution.ts';
-import {saveCashflow,linkCashflow,monthlyAnalysis,portfolioOutlook,matchingCashflowCredits,cashflowOccurrences} from '../src/data/parity.ts';
+import {saveCashflow,setCashflowBudgetRule,linkCashflow,monthlyAnalysis,portfolioOutlook,matchingCashflowCredits,cashflowOccurrences} from '../src/data/parity.ts';
 import {stableUi,uiPreset} from '../src/design/uiProfile.ts';
 const day='2026-12-28',start='2026-12-24',old='2026-11-25';
 const adapter=db=>new SqliteAlfredRepository({execAsync:async s=>db.exec(s),runAsync:async(s,a=[])=>db.prepare(s).run(...a),getAllAsync:async(s,a=[])=>db.prepare(s).all(...a),withTransactionAsync:async fn=>{db.exec('BEGIN');try{await fn();db.exec('COMMIT')}catch(e){db.exec('ROLLBACK');throw e}}});
@@ -42,6 +42,7 @@ for(const sqlite of [false,true])test('0.13.1 extra reservations, linked actual 
  assert.equal(view.real,before.real-5000);assert.equal(view.plannedReservedCents,0);assert.equal(view.unallocatedCents,before.unallocatedCents-5000);assert.equal(dist.slices.find(s=>s.label==='Besoins').spent,5000);assert.equal(dist.slices.find(s=>s.label==='Besoins').reserved,0);
  assert.equal(portfolioOutlook(d,day,1,schedule)[0].available,forecast.available);
  assert.ok(monthlyAnalysis(d,'2027-01',a,day,{},{},budgetPeriod(d,day,schedule)).rules.some(x=>x.label==='Besoins'&&x.cents===5000));
+ await setCashflowBudgetRule(r,p.id,'Envies');assert.equal(budgetDistribution(await r.loadAll(),day,{},{},schedule,a).slices.find(s=>s.label==='Envies').spent,5000);await setCashflowBudgetRule(r,p.id,'Besoins');
  await linkCashflow(r,occurrence,'debit',day,undefined,true);assert.equal(reservationView(await r.loadAll(),a,day,schedule).plannedReservedCents,5000);
  if(sqlite){const reopened=adapter(db);await reopened.migrate();const persisted=await reopened.loadAll();assert.equal(persisted.recurring.find(f=>f.id===p.id).budgetRule,'Besoins');assert.equal(persisted.renewals.find(e=>e.historicalOnly).salaryCreditId,'prior');}
  }finally{db.close()}

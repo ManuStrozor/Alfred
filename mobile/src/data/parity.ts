@@ -40,6 +40,12 @@ export async function saveCashflow(r:AlfredRepository,f:RecurringForecast,editin
   await r.addRecurring(f);
  }
 }
+/** Rule-only edits are safe even if a dated occurrence already has a booking. */
+export async function setCashflowBudgetRule(r:AlfredRepository,id:string,rule:RecurringForecast['budgetRule']){
+ const d=await r.loadAll(),f=extras(d).find(x=>x.id===id&&x.kind==='expense');
+ if(!f)throw Error('Dépense prévue introuvable.');
+ const next={...f,budgetRule:rule};validateRecurringForecast(next);await r.updateRecurring(next);
+}
 export async function eraseCashflow(r:AlfredRepository,id:string){
  const d=await r.loadAll();
  if(!extras(d).some(f=>f.id===id))throw Error('Prévision introuvable.');
