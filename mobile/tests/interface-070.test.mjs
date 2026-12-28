@@ -42,3 +42,22 @@ test('ignored bank transaction stays in original raw storage; restore same ID an
  await r.markCustomMovement(t.id,true);const ignored=await r.loadAll();assert.equal(ignored.transactions.length,0);assert.equal(ignored.bankInternalMovements[0].id,t.id);assert.equal(reservationView(ignored,id,day).real,balance);
  await r.markCustomMovement(t.id,false);const restored=await r.loadAll();assert.equal(restored.transactions[0].id,t.id);assert.equal(restored.transactions[0].amountCents,t.amountCents);assert.equal(reservationView(restored,id,day).real,balance);assert.deepEqual(restored.bankMetadata[t.id],d.bankMetadata[t.id]);
 });
+
+test('0.12.4 : rythme, compte par défaut, catégories et icônes préservent les choix',async()=>{
+ const {accountScope,pocketSubtitle}=await import('../src/design/interaction.ts');
+ const {groupedPocketIcons,symbols}=await import('../src/design/pocketAppearance.ts');
+ const {groupedCategories}=await import('../src/data/operationMatching.ts');
+ const {budgetPrefs,saveBudgetPrefs,rhythmRate}=await import('../src/data/dailyBudget.ts');
+ const {MemoryAlfredRepository}=await import('../src/data/repositories.ts');
+ const {createTestAccount}=await import('../src/data/reservation.ts');
+ assert.equal(accountScope(['a','b'],'b',undefined),'b');assert.equal(accountScope(['a','b'],'b','a'),'a');assert.equal(accountScope(['a','b'],'b',null),null);assert.equal(accountScope(['a'],'b','b'),'a');assert.equal(accountScope([],undefined,undefined),null);
+ assert.equal(pocketSubtitle([]),null);assert.equal(pocketSubtitle([{name:'Courses'}]),'Courses');assert.equal(pocketSubtitle([{name:'A'},{name:'B'}]),'2 pochettes');
+ assert.equal(rhythmRate(123.4,'day'),123);assert.equal(rhythmRate(123.4,'week'),863);assert.equal(rhythmRate(-123.4,'week'),-864);
+ const r=new MemoryAlfredRepository(),id=await createTestAccount(r,'Compte',12345,'2026-12-01');await saveBudgetPrefs(r,{mainAccountId:id,budgetRhythm:'week'});
+ assert.equal(budgetPrefs(await r.getPreferencesJson()).mainAccountId,id);assert.equal(budgetPrefs(await r.getPreferencesJson()).budgetRhythm,'week');
+ assert.equal(budgetPrefs('{"budgetRhythm":"hour"}').budgetRhythm,undefined);await assert.rejects(saveBudgetPrefs(r,{mainAccountId:'missing'}));
+ const data=await r.loadAll(),groups=groupedCategories(data,['courses','Restaurant spécial']);
+ assert.ok(groups.find(g=>g.name==='Vie quotidienne').values.includes('courses'));assert.ok(!groups.flatMap(g=>g.values).includes('Courses'));assert.deepEqual(groups.find(g=>g.name==='Personnalisées').values,['Restaurant spécial']);
+ assert.ok(groupedCategories(data,[],'energie').flatMap(g=>g.values).includes('Énergie'));
+ const icons=groupedPocketIcons().flatMap(g=>g.icons);assert.equal(icons.length,Object.keys(symbols).length);assert.equal(new Set(icons).size,icons.length);assert.ok(groupedPocketIcons('energie').flatMap(g=>g.icons).includes('plug'));
+});

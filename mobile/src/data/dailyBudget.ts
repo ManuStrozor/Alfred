@@ -13,7 +13,11 @@ import {matchingPrefs,validMatcher,validCategory,type MatchingPrefs} from './ope
 export type PaydaySchedule={accountId:string;dayOfMonth:number;linkedCreditId?:string};
 export const budgetRules=['Besoins','Envies','Épargne','Dette'] as const;
 export type BudgetRule=typeof budgetRules[number];
-export type BudgetPrefs=Partial<MatchingPrefs>&{dailyGoalEuros:number;forecastHorizonMonths:number;lightTheme?:boolean;hideAmounts?:boolean;hideNavLabels?:boolean;transLimit?:number;pocketRules?:Record<string,BudgetRule>;operationRules?:Record<string,BudgetRule>;hiddenAccountIds?:string[];duplicateSavingsIds?:string[];paydaySchedule?:PaydaySchedule};
+export type BudgetRhythm='day'|'week';
+export const rhythmDays=(unit:BudgetRhythm|undefined)=>unit==='week'?7:1;
+/** Rate for display only; never used in balance, weather or goal arithmetic. */
+export const rhythmRate=(daily:number,unit:BudgetRhythm|undefined)=>Math.floor(daily*rhythmDays(unit));
+export type BudgetPrefs=Partial<MatchingPrefs>&{mainAccountId?:string;budgetRhythm?:BudgetRhythm;dailyGoalEuros:number;forecastHorizonMonths:number;lightTheme?:boolean;hideAmounts?:boolean;hideNavLabels?:boolean;transLimit?:number;pocketRules?:Record<string,BudgetRule>;operationRules?:Record<string,BudgetRule>;hiddenAccountIds?:string[];duplicateSavingsIds?:string[];paydaySchedule?:PaydaySchedule};
 export function validPaydaySchedule(s:unknown):s is PaydaySchedule {
  const v=s as PaydaySchedule|null;return !!v&&typeof v.accountId==="string"&&!!v.accountId&&Number.isInteger(v.dayOfMonth)&&v.dayOfMonth>=1&&v.dayOfMonth<=31&&(v.linkedCreditId===undefined||typeof v.linkedCreditId==="string");
 }
@@ -25,6 +29,8 @@ export function budgetPrefs(json:string|null):BudgetPrefs{
  const x=parsePrefs(json),v={...defaults};
  if(typeof x.dailyGoalEuros==='number'&&Number.isSafeInteger(x.dailyGoalEuros)&&x.dailyGoalEuros>=0&&Number.isSafeInteger(x.dailyGoalEuros*100))v.dailyGoalEuros=x.dailyGoalEuros;
  if(typeof x.forecastHorizonMonths==='number'&&Number.isInteger(x.forecastHorizonMonths)&&x.forecastHorizonMonths>=1&&x.forecastHorizonMonths<=24)v.forecastHorizonMonths=x.forecastHorizonMonths;
+ if(x.budgetRhythm==='day'||x.budgetRhythm==='week')v.budgetRhythm=x.budgetRhythm;
+ if(typeof x.mainAccountId==='string'&&x.mainAccountId.length>0&&x.mainAccountId.length<200)v.mainAccountId=x.mainAccountId;
  if(typeof x.lightTheme==="boolean")v.lightTheme=x.lightTheme;
  if(typeof x.hideAmounts==="boolean")v.hideAmounts=x.hideAmounts;
  if(typeof x.hideNavLabels==="boolean")v.hideNavLabels=x.hideNavLabels;
@@ -37,6 +43,8 @@ export function budgetPrefs(json:string|null):BudgetPrefs{
  const matching=matchingPrefs(x);if(matching.operationMatchers.length)v.operationMatchers=matching.operationMatchers;if(matching.matchingReviewIds.length)v.matchingReviewIds=matching.matchingReviewIds;if(matching.operationCategories.length)v.operationCategories=matching.operationCategories;return v;
 }
 export async function saveBudgetPrefs(r:AlfredRepository,patch:Partial<BudgetPrefs>){
+ if(patch.budgetRhythm!==undefined&&patch.budgetRhythm!=='day'&&patch.budgetRhythm!=='week')throw Error('Rythme budgétaire invalide.');
+ if(patch.mainAccountId!==undefined&&(typeof patch.mainAccountId!=='string'||!patch.mainAccountId||patch.mainAccountId.length>=200||!(await r.loadAll()).accounts.some(a=>a.id===patch.mainAccountId&&!a.archivedAt&&a.currency==='EUR'&&a.type==='checking')))throw Error('Compte principal invalide.');
  if(patch.dailyGoalEuros!==undefined&&(!Number.isSafeInteger(patch.dailyGoalEuros)||patch.dailyGoalEuros<0||!Number.isSafeInteger(patch.dailyGoalEuros*100)))throw Error('Objectif journalier invalide.');
  if(patch.forecastHorizonMonths!==undefined&&(!Number.isInteger(patch.forecastHorizonMonths)||patch.forecastHorizonMonths<1||patch.forecastHorizonMonths>24))throw Error('Choisis entre 1 et 24 mois.');
  if(patch.hiddenAccountIds!==undefined&&(!Array.isArray(patch.hiddenAccountIds)||patch.hiddenAccountIds.some(id=>typeof id!=="string"||!id||id.length>=200)))throw Error("Liste de comptes invalide.");

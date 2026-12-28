@@ -14,3 +14,22 @@ export function pocketSymbol(p:Pick<Pocket,'name'|'icon'>):PocketSymbol{
 }
 export const pocketColor=(p:Pick<Pocket,'color'>)=>validColor(p.color)?p.color:pocketPalette[0];
 export function progressRatio(n:number,total:number):number{return total>0?Math.max(0,Math.min(1,n/total)):n>0?1:0;}
+
+/** Stable icon keys and stored colors unchanged; a single thematic gallery. */
+const iconGroups:readonly {name:string;icons:readonly PocketSymbol[]}[]=[
+ {name:'Logement',icons:['home','key','bolt','water','shield','wifi','plug','thermometer','lightbulb','tools','wrench','sofa','bed','flower','lock']},
+ {name:'Vie quotidienne',icons:['cart','food','bread','apple','cake','pizza','cup','coffee','shirt','bag','tag','scissors','washing','brush','box','recycle','pet']},
+ {name:'Transport',icons:['car','fuel','train','bus','bike','parking','road','boat']},
+ {name:'Santé',icons:['heart','pill','stethoscope','hospital','tooth','glasses','umbrella']},
+ {name:'Loisirs',icons:['plane','sun','umbrellaBeach','game','music','film','book','sport','ticket','map','mountain','camera','headphones','tv','cloud','globe','monitor','laptop','phone','headphonesMic','moon','watch']},
+ {name:'Famille',icons:['baby','school','gift']},
+ {name:'Finances',icons:['pig','bank','coins','card','receipt','tax','wallet']},
+ {name:'Revenus et travail',icons:['briefcase','calendar','clock']},
+ {name:'Autres',icons:['charity','church','star']},
+];
+const normalizeIcon=(value:string)=>value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase();
+export function groupedPocketIcons(query=''){
+ const included=new Set(iconGroups.flatMap(g=>g.icons));const remainder=(Object.keys(symbols) as PocketSymbol[]).filter(k=>!included.has(k));
+ const groups=[...iconGroups,{name:'Autres icônes',icons:remainder}];const q=normalizeIcon(query);
+ return groups.map(g=>({...g,icons:g.icons.filter(key=>!q||normalizeIcon(symbols[key]).includes(q)||normalizeIcon(g.name).includes(q))})).filter(g=>g.icons.length>0);
+}

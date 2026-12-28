@@ -40,3 +40,6 @@ Les mutations UI et accès bancaires locaux passent par `LocalBudgetLifecycle` ;
 
 ### 0.12.3 : classements locaux sans migration destructive
 Les règles `operationMatchers`, les identifiants en revue `matchingReviewIds` et les catégories réutilisables `operationCategories` sont des extensions validées du JSON app_preferences. La catégorie de l'opération utilise la colonne locale existante `category_id`. La classification auto d'une nouvelle écriture BOOK est enregistrée dans la transaction SQLite du relevé : aucun montant, date, identité, solde ni état ignoré modifié. Les règles sont bornées par compte et retirées lors de la suppression du compte. Les anciennes pochettes ponctuelles conservent leurs données/fréquence ; l'option disparaît du nouveau formulaire.
+
+### 0.12.4 : préférences d’affichage
+`budgetRhythm` et `mainAccountId` sont validés dans app_preferences existant, sans nouveau schéma ni migration destructive. Le compte principal supprimé est retiré du JSON ; toutes les allocations, journaux de paie et transactions des comptes conservés restent inchangés. Retrait de Tâches : aucun effacement des anciennes données.

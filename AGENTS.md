@@ -9,3 +9,5 @@ Lire d'abord [index.md](index.md). Pour une tâche Android, sélectionner la fic
 - Consulter les procédures [qualité et livraison](docs/livraison.md). Un commit poussé n'est ni une publication vérifiée ni un déploiement. La signature protégée et le déploiement Worker suivent chacun leurs autorisations distinctes.
 
 Pour une tâche concernant l'ancienne Web App uniquement, [README.md](README.md) et [CLAUDE.md](CLAUDE.md) décrivent son architecture historique.
+
+- Regrouper les retours et attendre un feu vert explicite de Manu avant de lancer le développement du lot ; valider une idée ne lance pas les travaux.

@@ -4,7 +4,7 @@ import {MemoryAlfredRepository,newId} from '../src/data/repositories.ts';
 import {createTestAccount,reservationView,recordExpense} from '../src/data/reservation.ts';
 import {saveEnvelope} from '../src/data/envelopes.ts';
 import {budgetPrefs,saveBudgetPrefs,associateSalaryCredit} from '../src/data/dailyBudget.ts';
-import {extras,saveCashflow,eraseCashflow,stopCashflow,remainingCashflows,linkedFlow,matchingCashflowCredits,linkCashflow,recordManualCredit,eraseManualCredit,editManualOperation,portfolioOutlook,monthlyAnalysis,localTasks,cashflowOccurrences} from '../src/data/parity.ts';
+import {extras,saveCashflow,eraseCashflow,stopCashflow,remainingCashflows,linkedFlow,matchingCashflowCredits,linkCashflow,recordManualCredit,eraseManualCredit,editManualOperation,portfolioOutlook,monthlyAnalysis,cashflowOccurrences} from '../src/data/parity.ts';
 import {maskMoneyText} from '../src/design/privacy.ts';
 const day='2026-12-26';
 async function setup(r=new MemoryAlfredRepository()){const id=await createTestAccount(r,'A',100000,'2026-12-01'),b=await createTestAccount(r,'B',40000,'2026-12-01');await saveEnvelope(r,id,{id:'food',name:'Courses',budget:20000,frequency:'monthly',words:[]},day,true);await r.setSalary({accountId:id,monthlyCents:100000});return {r,id,b};}
@@ -42,7 +42,6 @@ test('dated salary-independent link exactly one same account, sign, amount; no d
 test('selected months, stop recurrence retains past link; overdue not counted as future',async()=>{
  const {r,id}=await setup();const p={...plan(id,10000,'2026-12-05'),endDate:undefined,activeMonths:[12,2,4]};await saveCashflow(r,p);
  const d=await r.loadAll();assert.deepEqual(cashflowOccurrences(d,'2026-12-01','2027-04-30').map(o=>o.date),['2026-12-05','2027-02-05','2027-04-05']);
- assert.ok(localTasks(d,day).some(x=>x.id==='extra-late'));
  await stopCashflow(r,p.id,day);assert.equal(remainingCashflows(await r.loadAll(),day,'2027-05-01').length,0);
 });
 test('manual editing cannot rewrite bank amount, linked or pocket-assigned dates; analysis rules reconcile',async()=>{

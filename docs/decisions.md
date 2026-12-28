@@ -33,3 +33,7 @@ Ce registre est orienté invariants et reprise, non une transcription de convers
 - **0.9.6 — rapprochement bancaire** : décision utilisateur : automatique si preuve suffisante, vérification locale sinon, générique à toutes les banques. Solde fiable indépendant des opérations, multiplicité conservée, aucun identifiant bancaire fabriqué. Une ambiguïté non résolue ne doit pas faire avancer le watermark.
 
 - **0.9.7 — normalisation** : une ligne sans date comptable ne doit pas bloquer un solde reçu et valide. Date alternative fournie uniquement sur confirmation explicite ; aucun champ inventé, compteurs de motifs sinon. Régression reproduite sur fixture, cause exacte du relevé réel non prouvée avant diagnostic sur téléphone.
+
+### Workflow et choix 0.12.4
+- Regrouper les retours et attendre un feu vert explicite de Manu avant de lancer le développement du lot ; valider une idée ne lance pas les travaux. L’approbation de signature APK et l’autorisation du Worker restent séparées.
+- Rythme Jour/Semaine : affichage uniquement. Donut détaillé exclusif par compte/règle. Compte principal : préférence de consultation, indépendante de la paie et du budget. Fonction Tâches retirée de l’APK active sans destruction des données historiques. Worker inchangé.

@@ -74,6 +74,27 @@ export function suggestedMatches(d:AlfredData,rules:OperationMatcher[]){
  }
  return [...groups.values()].filter(g=>new Set(g.map(t=>t.date)).size>=2).map(g=>({example:g.sort((a,b)=>b.date.localeCompare(a.date))[0]!,count:g.length})).sort((a,b)=>b.count-a.count);
 }
+export const operationCategoryGroups=[
+ ['Logement',['Loyer','Énergie','Eau','Assurance','Entretien']],
+ ['Vie quotidienne',['Courses','Hygiène','Maison','Vêtements']],
+ ['Transport',['Carburant','Voiture','Parking','Transports publics']],
+ ['Santé',['Pharmacie','Consultations','Mutuelle']],
+ ['Loisirs',['Restaurants','Sorties','Vacances','Abonnements','Jeux']],
+ ['Famille',['Enfants','Scolarité','Cadeaux','Pension']],
+ ['Finances',['Épargne','Placements','Crédits','Impôts','Frais bancaires']],
+ ['Revenus',['Salaire','Allocations','Remboursements','Autres revenus']],
+ ['Autres',['Dons','Dépenses diverses','Non classé']],
+] as const;
+const categoryKey=(value:string)=>normalizedMerchant(value);
+export function groupedCategories(data:AlfredData,categories:string[]=[],query=''){
+ // Preserve stored spellings and assignments, but do not add a default differing only by case.
+ const known=[...new Set([...categories,...data.transactions.map(t=>t.categoryId).filter(validCategory)])];
+ const knownByKey=new Map<string,string[]>();for(const name of known){const k=categoryKey(name);knownByKey.set(k,[...(knownByKey.get(k)??[]),name]);}
+ const defaultKeys=new Set<string>(),groups=operationCategoryGroups.map(([name,defaults])=>({name,values:defaults.flatMap(value=>{const key=categoryKey(value);defaultKeys.add(key);return knownByKey.get(key)??[value];})}));
+ const custom=known.filter(value=>!defaultKeys.has(categoryKey(value))).sort((a,b)=>a.localeCompare(b,'fr'));
+ const norm=(value:string)=>categoryKey(value).normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+ const q=norm(query);return [...groups,{name:'Personnalisées',values:custom}].map(g=>({...g,values:g.values.filter(value=>!q||norm(value).includes(q)||norm(g.name).includes(q))})).filter(g=>g.values.length>0);
+}
 export function availableCategories(data:AlfredData,categories:string[]=[]){
- return [...new Set([...categories,...data.transactions.map(t=>t.categoryId).filter(validCategory)])].sort((a,b)=>a.localeCompare(b,'fr'));
+ return groupedCategories(data,categories).flatMap(g=>g.values);
 }

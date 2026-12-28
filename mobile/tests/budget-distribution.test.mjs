@@ -101,3 +101,19 @@ test('0.12.1 : ventilation par compte et règle, exclusions, catégorie et rése
  const global=budgetDistribution(data,day,{},rules),one=budgetDistribution(data,day,{},rules,undefined,id),two=budgetDistribution(data,day,{},rules,undefined,b);
  assert.deepEqual(global.breakdown.Besoins,[{label:'Transport',cents:3000},{label:'Alimentation',cents:1000}]);assert.equal(one.spent+two.spent,global.spent);assert.equal(one.remaining+two.remaining,global.remaining);assert.equal(budgetDistribution(data,day,{},rules,undefined,c).total,0);
 });
+
+test('0.12.4 : détail exclusif par pochette et catégorie, y compris priorité règle explicite et reste sans catégorie',async()=>{
+ const {r,id}=await setup(),other=await createTestAccount(r,'Autre',10000,'2026-12-01');
+ await saveEnvelope(r,id,{id:'food',name:'Courses',budget:20000,frequency:'monthly',words:[]},day,true);
+ await recordExpense(r,id,'food',3000,'Courses',day,'assigned','Alimentation');
+ await recordExpense(r,id,null,2000,'Train',day,'free','Transport');
+ await recordExpense(r,id,null,1000,'Dépense sans catégorie',day,'unknown');
+ await recordExpense(r,other,null,4000,'Autre compte',day,'external','Transport');
+ const d=await r.loadAll(),v=budgetDistribution(d,day,{food:'Besoins'},{assigned:'Besoins',free:'Besoins',unknown:'Besoins',external:'Besoins'},undefined,id);
+ const details=v.ruleDetails.Besoins;
+ assert.deepEqual(details.map(x=>[x.kind,x.label,x.amount,x.reserved,x.spent]),[['pocket','Courses',20000,17000,3000],['category','Transport',2000,0,2000],['category','Non catégorisé',1000,0,1000]]);
+ assert.equal(details.reduce((sum,x)=>sum+x.amount,0),v.slices.find(x=>x.label==='Besoins').amount);
+ const override=budgetDistribution(d,day,{food:'Besoins'},{assigned:'Envies'},undefined,id);
+ assert.equal(override.ruleDetails.Envies[0].spent,3000);assert.equal(override.ruleDetails.Besoins[0].reserved,17000);
+ assert.deepEqual(await r.loadAll(),d);
+});

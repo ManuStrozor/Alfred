@@ -10,7 +10,7 @@ import {saveGoal,goalProgress} from '../src/data/goals.ts';
 import {saveBudgetPrefs,associateSalaryCredit,dailyBudget,budgetMonthLabel} from '../src/data/dailyBudget.ts';
 import {budgetDistribution} from '../src/data/budgetDistribution.ts';
 import {estimatePurchase} from '../src/data/expenseEstimate.ts';
-import {monthlyAnalysis,portfolioOutlook,localTasks,saveCashflow,eraseCashflow,stopCashflow,linkCashflow,recordManualCredit,eraseManualCredit,editManualOperation,cashflowOccurrences} from '../src/data/parity.ts';
+import {monthlyAnalysis,portfolioOutlook,saveCashflow,eraseCashflow,stopCashflow,linkCashflow,recordManualCredit,eraseManualCredit,editManualOperation,cashflowOccurrences} from '../src/data/parity.ts';
 import {bookTransfer,eraseTransfer} from '../src/data/bookedTransfers.ts';
 import {createBook,saveBookRate,bookOutlook} from '../src/data/savingsBook.ts';
 import {annualOutlook} from '../src/data/provisions.ts';
@@ -25,7 +25,7 @@ const pocket=(id,budget,frequency='monthly',calendarRule)=>({id,name:id,budget,f
 const calc=(s,id)=>{
  const {data,prefs,day}=s,portfolio=monthlyBudgetPortfolio(data,day),donut=budgetDistribution(data,day,prefs.pocketRules,prefs.operationRules,prefs.paydaySchedule);
  assert.equal(donut.remaining,portfolio.available);assert.equal(donut.real,portfolio.real);assert.equal(donut.slices.reduce((n,x)=>n+x.amount,0),portfolio.real+donut.spent);
- return {portfolio,donut,view:reservationView(data,id,day),weather:dailyBudget(data,id,day,prefs.dailyGoalEuros*100,prefs.paydaySchedule),forecast:portfolioOutlook(data,day,prefs.forecastHorizonMonths,prefs.paydaySchedule),analysis:monthlyAnalysis(data,day.slice(0,7),null,day,prefs.pocketRules,prefs.operationRules),tasks:localTasks(data,day,prefs.paydaySchedule)};
+ return {portfolio,donut,view:reservationView(data,id,day),weather:dailyBudget(data,id,day,prefs.dailyGoalEuros*100,prefs.paydaySchedule),forecast:portfolioOutlook(data,day,prefs.forecastHorizonMonths,prefs.paydaySchedule),analysis:monthlyAnalysis(data,day.slice(0,7),null,day,prefs.pocketRules,prefs.operationRules)};
 };
 test('real SQLite lifecycle: accounts, pocket CRUD, operation assignment/rule, goal, salary, calendar and forecast recalculated from same published snapshot',async()=>{
  const x=await setup();try{

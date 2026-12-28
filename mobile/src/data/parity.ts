@@ -6,8 +6,7 @@ import {generateOccurrences} from '../domain/forecast.ts';
 import {validateRecurringForecast,type RecurringForecast,type ForecastOccurrence,type Transaction} from '../domain/types.ts';
 import {euroPortfolio,reservationView,monthlyBudgetPortfolio,isSavingsAccount} from './reservation.ts';
 import {forecastMonths} from './budgetTools.ts';
-import {envelopeFigures} from './monthly.ts';
-import {estimatedPayday,suggestedSalaryCredit,budgetPrefs,budgetPeriod,inBudgetPeriod,type PaydaySchedule} from './dailyBudget.ts';
+import {budgetPrefs,budgetPeriod,inBudgetPeriod,type PaydaySchedule} from './dailyBudget.ts';
 
 export const isExtra=(f:RecurringForecast)=>f.id.startsWith('flow-')&&f.kind!=='transfer'&&!f.pocketId;
 export function extras(d:AlfredData){return d.recurring.filter(isExtra);}
@@ -84,7 +83,7 @@ export async function eraseManualCredit(r:AlfredRepository,id:string){
  await r.deleteTransaction(id);
 }
 /** Current bank snapshots and realized transactions form the baseline. Plans
- * enter only once in the future; past unmatched plans are separate tasks. */
+ * enter only once in the future; past unmatched plans remain available in the plans screen. */
 export function portfolioOutlook(d:AlfredData,day:string,count:number,schedule?:PaydaySchedule){
  if(!Number.isInteger(count)||count<1||count>24)throw Error('Horizon 1–24 mois.');
  const portfolio=monthlyBudgetPortfolio(d,day),salary=portfolio.rows.some(r=>r.account.id===d.salary?.accountId)?forecastMonths(d,day,count,schedule):null;
@@ -119,22 +118,6 @@ export function monthlyAnalysis(d:AlfredData,month:string,accountId:string|null,
  const sorted=(m:Map<string,number>)=>[...m].sort((a,b)=>b[1]-a[1]).map(([label,cents])=>({label,cents}));
  return {income,expense,net:assertCents(income-expense),count:tx.length,history,pockets:sorted(out),categories:sorted(categories),rules:sorted(rules)};
 }
-export type LocalTask={id:string;title:string;section:'accounts'|'pockets'|'operations'|'forecast'|'plans';accountId?:string;txId?:string};
-export function localTasks(d:AlfredData,day:string,schedule?:PaydaySchedule):LocalTask[]{
- const tasks:LocalTask[]=[],suggested=suggestedSalaryCredit(d,day,schedule);
- if(d.salary&&!estimatedPayday(d,d.salary.accountId,day,schedule))tasks.push({id:'pay-date',title:'Configurer le jour de paie',section:'forecast'});
- if(suggested)tasks.push({id:'pay-link',title:'Paie à confirmer',section:'operations',accountId:suggested.accountId,txId:suggested.id});
- const rows=euroPortfolio(d,day).rows;
- for(const r of rows){
-  if(r.view.unallocatedCents<0)tasks.push({id:'negative-'+r.account.id,title:'Disponible négatif · '+r.account.name,section:'accounts',accountId:r.account.id});
-  const late=r.view.pockets.filter(p=>(p.budgetFrequency==='weekly'||p.budgetFrequency==='yearly')&&!p.schedule||envelopeFigures(d,p,day).left<0);
-  if(late.length)tasks.push({id:'pockets-'+r.account.id,title:late.length+' pochette(s) à vérifier · '+r.account.name,section:'pockets',accountId:r.account.id});
- }
- const late=remainingCashflows(d,addDays(day,-90),addDays(day,-1)),ready=remainingCashflows(d,day,addDays(day,31)).filter(o=>matchingCashflowCredits(d,o,day,schedule?.linkedCreditId).length);
- if(late.length+ready.length)tasks.push({id:'extra-late',title:(late.length+ready.length)+' échéance(s) à rapprocher',section:'plans'});
- return tasks;
-}
-
 export async function editManualOperation(r:AlfredRepository,id:string,label:string,category:string,cents:number,date:string,today:string){
  const d=await r.loadAll(),t=d.transactions.find(t=>t.id===id),a=t&&d.accounts.find(a=>a.id===t.accountId);
  assertCivilDate(date);assertCents(cents);
