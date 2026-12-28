@@ -490,7 +490,7 @@ function BudgetDonut(props:{data:AlfredData;day:string;prefs:BudgetPrefs;onPocke
  const ref=useRef<ScrollView>(null);
  const go=(i:number)=>{const index=Math.max(0,Math.min(scopes.length-1,i));setPage(index);ref.current?.scrollTo({x:index*width,animated:true});};
  useEffect(()=>{if(page>=scopes.length)go(0)},[scopes.length,page]);
- return <View style={s.card}><Text style={s.cardTitle}>Répartition du cycle</Text><View style={s.row}><Link label="‹" disabled={!page} run={()=>go(page-1)}/><Text style={{flex:1,textAlign:'center',fontWeight:'600'}}>{scopes[page]?.name??scopes[0].name} · {Math.min(page+1,scopes.length)}/{scopes.length}</Text><Link label="›" disabled={page>=scopes.length-1} run={()=>go(page+1)}/></View>
+ return <View style={s.card}><Text style={s.cardTitle}>Répartition du cycle</Text><View style={s.row}><Link label="‹" disabled={!page} run={()=>go(page-1)}/><Text style={{flex:1,textAlign:'center',fontWeight:'600'}}>{scopes[page]?.name??'Tous les comptes du budget'} · {Math.min(page+1,scopes.length)}/{scopes.length}</Text><Link label="›" disabled={page>=scopes.length-1} run={()=>go(page+1)}/></View>
  <View onLayout={e=>{const w=e.nativeEvent.layout.width;if(w!==width){setWidth(w);setPage(0);}}}>{width>0&&<ScrollView key={width} ref={ref} horizontal pagingEnabled nestedScrollEnabled showsHorizontalScrollIndicator={false} onMomentumScrollEnd={e=>setPage(Math.max(0,Math.min(scopes.length-1,Math.round(e.nativeEvent.contentOffset.x/width))))}>{scopes.map(x=><View key={x.id??'all'} style={{width,paddingHorizontal:1}}><BudgetDonutPage {...props} scope={x.id}/></View>)}</ScrollView>}</View>
  </View>;
 }
