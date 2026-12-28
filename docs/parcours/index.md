@@ -1,0 +1,36 @@
+# Cartographie des parcours Android — audit 0.12.4
+
+**Périmètre observé :** Android 0.12.4, code 51, source [e48cf4eb](https://github.com/ManuStrozor/Alfred/commit/e48cf4ebe17796c230a65bd1f8b4235546aa488d), 28 décembre 2026. Worker de la génération 0.12.3, contrat protocole 2 ; aucune interrogation de production. Audit statique de 39 parcours et des tests présents. [CI 51](https://github.com/ManuStrozor/Alfred/actions/runs/52341966720) et [signature 32](https://github.com/ManuStrozor/Alfred/actions/runs/52343111710) sont les preuves de livraison de la version de référence, non des essais de ces parcours sur téléphone. Aucun compte réel, nouveau build, changement fonctionnel ou déploiement lors de cet audit.
+
+## Comment lire / mettre à jour
+- Point d'entrée vérifié : [package.json](../../mobile/package.json) → [jalon2.js](../../mobile/jalon2.js) → [JalonDeux.tsx](../../mobile/JalonDeux.tsx), avec [LiveBankPanel.tsx](../../mobile/LiveBankPanel.tsx) monté en permanence. Les anciens écrans Expo Router `mobile/app/`, JalonUn, GAS, démo et Tâches ne sont pas des parcours actifs. Voir [architecture](../architecture.md).
+- Chaque ID stable de parcours décrit point d'entrée, choix et conditions, écriture/lecture, sortie/annulation/erreur, contrôles et trous. Les variantes d'état sont regroupées ; on n'énumère pas artificiellement toutes les permutations de filtres.
+- **S** = confirmé en source ; **T** = cas couvert par les tests versionnés (domaine, mémoire, SQLite, contrats ou assertion statique, pas test écran réel) ; **V** = validation sur téléphone à faire. Les anomalies signalées sont constatées statiquement ou hypothèses à reproduire, non des bugs utilisateurs supposés.
+- Les fiches secteur historiques restent canoniques pour les invariants. Ici, on documente le parcours transversal depuis l'interface et ses limites ; lire seulement la fiche utile. Mettre à jour son ID stable lorsque le parcours change.
+- Les propositions de refonte et d'IA sont **à valider**, pas des fonctions existantes. La correction séparée des dépenses prévues et de leur règle budgétaire reste suspendue à la demande du propriétaire. Ne pas lancer le développement sans feu vert explicite.
+
+| Parcours | Fiche | Codes |
+|---|---|---|
+| Installation, données, navigation, gestes, paramètres | [Socle et interface](socle.md) | SOC-01…07 |
+| Budget, paie, météo et donut | [Budget](budget.md) | BUD-01…05 |
+| Comptes manuels/synchronisés, épargne, virements | [Comptes](comptes.md) | CPT-01…06 |
+| Connexions, consentement, lectures, historiques et erreurs | [Banques](banques.md) | BNQ-01…06 |
+| Relevé, classement, exclusions, rapprochements | [Opérations](operations.md) | OPE-01…07 |
+| Pochettes, estimation, analyse, prévisions | [Pochettes et analyse](pochettes-analyse.md) | POC-01…04, ANA-01…04 |
+| Simplifications, priorités et personnalisation | [Proposition UX](personnalisation.md) | UX-01…08 |
+| Préparer un connecteur IA | [Proposition IA](connecteur-ia.md) | IA-01…06 |
+
+## Carte de navigation effective
+`Budget` (accueil) → météo (détail), donut par compte → détail règle / pochettes, compte → Comptes + détail, transaction → Opérations + action révélée, Gérer mes comptes, Tout afficher.
+`Estimer` → choix d'un compte éligible et simulation.
+`Analyse` → sélecteur commun, Synthèse du cycle + Prévisionnel, Gérer les revenus et dépenses prévus.
+`Menu` → Comptes (banques incluses), Pochettes, Opérations, Rapprochements, Revenus et dépenses prévus, Réglages du budget, Paramètres.
+
+Les formulaires de pochettes/objectif/opération/classement auto et saisie manuelle de crédit/débit sont modaux plein écran. Plusieurs formulaires différents restent repliés/dépliés en ligne. Android retour général : sous-pages du Menu → Menu ; Estimer/onglet Analyse/Menu → Budget ; modal possède son propre retour. Pas de pile d'historique générale, pas de navigation autonome par URL sauf retour d'autorisation bancaire.
+
+## Synthèse de l'audit
+- Priorité 0 : clarifier les notions (réel/réservé/disponible/estimé, visibilité ≠ inclusion, quatre genres de rapprochement plus anciens mots-clés), garder diagnostics et avertissements obligatoires dans tous les profils ; ne jamais faire modifier les données par un changement d'apparence.
+- Priorité 1 : composants et navigation réutilisables, contexte de compte explicite, actions et formulaires cohérents, distinguer configuration bancaire de gestion budgétaire.
+- Priorité 2 : personnalisation progressive par presets et blocs, aperçu et reset non destructif.
+- Priorité 3 : couche de lecture/commandes métier structurée et éprouvée, puis connecteur IA en lecture seule. Pas de provider ni partage de données choisi.
+- Recette finale : parcours synthétiques et matrice des invariants + essais Android/TalkBack par propriétaire ; les CI actuelles ne sont pas un test end-to-end d'interface.
