@@ -6,6 +6,7 @@ import {isCivilDate} from '../domain/dates.ts';
 
 const validRule=(v:unknown):v is BudgetRule=>['Besoins','Envies','Épargne','Dette'].includes(String(v));
 const id=(v:unknown):v is string=>typeof v==='string'&&v.length>0&&v.length<=400;
+const genericLabels=new Set(['opération bancaire','operation bancaire','sans libellé','[mandat]','prélèvement','prelevement','prélèvement sepa','prelevement sepa','sepa','carte','paiement','paiement carte','virement']);
 const token=(v:unknown):v is string=>typeof v==='string'&&/^[A-Za-z0-9_-]{43}$/.test(v);
 export const normalizedMerchant=(v:string)=>v.normalize('NFKC').trim().replace(/\s+/g,' ').toLocaleLowerCase('fr-FR');
 export const validCategory=(v:unknown):v is string=>typeof v==='string'&&v.trim().length>0&&v.length<=100&&!/[\u0000-\u001f]/.test(v);
@@ -14,7 +15,7 @@ export type MatchingPrefs={operationMatchers:OperationMatcher[];matchingReviewId
 export function validMatcher(v:unknown):v is OperationMatcher{
  const r=v as OperationMatcher|null;
  return !!r&&id(r.id)&&id(r.accountId)&&id(r.exampleId)&&typeof r.label==='string'&&r.label.length>0&&r.label.length<=130&&
- (r.criterion==='mandate'?token(r.value):r.criterion==='label'&&typeof r.value==='string'&&r.value===normalizedMerchant(r.label)&&r.value.length>=3&&!['opération bancaire','sans libellé','[mandat]'].includes(r.value))&&
+ (r.criterion==='mandate'?token(r.value):r.criterion==='label'&&typeof r.value==='string'&&r.value===normalizedMerchant(r.label)&&r.value.length>=3&&!genericLabels.has(r.value))&&
  typeof r.from==='string'&&isCivilDate(r.from)&&(r.pocketId===null||id(r.pocketId))&&(r.budgetRule===undefined||validRule(r.budgetRule))&&(r.category===undefined||validCategory(r.category))&&typeof r.enabled==='boolean';
 }
 export function matchingPrefs(input:Record<string,unknown>):MatchingPrefs{
@@ -50,7 +51,8 @@ export function automaticMatcher(d:AlfredData,t:Transaction,rules:OperationMatch
  const candidates=matchingCandidates(d,t,rules);
  if(!candidates.length)return {rule:null,review:false};
  const r=candidates[0]!;
- if(candidates.length!==1||legacyAmbiguous||!matcherApplicable(d,t,r)||r.criterion==='mandate'&&mandateEvidence(d,t)!==r.value||
+ const distinctMandates=r.criterion==='label'?new Set(d.transactions.filter(x=>x.accountId===t.accountId&&normalizedMerchant(x.label)===r.value).map(x=>mandateEvidence(d,x)).concat(mandateEvidence(d,t)).filter(Boolean)):new Set();
+ if(candidates.length!==1||distinctMandates.size>1||legacyAmbiguous||!matcherApplicable(d,t,r)||r.criterion==='mandate'&&mandateEvidence(d,t)!==r.value||
    t.pocketAssignments.some(a=>a.pocketId!==r.pocketId)||t.pocketAssignments.length>1)return {rule:null,review:true};
  return {rule:r,review:false};
 }
@@ -66,7 +68,7 @@ export function suggestedMatches(d:AlfredData,rules:OperationMatcher[]){
  for(const t of d.transactions){
   if(!isMatchable(d,t,true)||matchingCandidates(d,t,rules,true).length)continue;
   const mandate=mandateEvidence(d,t),label=normalizedMerchant(t.label);
-  if(!mandate&&(label.length<3||['opération bancaire','sans libellé','[mandat]'].includes(label)))continue;
+  if(!mandate&&(label.length<3||genericLabels.has(label)))continue;
   const key=JSON.stringify([t.accountId,mandate?'mandate':'label',mandate??label]);
   groups.set(key,[...(groups.get(key)??[]),t]);
  }

@@ -170,7 +170,7 @@ export function budgetPeriod(data:AlfredData,day:string,schedule?:PaydaySchedule
  return {from,end,month,estimated:cycle?.estimated??true,calendar:!cycle||cycle.kind==='calendar',previousIds,closingIds};
 }
 export function inBudgetPeriod(period:ReturnType<typeof budgetPeriod>,t:{id:string;date:string},today:string){
- return t.date<=today&&!period.previousIds.has(t.id)&&t.date>=period.from&&(t.date<period.end||t.date===period.end&&period.closingIds.has(t.id));
+ return t.date<=today&&!(t.date===period.from&&period.previousIds.has(t.id))&&t.date>=period.from&&(t.date<period.end||t.date===period.end&&period.closingIds.has(t.id));
 }
 /** Only a recorded pay boundary is editable. Dates from Enable Banking have
  * no time of day: this is a local allocation choice, not a change to the posting.
@@ -181,7 +181,7 @@ export function paydayExpenseBoundary(data:AlfredData,t:Transaction,today:string
  if(!a||t.date<a.openingDate||t.forecastOccurrenceId&&data.recurring.some(f=>f.kind==='transfer'&&t.forecastOccurrenceId!.startsWith(f.id+'@')))return null;
  const events=(data.renewals??[]).filter(e=>e.accountId===t.accountId&&e.day===t.date&&e.until);
  if(events.length!==1)return null;
- const event=events[0];
+ const event=events[0]!;
  return {event,inCurrent:!event.previousToday.includes(t.id)};
 }
 export async function setPaydayExpensePeriod(r:AlfredRepository,id:string,accountId:string,payDay:string,targetMonth:string,today:string,inCurrent:boolean){
