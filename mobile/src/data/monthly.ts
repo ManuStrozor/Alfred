@@ -9,6 +9,8 @@ export interface MonthlyRenewal {
   until?: string;
   provisionedOn?:string;
   previousAllocations?:string[];
+  /** Booked salary credit that opened this period (optional for legacy/manual periods). */
+  salaryCreditId?:string;
   goals?: {id:string; amount:number}[];
   annual?: {id:string; due:string; amount:number}[];
   accountId: string;
@@ -64,7 +66,7 @@ export function envelopeFigures(d: AlfredData, p: Pocket, day: string) {
 const dateLimit=(day:string)=>monthEnd(addMonths(monthKeyOf(day),3));
 export const legacyAvailable=(d:AlfredData,p:Pocket,day:string)=> (d.calendarOpenings??[]).some(e=>e.pocketId===p.id&&e.annualRelease&&e.day<=day)?0:Math.max(0,envelopeFigures(d,p,day).left);
 /** A confirmation is a virtual period boundary, never a bank posting. */
-export function planMonthly(d: AlfredData, accountId: string, day: string, month: string, until=nextPay(day)):MonthlyRenewal|null {
+export function planMonthly(d: AlfredData, accountId: string, day: string, month: string, until=nextPay(day), linked?:{id:string;confirmedOn:string}):MonthlyRenewal|null {
   assertCivilDate(day);
   assertCivilDate(until);
   if(until<=day || until>dateLimit(day))throw Error('Choisis la prochaine paie dans les trois mois qui suivent.');
@@ -78,18 +80,21 @@ export function planMonthly(d: AlfredData, accountId: string, day: string, month
   if(!existing && month!==current && month!==addMonths(current,1))throw Error('Vérifie le mois à financer.');
   if(existing&&existing.day>day)throw Error('Paie à venir.');
   if(events.some(e=>e.month>month || (e!==existing && e.day>=day)))throw Error('Une paie a déjà été confirmée à cette date ou pour une période plus récente.');
-  const pockets=d.pockets.filter(p=>p.accountId===accountId && !p.archivedAt && p.budgetFrequency==='monthly')
+  // A new monthly pocket already has its original allocation; never fund it twice when linking a past salary.
+  const existed=(p:Pocket)=>!linked||d.allocations.some(a=>a.pocketId===p.id&&a.date<=day);
+  const pockets=d.pockets.filter(p=>p.accountId===accountId && !p.archivedAt && p.budgetFrequency==='monthly'&&existed(p))
     .map(p=>({id:p.id,target:p.budgetCents??rawFunding(d,p.id,day),rawFunding:rawFunding(d,p.id,day)}));
   const dated=d.pockets.filter(p=>p.accountId===accountId&&!p.archivedAt&&p.schedule&&(p.budgetFrequency==='weekly'||p.budgetFrequency==='yearly'));
-  const eligible=d.salary?.accountId===accountId?d.pockets.filter(p=>p.budgetFrequency==='goal'&&p.accountId===accountId&&!p.archivedAt&&(p.paydayFundingCents??0)>0):[];
+  const eligible=d.salary?.accountId===accountId?d.pockets.filter(p=>p.budgetFrequency==='goal'&&p.accountId===accountId&&!p.archivedAt&&(p.paydayFundingCents??0)>0&&(!linked||existed(p))):[];
   // A legacy confirmation being upgraded cannot retrospectively fund a goal created later.
   const goals=existing?[]:eligible.map(p=>({id:p.id,amount:Math.min(p.paydayFundingCents!,Math.max(0,p.targetCents!-Math.max(0,envelopeFigures(d,p,day).left)))})).filter(c=>c.amount>0);
-  if(!pockets.length&&!dated.length&&!eligible.length)throw Error('Aucune pochette à provisionner sur ce compte.');
+  if(!linked&&!pockets.length&&!dated.length&&!eligible.length)throw Error('Aucune pochette à provisionner sur ce compte.');
   const annual=dated.filter(p=>p.budgetFrequency==='yearly').map(p=>{
-    const target=p.budgetCents??0,due=nextBoundary(p.schedule!,day);
-    const room=Math.max(0,target-annualCredits(d,p,day,due)-legacyAvailable(d,p,day));
+    const reserveDay=linked?.confirmedOn??day;
+    const target=p.budgetCents??0,due=nextBoundary(p.schedule!,reserveDay);
+    const room=Math.max(0,target-annualCredits(d,p,reserveDay,due)-legacyAvailable(d,p,reserveDay));
     return {id:p.id,due,amount:Math.min(room,annualInstalment(target,month))};
   });
-  if(existing)return {...existing,until,annual,provisionedOn:day};
-  return {accountId,month,day,until,annual,goals,pockets,previousAllocations:goals.length?d.allocations.filter(a=>a.date===day&&eligible.some(p=>p.id===a.pocketId)).map(a=>a.id):undefined,previousToday:d.transactions.filter(t=>t.accountId===accountId && t.date===day && t.amountCents<0).map(t=>t.id)};
+  if(existing)return {...existing,until,annual,provisionedOn:linked?.confirmedOn??day,...(linked?{salaryCreditId:linked.id}:{})};
+  return {accountId,month,day,until,annual,goals,pockets,...(linked?{salaryCreditId:linked.id,provisionedOn:linked.confirmedOn}:{}),previousAllocations:goals.length?d.allocations.filter(a=>a.date===day&&eligible.some(p=>p.id===a.pocketId)).map(a=>a.id):undefined,previousToday:d.transactions.filter(t=>t.accountId===accountId && t.date===day && t.amountCents<0).map(t=>t.id)};
 }

@@ -7,7 +7,7 @@ import {validateRecurringForecast,type RecurringForecast,type ForecastOccurrence
 import {euroPortfolio,reservationView,monthlyBudgetPortfolio,isSavingsAccount} from './reservation.ts';
 import {forecastMonths} from './budgetTools.ts';
 import {envelopeFigures} from './monthly.ts';
-import {estimatedPayday,suggestedSalaryCredit,budgetPrefs,type PaydaySchedule} from './dailyBudget.ts';
+import {estimatedPayday,suggestedSalaryCredit,budgetPrefs,budgetPeriod,inBudgetPeriod,type PaydaySchedule} from './dailyBudget.ts';
 
 export const isExtra=(f:RecurringForecast)=>f.id.startsWith('flow-')&&f.kind!=='transfer'&&!f.pocketId;
 export function extras(d:AlfredData){return d.recurring.filter(isExtra);}
@@ -100,10 +100,10 @@ export function portfolioOutlook(d:AlfredData,day:string,count:number,schedule?:
   return {month,day:end,rows,available:rows.reduce((n,r)=>assertCents(n+r.available),0)};
  });
 }
-export function monthlyAnalysis(d:AlfredData,month:string,accountId:string|null,day:string,pocketRules:Record<string,string>={},operationRules:Record<string,string>={}){
+export function monthlyAnalysis(d:AlfredData,month:string,accountId:string|null,day:string,pocketRules:Record<string,string>={},operationRules:Record<string,string>={},period?:ReturnType<typeof budgetPeriod>){
  const from=monthStart(month),to=monthEnd(month)<day?monthEnd(month):day;
  const ids=new Set(d.accounts.filter(a=>a.currency==='EUR'&&(accountId?a.id===accountId:!isSavingsAccount(a)&&!a.excludedFromBudget)).map(a=>a.id));
- const tx=d.transactions.filter(t=>ids.has(t.accountId)&&t.date>=from&&t.date<=to&&t.status==='booked');
+ const tx=d.transactions.filter(t=>ids.has(t.accountId)&&(period?inBudgetPeriod(period,t,day):t.date>=from&&t.date<=to)&&t.status==='booked');
  const out=new Map<string,number>(),categories=new Map<string,number>(),rules=new Map<string,number>();let income=0,expense=0,history=0;
  const plus=(map:Map<string,number>,key:string,n:number)=>map.set(key,assertCents((map.get(key)??0)+n));
  for(const t of tx){

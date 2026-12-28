@@ -18,3 +18,5 @@
 
 ## Tests
 [pull-performance.test.mjs](../mobile/tests/pull-performance.test.mjs), [review-092.test.mjs](../mobile/tests/review-092.test.mjs), [interface-070.test.mjs](../mobile/tests/interface-070.test.mjs), [review-090.test.mjs](../mobile/tests/review-090.test.mjs), [savings-071.test.mjs](../mobile/tests/savings-071.test.mjs), [ui.test.ts](../mobile/tests/ui.test.ts). Tests réels sur téléphone : scroller vertical, swipe diagonal, gestes et menu flottant, barres transparentes, retour de banque, thème et alertes, clavier et taille de texte ; CI ne prouve pas l'animation perçue.
+
+0.12.1 : Répartition du cycle en pagination horizontale (total puis comptes inclus) ; une règle ouvre dans la même carte les dépenses classées et la réserve séparée, retour en un toucher. Analyse : Synthèse du cycle de paie avec intervalle et indication d’estimation/mois civil. Banque : jours restant, renouvellement à J−7 ou expiration, import historique sous réglages techniques ; retour de consentement suivi d’une synchronisation ciblée.

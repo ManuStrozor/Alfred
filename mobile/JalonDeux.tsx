@@ -12,7 +12,7 @@ import {PullLoader} from './src/design/PullLoader';
 import {extras,saveCashflow,eraseCashflow,stopCashflow,linkedFlow,matchingCashflowCredits,linkCashflow,recordManualCredit,eraseManualCredit,editManualOperation,portfolioOutlook,monthlyAnalysis,localTasks} from './src/data/parity';
 import {generateOccurrences} from './src/domain/forecast';
 import * as NavigationBar from 'expo-navigation-bar';
-import {dailyBudget,budgetRules,budgetPrefs,saveBudgetPrefs,associateSalaryCredit,eligibleSalaryCredit,estimatedPayday,type BudgetPrefs,type PaydaySchedule,type BudgetRule} from './src/data/dailyBudget';
+import {dailyBudget,budgetRules,budgetPrefs,saveBudgetPrefs,confirmLinkedSalary,previewSalaryAssociation,budgetPeriod,eligibleSalaryCredit,estimatedPayday,type BudgetPrefs,type PaydaySchedule,type BudgetRule} from './src/data/dailyBudget';
 import {weatherForRatio} from './src/domain/budget';
 import {estimatePurchase} from './src/data/expenseEstimate';
 import {sections,operationList,historyStart,normalizeSearch, type Section,type OperationMode} from './src/design/operationList';
@@ -299,11 +299,16 @@ function SalaryCredit({tx,data,day,save,saving,prefs,initialOpen=false}:{tx:Tran
  if(!eligibleSalaryCredit(data,tx.accountId,tx.id,day))return null;
  const linked=prefs.paydaySchedule?.accountId===tx.accountId&&prefs.paydaySchedule.linkedCreditId===tx.id;
  const v=Number(anchor),valid=/^\d{1,2}$/.test(anchor)&&v>=1&&v<=31;
+ let preview:ReturnType<typeof previewSalaryAssociation>|undefined,err='';
+ if(open&&valid)try{preview=previewSalaryAssociation(data,tx.id,tx.accountId,day,v);}catch(e){err=(e as Error).message;}
  return <View style={s.entry}>{linked&&<Text style={s.label}>✓ Paie associée à cette opération</Text>}
- {open?<><Text>Confirme que ce crédit correspond bien à ton salaire. L’argent est déjà compté, aucune nouvelle entrée ni répartition de pochettes.</Text>
+ {open?<><Text>Confirme que ce crédit est ta paie. Aucun crédit bancaire ne sera ajouté.</Text>
  <Field label="Jour habituel de paie (1–31)" numeric value={anchor} set={setAnchor}/>
- <Button label="Confirmer l’association à ma paie" disabled={saving||!valid} onPress={async()=>{if(await save(r=>associateSalaryCredit(r,tx.id,tx.accountId,day,v),'Paie associée ; solde et pochettes inchangés.'))setOpen(false)}}/>
- <Link label="Annuler" run={()=>setOpen(false)}/></>:<Link label={linked?'Modifier le jour habituel':'Associer à ma paie'} run={()=>{setAnchor(String(prefs.paydaySchedule?.accountId===tx.accountId?prefs.paydaySchedule.dayOfMonth:Number(tx.date.slice(8))));setOpen(true)}}/>}
+ {preview&&<><Text style={s.label}>{budgetMonthLabel(preview.month+'-01',null)} · {frenchDate(preview.day)} → {frenchDate(addDays(preview.until,-1))}</Text>
+ {preview.kind==='already'?<Text style={s.note}>Période déjà provisionnée, pas de double réservation.</Text>:<><Text style={s.note}>Renouvelle les pochettes mensuelles sur cette période. Les dépenses après la paie restent comptées ; les débits déjà importés le même jour restent dans la période précédente.</Text>{preview.event?.annual?.map(a=><Text key={a.id}>{data.pockets.find(p=>p.id===a.id)?.name??'Annuel'} : +{formatEUR(a.amount)} mis de côté</Text>)}<Text style={s.label}>Disponible après : {formatEUR(preview.available)}</Text></>}
+ </>}{err&&<Text style={s.warn}>{err}</Text>}
+ <Button label="Confirmer la paie et les provisions" disabled={saving||!valid||!preview} onPress={async()=>{if(await save(r=>confirmLinkedSalary(r,tx.id,tx.accountId,day,v),'Paie associée ; provisions actualisées.'))setOpen(false)}}/>
+ <Link label="Annuler" run={()=>setOpen(false)}/></>:<Link label={linked?'Gérer ma paie et les provisions':'Associer à ma paie'} run={()=>{setAnchor(String(prefs.paydaySchedule?.accountId===tx.accountId?prefs.paydaySchedule.dayOfMonth:Number(tx.date.slice(8))));setOpen(true)}}/>}
  </View>;
 }
 function LegacyPlans({data,rows,save,saving}:{data:AlfredData;rows:Row[];save:Save;saving:boolean}){
@@ -452,17 +457,17 @@ function ExpenseEstimator({data,rows,day,accountId,saving,goal,schedule}:{data:A
 const donutColors=(light:boolean):Record<BudgetSliceLabel,string>=>({
  Besoins:'#00d4ff',Envies:'#ffff78','Épargne':'#00ff88',Dette:light?'#7b8496':'#9292a2','À classer':'#818cf8',Reste:light?'#e7e9ef':'#343447'
 });
-function BudgetDonut({data,day,prefs,onPockets}:{data:AlfredData;day:string;prefs:BudgetPrefs;onPockets:()=>void}){
+function BudgetDonutPage({data,day,prefs,onPockets,scope}:{data:AlfredData;day:string;prefs:BudgetPrefs;onPockets:()=>void;scope:string|null}){
  const [selected,setSelected]=useState<BudgetSliceLabel|null>(null);
- const v=budgetDistribution(data,day,prefs.pocketRules,prefs.operationRules,prefs.paydaySchedule),colors=donutColors(!!prefs.lightTheme);
+ const v=budgetDistribution(data,day,prefs.pocketRules,prefs.operationRules,prefs.paydaySchedule,scope),colors=donutColors(!!prefs.lightTheme);
  const selection=v.slices.find(x=>x.label===selected)??v.slices.find(x=>x.label==='Reste')!;
  let cumulative=0;const circ=2*Math.PI*70;
  const segments=v.slices.filter(x=>x.label!=='Reste'&&x.amount>0&&v.total>0).map(x=>{
   const length=x.amount/v.total*circ,offset=-cumulative;cumulative+=length;return {x,length,offset};
  });
- return <View style={s.card}><Text style={s.cardTitle}>Répartition du cycle</Text>
+ return <View style={{gap:8}}>
  {prefs.hideAmounts?<Text style={s.note}>Montants masqués.</Text>:<>
-  {v.total>0?<View style={{alignItems:'center',gap:12}}>
+  {selected&&selected!=='Reste'?<View style={{gap:8}}><Link label="‹ Répartition" run={()=>setSelected(null)}/><Text style={s.heading}>{selection.label} · {formatEUR(selection.amount)}</Text><Text style={s.muted}>Réserve restante : {formatEUR(selection.reserved)}</Text><Text style={s.label}>Dépenses : {formatEUR(selection.spent)}</Text>{(v.breakdown[selection.label]??[]).map(x=><View key={x.label} style={s.row}><Text style={{flex:1}}>{x.label}</Text><Text style={s.amount}>{formatEUR(x.cents)}</Text></View>)}{!selection.spent&&<Text style={s.note}>Aucune dépense de cette règle dans le cycle.</Text>}</View>:v.total>0?<View style={{alignItems:'center',gap:12}}>
    <View style={{width:200,height:200,alignItems:'center',justifyContent:'center'}}>
     <Svg width={200} height={200} viewBox="0 0 200 200">
      <Circle cx={100} cy={100} r={70} stroke={colors.Reste} strokeWidth={28} fill="none" strokeOpacity={selected&&selected!=='Reste'?.35:1}/>
@@ -471,13 +476,23 @@ function BudgetDonut({data,day,prefs,onPockets}:{data:AlfredData;day:string;pref
     <View pointerEvents="none" style={{position:'absolute',top:77,alignItems:'center',width:116}}><Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={.55} style={[s.amount,selection.amount<0&&{color:'#f87171'}]}>{formatEUR(selection.amount)}</Text><Text style={s.muted}>{selection.percent===null?'Déficit':selection.percent+' %'}</Text><Text style={s.muted}>{selection.label}</Text></View>
    </View>
   </View>:<View style={{alignItems:'center',gap:4}}><Text style={[s.amount,v.remaining<0&&{color:'#f87171'}]}>{formatEUR(v.remaining)}</Text><Text style={s.muted}>{v.remaining<0?'Reste négatif':'Données indisponibles'}</Text></View>}
-  <View style={{gap:4}}>{v.slices.map(x=><Pressable key={x.label} accessibilityRole="button" accessibilityState={{selected:selected===x.label}} onPress={()=>setSelected(old=>old===x.label?null:x.label)} style={[s.txLine,{minHeight:36,paddingVertical:4},selected===x.label&&s.active]}><View style={{width:10,height:10,borderRadius:5,backgroundColor:colors[x.label]}}/><Text style={{flex:1}}>{x.label}</Text><Text style={[s.amount,x.amount<0&&{color:'#f87171'}]}>{formatEUR(x.amount)}</Text></Pressable>)}</View>
+  {(!selected||selected==='Reste')&&<View style={{gap:4}}>{v.slices.map(x=><Pressable key={x.label} accessibilityRole="button" accessibilityState={{selected:selected===x.label}} onPress={()=>setSelected(old=>old===x.label?null:x.label)} style={[s.txLine,{minHeight:36,paddingVertical:4},selected===x.label&&s.active]}><View style={{width:10,height:10,borderRadius:5,backgroundColor:colors[x.label]}}/><Text style={{flex:1}}>{x.label}</Text><Text style={[s.amount,x.amount<0&&{color:'#f87171'}]}>{formatEUR(x.amount)}</Text></Pressable>)}</View>}
   {v.remaining<0&&<Text style={s.warn}>Réserves supérieures au solde. Le déficit est exclu du cercle.</Text>}
-  {selection.label!=='Reste'&&<Text style={s.muted}>Réservé : {formatEUR(selection.reserved)} · Dépensé : {formatEUR(selection.spent)}</Text>}
   {!!v.uncategorized&&<Text style={s.muted}>Des montants restent à classer.</Text>}
   <Text style={s.muted}>Depuis le {frenchDate(v.from)} : dépenses réalisées + réserves restantes + reste.</Text>
  </>}
  <Link label="Voir les pochettes →" run={onPockets}/></View>;
+}
+function BudgetDonut(props:{data:AlfredData;day:string;prefs:BudgetPrefs;onPockets:()=>void}){
+ const rows=monthlyBudgetPortfolio(props.data,props.day).rows;
+ const scopes=[{id:null,name:'Tous les comptes du budget'},...rows.map(r=>({id:r.account.id,name:r.account.name}))];
+ const [width,setWidth]=useState(0),[page,setPage]=useState(0);
+ const ref=useRef<ScrollView>(null);
+ const go=(i:number)=>{const index=Math.max(0,Math.min(scopes.length-1,i));setPage(index);ref.current?.scrollTo({x:index*width,animated:true});};
+ useEffect(()=>{if(page>=scopes.length)go(0)},[scopes.length,page]);
+ return <View style={s.card}><Text style={s.cardTitle}>Répartition du cycle</Text><View style={s.row}><Link label="‹" disabled={!page} run={()=>go(page-1)}/><Text style={{flex:1,textAlign:'center',fontWeight:'600'}}>{scopes[page]?.name??scopes[0].name} · {Math.min(page+1,scopes.length)}/{scopes.length}</Text><Link label="›" disabled={page>=scopes.length-1} run={()=>go(page+1)}/></View>
+ <View onLayout={e=>{const w=e.nativeEvent.layout.width;if(w!==width){setWidth(w);setPage(0);}}}>{width>0&&<ScrollView key={width} ref={ref} horizontal pagingEnabled nestedScrollEnabled showsHorizontalScrollIndicator={false} onMomentumScrollEnd={e=>setPage(Math.max(0,Math.min(scopes.length-1,Math.round(e.nativeEvent.contentOffset.x/width))))}>{scopes.map(x=><View key={x.id??'all'} style={{width,paddingHorizontal:1}}><BudgetDonutPage {...props} scope={x.id}/></View>)}</ScrollView>}</View>
+ </View>;
 }
 function DailyBudgetCard({row,data,day,prefs,onPay}:Shared&{prefs:BudgetPrefs;onPay:()=>void}){
  const [detail,setDetail]=useState(false),v=dailyBudget(data,row.account.id,day,prefs.dailyGoalEuros*100,prefs.paydaySchedule);
@@ -644,9 +659,9 @@ function Outlook({data,day,save,saving,prefs,onPlans,account}:{data:AlfredData;d
  <Link label="Gérer les revenus et dépenses prévus" run={onPlans}/><Link label={help?'Masquer l’aide':'Hypothèses'} run={()=>setHelp(!help)}/>{help&&<Text style={s.note}>Solde disponible actuel + paies estimées − provisions prévues + opérations hors pochettes non rapprochées. Autres comptes stables hors prévisions saisies. Aucun intérêt futur ajouté, aucun mouvement réel ; échéances dépassées à rapprocher dans Tâches.</Text>}</View>;
 }
 function MonthlyAnalysis({data,day,prefs,account}:{data:AlfredData;day:string;prefs:BudgetPrefs;account:string|null}){
- const [explicitMonth,setMonth]=useState<string|null>(null),[by,setBy]=useState<'pockets'|'categories'|'rules'>('pockets');
- const month=displayedMonth(day,explicitMonth),a=monthlyAnalysis(data,month,account,day,prefs.pocketRules,prefs.operationRules);
- return <View style={s.card}><Text style={s.cardTitle}>Synthèse mensuelle</Text><View style={s.row}><Link label="‹" run={()=>setMonth(addMonths(month,-1))}/><Text style={s.heading}>{month.slice(5)}/{month.slice(0,4)}</Text><Link label="›" disabled={month>=monthKeyOf(day)} run={()=>setMonth(addMonths(month,1)>=monthKeyOf(day)?null:addMonths(month,1))}/></View>
+ const [offset,setOffset]=useState(0),[by,setBy]=useState<'pockets'|'categories'|'rules'>('pockets');
+ const period=budgetPeriod(data,day,prefs.paydaySchedule,offset),month=period.month,a=monthlyAnalysis(data,month,account,day,prefs.pocketRules,prefs.operationRules,period);
+ return <View style={s.card}><Text style={s.cardTitle}>Synthèse du cycle</Text><View style={s.row}><Link label="‹" disabled={offset>=120} run={()=>setOffset(x=>x+1)}/><Text style={s.heading}>{budgetMonthLabel(month+'-01',null)}</Text><Link label="›" disabled={offset===0} run={()=>setOffset(x=>Math.max(0,x-1))}/></View><Text style={s.muted}>{frenchDate(period.from)} → {frenchDate(addDays(period.end,-1))} · {period.calendar?'mois civil':period.estimated?'estimé':'confirmé'}</Text>
 
  <View style={s.row}><Text>Entrées</Text><Text style={[s.amount,{color:'#34d399'}]}>{formatEUR(a.income)}</Text></View><View style={s.row}><Text>Sorties</Text><Text style={s.amount}>{formatEUR(a.expense)}</Text></View><View style={s.row}><Text>Flux net</Text><Text style={s.amount}>{formatEUR(a.net)}</Text></View>
  <Text style={s.muted}>{a.count} opérations · hors déplacements internes</Text>

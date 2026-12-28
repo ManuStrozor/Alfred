@@ -92,3 +92,12 @@ test('donut : règle explicite hors pochette et sur une part assignée, cycle et
  const reclassified=budgetDistribution(more,day,rules,{free:'Besoins'},schedule);assert.equal(reclassified.slices.find(s=>s.label==='Besoins').spent,11000);assert.equal(reclassified.remaining,v.remaining);
  const excluded=budgetDistribution({...more,accounts:more.accounts.map(a=>a.id===other?{...a,excludedFromBudget:true}:a)},day,rules,op,schedule);assert.equal(excluded.spent,9000);
 });
+
+test('0.12.1 : ventilation par compte et règle, exclusions, catégorie et réserve distinctes',async()=>{
+ const {r,id}=await setup(),b=await createTestAccount(r,'B',40000,'2026-12-01'),c=await createTestAccount(r,'Épargne',100000,'2026-12-01');
+ const others=await r.loadAll();await r.updateAccount({...others.accounts.find(a=>a.id===c),excludedFromBudget:true});
+ await recordExpense(r,id,null,1000,'Test A',day,'a','Alimentation');await recordExpense(r,b,null,3000,'Test B',day,'b','Transport');await recordExpense(r,c,null,9000,'Test C',day,'c','Divers');
+ const data=await r.loadAll(),rules={a:'Besoins',b:'Besoins',c:'Besoins'};
+ const global=budgetDistribution(data,day,{},rules),one=budgetDistribution(data,day,{},rules,undefined,id),two=budgetDistribution(data,day,{},rules,undefined,b);
+ assert.deepEqual(global.breakdown.Besoins,[{label:'Transport',cents:3000},{label:'Alimentation',cents:1000}]);assert.equal(one.spent+two.spent,global.spent);assert.equal(one.remaining+two.remaining,global.remaining);assert.equal(budgetDistribution(data,day,{},rules,undefined,c).total,0);
+});

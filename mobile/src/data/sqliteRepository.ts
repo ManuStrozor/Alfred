@@ -395,6 +395,7 @@ export class SqliteAlfredRepository implements AlfredRepository {
     await this.db.withTransactionAsync(async()=>{const d=await this.loadAll();checkReceiver(d,account);
       const event=planMonthly(d,account,day,month,until);if(event)await this.insertPeriod(event);});
   }
+  async saveSalaryAssociation(event:MonthlyRenewal|null,json:string){await this.db.withTransactionAsync(async()=>{if(event)await this.insertPeriod(event);await this.setPreferencesJson(json);});}
   async removeCreated(kind:Removable,account:string,id:string){
     await this.db.withTransactionAsync(async()=>{
       checkRemoval(await this.loadAll(),kind,account,id);

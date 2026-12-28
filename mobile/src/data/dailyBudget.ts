@@ -1,13 +1,13 @@
 import type {AlfredData,AlfredRepository} from './repositories.ts';
 import {assertCents} from '../domain/money.ts';
 import {assertCivilDate,inclusiveDays,addDays,monthKeyOf,monthStart,addMonths,dateInMonth} from '../domain/dates.ts';
-import {reservationView} from './reservation.ts';
+import {reservationView,monthlyBudgetPortfolio} from './reservation.ts';
 import {lastPay,annualInstalment} from './provisions.ts';
 import {weatherForRatio} from '../domain/budget.ts';
 import {nextBoundary} from '../domain/calendar.ts';
 import {inferFundsMonth} from '../domain/period.ts';
 import {generateOccurrences} from '../domain/forecast.ts';
-import {envelopeFigures,rawFunding} from './monthly.ts';
+import {envelopeFigures,rawFunding,planMonthly} from './monthly.ts';
 export type PaydaySchedule={accountId:string;dayOfMonth:number;linkedCreditId?:string};
 export const budgetRules=['Besoins','Envies','Épargne','Dette'] as const;
 export type BudgetRule=typeof budgetRules[number];
@@ -65,6 +65,29 @@ export async function associateSalaryCredit(r:AlfredRepository,id:string,account
  if(!credit)throw Error('Choisis un crédit bancaire confirmé du compte de paie.');
  await saveBudgetPrefs(r,{paydaySchedule:{accountId,dayOfMonth,linkedCreditId:credit.id}});
 }
+/** Plan only the actual current salary cycle, not an arbitrary historical credit.
+ * Older already confirmed periods keep their snapshot; the same booked credit may
+ * be selected again to edit the normal payday without provisioning twice. */
+export function previewSalaryAssociation(data:AlfredData,id:string,accountId:string,day:string,dayOfMonth:number){
+ const credit=eligibleSalaryCredit(data,accountId,id,day);
+ if(!credit||!Number.isInteger(dayOfMonth)||dayOfMonth<1||dayOfMonth>31)throw Error('Choisis un crédit bancaire confirmé et un jour de paie valide.');
+ const schedule={accountId,dayOfMonth,linkedCreditId:id};
+ let until=dateInMonth(monthKeyOf(credit.date),dayOfMonth);
+ if(credit.date>=addDays(until,-10))until=dateInMonth(addMonths(monthKeyOf(until),1),dayOfMonth);
+ const month=monthKeyOf(until);
+ const prior=(data.renewals??[]).find(e=>e.accountId===accountId&&(e.salaryCreditId===id||e.month===month||e.day===credit.date));
+ if(prior?.until)return {schedule,event:null,kind:'already' as const,month:prior.month,until:prior.until,day:prior.day,available:reservationView(data,accountId,day).unallocatedCents};
+ const isCurrent=until>day&&!data.bankHistoryOnlyIds?.includes(id)&&credit.date>=(data.accounts.find(a=>a.id===accountId)?.openingDate??credit.date)&&!data.renewals?.some(e=>e.accountId===accountId&&(e.day>credit.date||e.month>month));
+ if(!isCurrent)throw Error('Cette opération ne correspond pas au cycle actuel : les provisions passées ne seront pas recréées.');
+ const event=planMonthly(data,accountId,prior?.day??credit.date,prior?.month??month,until,{id,confirmedOn:day});
+ const after=event?{...data,renewals:[...(data.renewals??[]).filter(e=>e.accountId!==accountId||e.month!==event.month),event]}:data;
+ return {schedule,event,kind:'new' as const,month:prior?.month??month,until,day:prior?.day??credit.date,available:reservationView(after,accountId,day).unallocatedCents};
+}
+export async function confirmLinkedSalary(r:AlfredRepository,id:string,accountId:string,day:string,dayOfMonth:number){
+ const preview=previewSalaryAssociation(await r.loadAll(),id,accountId,day,dayOfMonth);
+ const previous=parsePrefs(await r.getPreferencesJson());
+ await r.saveSalaryAssociation(preview.event,JSON.stringify({...previous,paydaySchedule:preview.schedule}));
+}
 /**
  * A pay schedule is not an account credit or a pocket renewal.
  * The current cycle can be derived read-only from a confirmed horizon, a
@@ -103,6 +126,30 @@ export function budgetCycle(data:AlfredData,accountId:string,day:string,schedule
 export function estimatedPayday(data:AlfredData,accountId:string,day:string,schedule?:PaydaySchedule){
  const cycle=budgetCycle(data,accountId,day,schedule);
  return cycle?.payday?{date:cycle.payday,estimated:cycle.estimated}:null;
+}
+/** Shared portfolio cycle. Walk backwards from the current real/estimated
+ * start, never select future transactions, and use recorded same-day markers
+ * to assign the earlier debits to the preceding period. */
+export function budgetPeriod(data:AlfredData,day:string,schedule?:PaydaySchedule,offset=0){
+ const salaryAccount=data.salary?.accountId;
+ const id=salaryAccount&&monthlyBudgetPortfolio(data,day).rows.some(r=>r.account.id===salaryAccount)?salaryAccount:undefined;
+ const at=(d:string)=>id?budgetCycle(data,id,d,schedule):null;
+ let reference=day,cycle=at(reference);
+ let from=cycle?.start??monthStart(monthKeyOf(reference)),end=cycle?.end??monthStart(addMonths(monthKeyOf(reference),1));
+ for(let step=0;step<offset;step++){
+  end=from;reference=addDays(from,-1);cycle=at(reference);
+  const start=cycle?.start??monthStart(monthKeyOf(reference));
+  from=start<end?start:reference;
+ }
+ const event=cycle?.kind==='confirmed'&&id?lastPay(data,id,reference):undefined;
+ const previousIds=new Set(event?.day===from?event.previousToday:[]);
+ const closingEvent=(data.renewals??[]).find(e=>e.accountId===id&&e.day===end);
+ const closingIds=new Set(closingEvent?.previousToday??[]);
+ const month=event?.month??(cycle&&cycle.kind!=='calendar'?monthKeyOf(cycle.end):monthKeyOf(from));
+ return {from,end,month,estimated:cycle?.estimated??true,calendar:!cycle||cycle.kind==='calendar',previousIds,closingIds};
+}
+export function inBudgetPeriod(period:ReturnType<typeof budgetPeriod>,t:{id:string;date:string},today:string){
+ return t.date<=today&&!period.previousIds.has(t.id)&&t.date>=period.from&&(t.date<period.end||t.date===period.end&&period.closingIds.has(t.id));
 }
 /** Original GAS baseline adapted to the single-pochette budget model: initial
  * cycle income less the cycle's budgets/provisions, not today's residual

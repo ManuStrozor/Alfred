@@ -73,7 +73,14 @@ async function api(c,path,method='get',data){c.phase=path.endsWith('/balances')?
  // explicit provider error, never a generic 401 (which can mean invalid JWT).
  if(res.status===404)return null;
  if(res.status===401&&await terminalSessionError(res))return null;
- }valid(res.ok,'PROVIDER_'+res.status);return method==='delete'?null:res.json();}
+ }
+ if(res.status===401&&c.session&&(c.phase==='balances'||c.phase==='transactions')&&await terminalSessionError(res)){
+  const ss=await sessions(c),expire=s=>({...s,until:Math.min(s.until,Date.now())});
+  if(ss.primary?.id===c.session.id)await save(c,'session',expire(ss.primary));
+  else if(ss.extra.some(s=>s.id===c.session.id))await save(c,'extra_sessions',ss.extra.map(s=>s.id===c.session.id?expire(s):s));
+  throw Error('NO_SESSION');
+ }
+ valid(res.ok,'PROVIDER_'+res.status);return method==='delete'?null:res.json();}
 async function aes(e){valid(tokenRE.test(e.STATE_KEY||''),'CONFIG');return crypto.subtle.importKey('raw',un64(e.STATE_KEY),'AES-GCM',false,['encrypt','decrypt']);}
 async function load(c,k){const v=await c.db.get(k);if(!v)return null;return JSON.parse(td.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:un64(v.iv),additionalData:te.encode(k)},await aes(c.env),un64(v.v))));}
 async function save(c,k,value){if(!value){await c.db.delete(k);return;}const iv=crypto.getRandomValues(new Uint8Array(12));const data=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:te.encode(k)},await aes(c.env),te.encode(JSON.stringify(value)));await c.db.put(k,{iv:b64(iv),v:b64(data)});}
@@ -106,7 +113,9 @@ async function begin(c,bank,arg){
  valid(ss.all.length<maxBanks,'BANK_LIMIT');
  valid(!await pending(c),'PENDING');
  await production(c);const a=(await banks(c)).find(x=>x.name===bank);valid(a,'BANK');
- const sec=Math.min(86400,Number(a.maximum_consent_validity)||86400);valid(sec>600);
+ const advertised=a.maximum_consent_validity;
+ const sec=Number.isSafeInteger(advertised)&&advertised>0&&advertised<=(8640000000000000-Date.now())/1000?advertised:86400;
+ valid(sec>600);
  const until=Date.now()+(sec-60)*1000,state=random();
  const r=await api(c,'/auth','post',{access:{valid_until:new Date(until).toISOString(),balances:true,transactions:true},aspsp:{name:a.name,country:'FR'},state,redirect_url:c.cb,psu_type:'personal'});
  valid(/^https:\/\/(?:auth|tilisy)\.enablebanking\.com\/ais\/[^\s\\#]+$/.test(r.url),'BANK_URL');
@@ -155,7 +164,7 @@ async function accountSession(c,arg){
  const selected=multi(arg)?ss.all.find(s=>s.bank===arg.institution):ss.primary;
  const a=selected?.accounts.find(x=>x.key===arg.key);
  valid(a&&selected.until>Date.now(),'NO_SESSION');
- return {s:selected,a};
+ c.session=selected;return {s:selected,a};
 }
 async function revoke(c,arg){
  const ss=await sessions(c);

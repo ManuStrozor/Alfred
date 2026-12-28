@@ -258,3 +258,18 @@ test('opt-in pending snapshot separate from BOOK, pagination, missing date, stab
  for(const x of ['unavailable','incomplete']){unavailable=x==='unavailable';incomplete=x==='incomplete';const partial=await(await modern('sync',{...opts,pendingVersion:1})).json();assert.equal(partial.balance,legacy.balance);assert.equal(partial.observations.length,legacy.observations.length);assert.equal(partial.pendingRead.status,'unavailable');assert.equal(partial.pendingRead.reason,x);assert.equal(partial.pendingRead.rows,undefined);}
  const before=calls;const date=new Date().toISOString().slice(0,10);const history=await(await modern('history',{key,institution:f.bank,from:date,to:date,reconcileVersion:3,pendingVersion:1})).json();assert.equal(history.pendingRead,undefined);assert.equal(calls,before);
 });
+
+test('0.12.1 : demande le consentement maximal publié et conserve la date effective la plus courte ; expiration explicite',async()=>{
+ const f=fixture(),base=f.obj.context.bind(f.obj),max=180*86400,actual=Date.now()+150*86400000;let expired=false;
+ f.obj.context=()=>{const c=base(),old=c.transport;return {...c,transport:async(url,opt)=>{
+ const p=new URL(url).pathname;
+ if(p==='/aspsps'){const j=await(await old(url,opt)).json();j.aspsps[0].maximum_consent_validity=max;return Response.json(j);}
+ if(p==='/sessions'&&opt.method==='post'){const j=await(await old(url,opt)).json();j.access.valid_until=new Date(actual).toISOString();return Response.json(j);}
+ if(expired&&p.endsWith('/balances'))return Response.json({error:'EXPIRED_SESSION'},{status:401});
+ return old(url,opt);}}};
+ const start=Date.now();assert.equal((await f.call('begin',{bank:f.bank,protocol:2})).status,200);
+ const auth=f.calls.find(x=>x[0]==='/auth')[2],requested=Date.parse(auth.access.valid_until);assert.ok(requested>=start+(max-61)*1000&&requested<=Date.now()+(max-59)*1000);
+ await f.ret(auth.state);const active=await(await f.call('finish',{protocol:2})).json();assert.equal(active.connections[0].until,actual);assert.equal(active.connections[0].status,'active');
+ expired=true;const bankKey=active.connections[0].accounts[0].key;const response=await(await f.call('sync',{protocol:2,institution:f.bank,key:bankKey})).json();assert.equal(response.error,'NO_SESSION');
+ const status=await(await f.call('status',{protocol:2})).json();assert.equal(status.connections[0].status,'expired');
+});
