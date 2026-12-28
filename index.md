@@ -7,6 +7,9 @@
 | Secteur / symptôme | Fiche de référence |
 |---|---|
 | Point d'entrée, composants, héritage GAS | [Architecture](docs/architecture.md) |
+| Parcours exécutés Android 0.12.4, états, variantes, tests et limites | [Cartographie des parcours](docs/parcours/index.md) |
+| Propositions non implémentées : simplification, personnalisation, widgets Android à terme | [Étude UX](docs/parcours/personnalisation.md) |
+| Préparer un connecteur IA sécurisé (prospective, pas de fournisseur ni d'envoi approuvé) | [Étude connecteur IA](docs/parcours/connecteur-ia.md) |
 | Actualisation après action, invalidation, changement de jour, matrice des dérivés | [Actualisation locale](docs/actualisation-locale.md) |
 | SQLite, migration, intégrité, suppression | [Données](docs/donnees.md) |
 | Budget, paie, météo, pochettes, renouvellements, objectifs | [Budget et provisions](docs/budget.md) |
