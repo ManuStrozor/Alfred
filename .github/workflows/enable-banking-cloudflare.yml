@@ -18,6 +18,14 @@ jobs:
         with: {node-version: 24, cache: npm, cache-dependency-path: mobile/package-lock.json}
       - uses: actions/setup-java@v4
         with: {distribution: temurin, java-version: 17}
+      - name: Vérifier la version de la source Android
+        run: |
+          node - <<'JS'
+          const fs=require('node:fs');
+          const app=require('./mobile/app.json').expo, pkg=require('./mobile/package.json'), lock=require('./mobile/package-lock.json');
+          if(!/^\d+\.\d+\.\d+$/.test(app.version)||!Number.isSafeInteger(app.android.versionCode)||app.android.versionCode<1||pkg.version!==app.version||lock.version!==app.version||lock.packages[''].version!==app.version||app.android.package!=='fr.manu.alfred.banque')throw Error('Version Android incohérente');
+          fs.appendFileSync(process.env.GITHUB_ENV,'ALFRED_VERSION='+app.version+'\nALFRED_VERSION_CODE='+app.android.versionCode+'\n');
+          JS
       - name: Tester le parcours local sans clé ni déploiement
         run: python3 bank-worker/tests/activation_test.py
       - name: Tests contrat serveur (aucun compte réel)
@@ -99,10 +107,10 @@ jobs:
         run: |
           set -euo pipefail
           A="$ANDROID_HOME/build-tools/36.0.0"
-          APK="Alfred-0.12.0-unsigned.apk"
+          APK="Alfred-${ALFRED_VERSION}-unsigned.apk"
           cp mobile/android/app/build/outputs/apk/release/app-release-unsigned.apk "$APK"
           "$A/aapt" dump badging "$APK" > package.txt
-          grep -q "^package: name='fr.manu.alfred.banque' versionCode='47' versionName='0.12.0'" package.txt
+          grep -Fq "package: name='fr.manu.alfred.banque' versionCode='$ALFRED_VERSION_CODE' versionName='$ALFRED_VERSION'" package.txt
           grep -Fxq "application-label:'Alfred'" package.txt
           grep -Eq "^application-icon-[0-9]+:'res/" package.txt
           grep '^application-icon-' package.txt
@@ -139,6 +147,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tag="apk-alfred-0.12.0-${GITHUB_RUN_NUMBER}"
-          gh release create "$tag" Alfred-0.12.0-unsigned.apk{,.sha256} --target "$GITHUB_SHA" --prerelease --latest=false \
-            --title "Alfred 0.12.0 — non signé" --notes "Binaire arm64 non installable avant signature par le propriétaire. Pas une démonstration. Nécessite le service privé et le consentement personnel (bank-worker/README.md). Sans Google Apps Script. Aucun service Cloudflare n’a été déployé."
+          tag="apk-alfred-${ALFRED_VERSION}-${GITHUB_RUN_NUMBER}"
+          APK="Alfred-${ALFRED_VERSION}-unsigned.apk"
+          gh release create "$tag" "$APK" "$APK.sha256" --target "$GITHUB_SHA" --prerelease --latest=false \
+            --title "Alfred ${ALFRED_VERSION} — non signé" --notes "Binaire arm64 non installable avant signature par le propriétaire. Pas une démonstration. Nécessite le service privé et le consentement personnel (bank-worker/README.md). Sans Google Apps Script. Aucun service Cloudflare n’a été déployé."
