@@ -83,11 +83,17 @@ export function planMonthly(d: AlfredData, accountId: string, day: string, month
   // A new monthly pocket already has its original allocation; never fund it twice when linking a past salary.
   const existed=(p:Pocket)=>!linked||d.allocations.some(a=>a.pocketId===p.id&&a.date<=day);
   const pockets=d.pockets.filter(p=>p.accountId===accountId && !p.archivedAt && p.budgetFrequency==='monthly'&&existed(p))
-    .map(p=>({id:p.id,target:p.budgetCents??rawFunding(d,p.id,day),rawFunding:rawFunding(d,p.id,day)}));
+    .map(p=>{
+      const raw=rawFunding(d,p.id,day),current=p.budgetCents??raw;
+      // Post-payday budget edits already enter periodFunds as allocation deltas.
+      // Anchor the snapshot to the budget before those edits, not today's amount.
+      const delta=linked?rawFunding(d,p.id,linked.confirmedOn)-raw:0;
+      return {id:p.id,target:Math.max(0,assertCents(current-delta)),rawFunding:raw};
+    });
   const dated=d.pockets.filter(p=>p.accountId===accountId&&!p.archivedAt&&p.schedule&&(p.budgetFrequency==='weekly'||p.budgetFrequency==='yearly'));
-  const eligible=d.salary?.accountId===accountId?d.pockets.filter(p=>p.budgetFrequency==='goal'&&p.accountId===accountId&&!p.archivedAt&&(p.paydayFundingCents??0)>0&&(!linked||existed(p))):[];
+  const eligible=d.salary?.accountId===accountId?d.pockets.filter(p=>p.budgetFrequency==='goal'&&p.accountId===accountId&&!p.archivedAt&&(p.paydayFundingCents??0)>0):[];
   // A legacy confirmation being upgraded cannot retrospectively fund a goal created later.
-  const goals=existing?[]:eligible.map(p=>({id:p.id,amount:Math.min(p.paydayFundingCents!,Math.max(0,p.targetCents!-Math.max(0,envelopeFigures(d,p,day).left)))})).filter(c=>c.amount>0);
+  const goals=existing?[]:eligible.map(p=>({id:p.id,amount:Math.min(p.paydayFundingCents!,Math.max(0,p.targetCents!-Math.max(0,envelopeFigures(d,p,linked?.confirmedOn??day).left)))})).filter(c=>c.amount>0);
   if(!linked&&!pockets.length&&!dated.length&&!eligible.length)throw Error('Aucune pochette à provisionner sur ce compte.');
   const annual=dated.filter(p=>p.budgetFrequency==='yearly').map(p=>{
     const reserveDay=linked?.confirmedOn??day;

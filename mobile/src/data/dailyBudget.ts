@@ -76,6 +76,7 @@ export function previewSalaryAssociation(data:AlfredData,id:string,accountId:str
  if(credit.date>=addDays(until,-10))until=dateInMonth(addMonths(monthKeyOf(until),1),dayOfMonth);
  const month=monthKeyOf(until);
  const prior=(data.renewals??[]).find(e=>e.accountId===accountId&&(e.salaryCreditId===id||e.month===month||e.day===credit.date));
+ if(prior?.until&&prior.until<=day)throw Error('Cette paie est historique : les provisions passées restent inchangées.');
  if(prior?.until)return {schedule,event:null,kind:'already' as const,month:prior.month,until:prior.until,day:prior.day,available:reservationView(data,accountId,day).unallocatedCents};
  const isCurrent=until>day&&!data.bankHistoryOnlyIds?.includes(id)&&credit.date>=(data.accounts.find(a=>a.id===accountId)?.openingDate??credit.date)&&!data.renewals?.some(e=>e.accountId===accountId&&(e.day>credit.date||e.month>month));
  if(!isCurrent)throw Error('Cette opération ne correspond pas au cycle actuel : les provisions passées ne seront pas recréées.');
