@@ -51,3 +51,13 @@ test('0.13.1 fixed interface preserves theme and amount privacy, ignores custom 
  const old={...uiPreset('analytic'),theme:'system',hideAmounts:true,start:'operations'};
  const v=stableUi({uiProfile:old});assert.equal(v.theme,'system');assert.equal(v.hideAmounts,true);assert.equal(v.start,'home');assert.deepEqual(v.nav,['home','estimate','forecast']);assert.deepEqual(v.blocks.filter(x=>x.visible).map(x=>x.id),['budget','donut','accounts','savings','recent']);
 });
+
+test('0.13.1 a salary received early closes the previous historical pay cycle immediately',async()=>{
+ const r=new MemoryAlfredRepository(),a=await createTestAccount(r,'A',100000,'2026-11-01');
+ await r.setSalary({accountId:a,monthlyCents:100000});
+ for(const [id,date] of [['old','2026-11-25'],['now','2026-12-24']])await r.addTransaction({id,accountId:a,date,label:'Salaire',amountCents:100000,source:'bank',status:'booked',externalId:id,pocketAssignments:[]});
+ await confirmLinkedSalary(r,'now',a,'2026-12-24',27);
+ const prefs=await r.getPreferencesJson();await confirmLinkedSalary(r,'old',a,'2026-12-24',27);
+ const d=await r.loadAll(),p=budgetPeriod(d,'2026-12-24',budgetPrefs(prefs).paydaySchedule,1);
+ assert.equal(p.from,'2026-11-25');assert.equal(p.end,'2026-12-24');assert.equal(await r.getPreferencesJson(),prefs);
+});

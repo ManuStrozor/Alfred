@@ -109,12 +109,14 @@ export function previewSalaryAssociation(data:AlfredData,id:string,accountId:str
  if(historical){
    // Historical association is a documentary boundary, never new provisioning.
    // Preserve original snapshots, including their actual day, for pocket replay.
-   if(prior?.salaryCreditId===id&&prior.historicalCreditDay===credit.date)return {schedule,event:null,kind:'historical' as const,month:prior.month,until:prior.until??until,day:credit.date,available:reservationView(data,accountId,day).unallocatedCents};
+   if(prior?.salaryCreditId===id&&prior.historicalCreditDay===credit.date)return {schedule,event:null,kind:'historical' as const,month:prior.month,until:prior.historicalUntil??prior.until??until,day:credit.date,available:reservationView(data,accountId,day).unallocatedCents};
    if(events.some(e=>e!==prior&&(e.historicalCreditDay??e.day)===credit.date))throw Error('Une autre période commence déjà ce jour.');
-   const end=prior?.until??until;
+   const expectedEnd=prior?.until??until;
+   const nextActual=events.filter(e=>e!==prior&&!e.historicalOnly&&e.day>credit.date&&e.day>=addDays(expectedEnd,-10)&&e.day<=addDays(expectedEnd,10)).sort((a,b)=>a.day.localeCompare(b.day))[0];
+   const end=nextActual?.day??expectedEnd;
    if(credit.date>=end||end>day||currentCycle&&credit.date>=currentCycle.start)throw Error('Cette paie doit appartenir à un cycle terminé.');
    const previousToday=prior?.day===credit.date?prior.previousToday:data.transactions.filter(t=>t.accountId===accountId&&t.date===credit.date&&t.amountCents<0).map(t=>t.id);
-   const event=prior?{...prior,salaryCreditId:id,historicalCreditDay:credit.date,historicalPreviousToday:previousToday}:{accountId,month,day:credit.date,until:end,salaryCreditId:id,historicalCreditDay:credit.date,historicalPreviousToday:previousToday,historicalOnly:true,previousToday:[],pockets:[]};
+   const event=prior?{...prior,salaryCreditId:id,historicalCreditDay:credit.date,historicalUntil:end,historicalPreviousToday:previousToday}:{accountId,month,day:credit.date,until:end,salaryCreditId:id,historicalCreditDay:credit.date,historicalPreviousToday:previousToday,historicalOnly:true,previousToday:[],pockets:[]};
    return {schedule,event,kind:'historical' as const,month:event.month,until:end,day:credit.date,available:reservationView(data,accountId,day).unallocatedCents};
  }
  if(prior?.until){
@@ -193,7 +195,7 @@ export function budgetPeriod(data:AlfredData,day:string,schedule?:PaydaySchedule
   end=from;reference=addDays(from,-1);cycle=at(reference);
   // A past explicitly identified salary beats an estimated date, bounded by
   // the next already selected cycle. Never change current or provisioning.
-  historical=(data.renewals??[]).filter(e=>e.accountId===id&&e.historicalCreditDay&&e.historicalCreditDay<end&&e.until&&e.until>=addDays(end,-10)&&e.until<=addDays(end,10)).sort((a,b)=>b.historicalCreditDay!.localeCompare(a.historicalCreditDay!))[0];
+  historical=(data.renewals??[]).filter(e=>e.accountId===id&&e.historicalCreditDay&&e.historicalCreditDay<end&&e.until&&(e.historicalUntil??e.until)>=addDays(end,-10)&&(e.historicalUntil??e.until)<=addDays(end,10)).sort((a,b)=>b.historicalCreditDay!.localeCompare(a.historicalCreditDay!))[0];
   const start=historical?.historicalCreditDay??cycle?.start??monthStart(monthKeyOf(reference));
   from=start<end?start:reference;
  }
@@ -216,7 +218,7 @@ export function paydayExpenseBoundary(data:AlfredData,t:Transaction,today:string
  if(!a||t.forecastOccurrenceId&&data.recurring.some(f=>f.kind==='transfer'&&t.forecastOccurrenceId!.startsWith(f.id+'@')))return null;
  const events=(data.renewals??[]).filter(e=>e.accountId===t.accountId&&(e.historicalCreditDay??e.day)===t.date&&e.until);
  if(events.length!==1)return null;
- const event=events[0]!,historical=event.historicalCreditDay===t.date&&event.until!<=today;
+ const event=events[0]!,historical=event.historicalCreditDay===t.date&&(event.historicalUntil??event.until!)<=today;
  if(!historical&&(t.date<a.openingDate||data.bankHistoryOnlyIds?.includes(t.id)))return null;
  return {event,day:t.date,historical,inCurrent:!(historical?event.historicalPreviousToday??[]:event.previousToday).includes(t.id)};
 }

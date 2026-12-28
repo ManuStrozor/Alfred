@@ -15,6 +15,7 @@ export interface MonthlyRenewal {
   salaryCreditId?:string;
   historicalOnly?:boolean;
   historicalCreditDay?:string;
+  historicalUntil?:string;
   historicalPreviousToday?:string[];
   goals?: {id:string; amount:number}[];
   annual?: {id:string; due:string; amount:number}[];
