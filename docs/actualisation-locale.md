@@ -28,3 +28,6 @@
 
 ## Validation
 [local-lifecycle.test.mjs](../mobile/tests/local-lifecycle.test.mjs) rejoue les parcours sur le repository SQLite réel (données entièrement fictives), compare l'instantané publié avec la base, vérifie budget/donut/météo/analyse/prévisions et garde-fous. Les tests existants de domaine, réconciliation, filtres, provisions, transferts, livrets et gestes complètent les cas. Test d'intégration de l'entrée Android vérifie le branchement des actions au cycle unique. Aucune banque réelle interrogée ; la fluidité visuelle et les gestes sur le téléphone demeurent à valider après installation.
+
+### Extension 0.12.3
+Les choix de période du jour de paie et les modifications de catégorie/règle/pochette utilisent le même cycle de sauvegarde et de publication d'instantané. Les règles de rapprochement de classement sont appliquées aux nouveaux BOOK au sein de l'import SQLite ; relecture réseau, mise à jour ou redémarrage ne réappliquent pas une règle aux lignes déjà importées. Les catégories distinctes apparaissent immédiatement dans Opérations, Analyse et le détail du donut. La revue d'ambiguïtés est dans le menu Rapprochements et n'exige aucune nouvelle lecture bancaire.

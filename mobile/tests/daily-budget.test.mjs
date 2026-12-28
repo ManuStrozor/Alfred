@@ -105,7 +105,7 @@ test('0.12.1 : paie du 24, provision annuelle 9€, reste mensuel après débit,
 });
 
 test('0.12.2 : correction explicite du renouvellement manuel tardif, en mémoire et SQLite',async()=>{
- const {confirmLinkedSalary,previewSalaryAssociation,associateSalaryCredit,budgetPeriod}=await import('../src/data/dailyBudget.ts');
+ const {confirmLinkedSalary,previewSalaryAssociation,associateSalaryCredit,budgetPeriod,inBudgetPeriod,paydayExpenseBoundary,setPaydayExpensePeriod}=await import('../src/data/dailyBudget.ts');
  const {reservationView,recordExpense}=await import('../src/data/reservation.ts');
  const {protectedFuture}=await import('../src/data/provisions.ts');
  const {budgetDistribution}=await import('../src/data/budgetDistribution.ts');const {monthlyAnalysis}=await import('../src/data/parity.ts');
@@ -144,6 +144,24 @@ test('0.12.2 : correction explicite du renouvellement manuel tardif, en mémoire
   assert.equal(monthlyAnalysis(fixed,period.month,null,today,{food:'Besoins'},{bare:'Envies'},period).expense,4000);
   const donut=budgetDistribution(fixed,today,{food:'Besoins'},{bare:'Envies'},prefs.paydaySchedule,id);assert.equal(donut.spent,4000);assert.deepEqual(donut.breakdown.Besoins,[{label:'Alimentation',cents:3000}]);
   await confirmLinkedSalary(r,'salary-real',id,today,27);assert.deepEqual(await r.loadAll(),fixed);
+  const same=fixed.transactions.find(x=>x.id==='before');
+  assert.equal(paydayExpenseBoundary(fixed,same,today).inCurrent,false);
+  await setPaydayExpensePeriod(r,'before',id,actual,'2027-01',today,true);
+  const chosen=await r.loadAll(),cur=budgetPeriod(chosen,today,prefs.paydaySchedule),prev=budgetPeriod(chosen,today,prefs.paydaySchedule,1);
+  assert.equal(inBudgetPeriod(cur,same,today),true);assert.equal(inBudgetPeriod(prev,same,today),false);
+  assert.equal(budgetDistribution(chosen,today,{food:'Besoins'},{before:'Épargne',bare:'Envies'},prefs.paydaySchedule,id).slices.find(x=>x.label==='Épargne').spent,2000);
+  assert.equal(monthlyAnalysis(chosen,cur.month,id,today,{food:'Besoins'},{before:'Épargne'},cur).expense,6000);
+  assert.equal(reservationView(chosen,id,today).balances.find(x=>x.pocketId==='food').balanceCents,20000);
+  assert.equal(reservationView(chosen,id,today).real,view.real);
+  assert.equal(protectedFuture(chosen,chosen.pockets.find(x=>x.id==='annual'),today),900);
+  assert.deepEqual(chosen.transactions,fixed.transactions);assert.deepEqual(chosen.allocations,fixed.allocations);
+  assert.deepEqual(chosen.renewals.find(x=>x.accountId===other),fixed.renewals.find(x=>x.accountId===other));
+  await setPaydayExpensePeriod(r,'before',id,actual,'2027-01',today,true);
+  await confirmLinkedSalary(r,'salary-real',id,today,27);assert.deepEqual(await r.loadAll(),chosen);
+  if(sqlite){const reopened=new LiveRepository(adapter);await reopened.enableLive();assert.deepEqual(await reopened.loadAll(),chosen);}
+  await assert.rejects(setPaydayExpensePeriod(r,'before',other,actual,'2027-01',today,false));
+  await assert.rejects(setPaydayExpensePeriod(r,'after',id,actual,'2027-01',today,true));
+  await setPaydayExpensePeriod(r,'before',id,actual,'2027-01',today,false);assert.deepEqual(await r.loadAll(),fixed);
   await assert.rejects(confirmLinkedSalary(r,'salary-real',id,'2027-01-27',27));
   await r.addTransaction({id:'other-credit',accountId:id,date:'2026-12-23',amountCents:100000,label:'Autre crédit',source:'bank',externalId:'other-credit',status:'booked',pocketAssignments:[]});
   await assert.rejects(confirmLinkedSalary(r,'other-credit',id,today,27));

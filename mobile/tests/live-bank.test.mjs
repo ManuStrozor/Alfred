@@ -312,3 +312,42 @@ test('provisoires filtrés par règles de mouvements mais jamais par similarité
  assert.equal(pendingDisplay(d).length,2);
  for(const bad of [{...p,rows:[{...debit,cents:.5}]},{...p,rows:[{...debit,date:'2026-02-31'}]},{...p,rows:[{...debit,reference:'R'.repeat(43)},{...debit,reference:'R'.repeat(43)}]}])assert.throws(()=>validatePendingRead(bad));
 });
+
+test('0.12.3 : règle Netflix explicite, montant variable, séparation des catégories, conflit à vérifier et choix manuel préservé',async()=>{
+ const {matcherFrom,suggestedMatches}=await import('../src/data/operationMatching.ts'),{budgetPrefs,saveBudgetPrefs}=await import('../src/data/dailyBudget.ts');
+ const r=await setup(),second='K'.repeat(43),secondId='eb:'+second;
+ const row=(ch,cents,label='Netflix',date=day,metadata={})=>({...e(cents,date),id:ch.repeat(43),label,metadata});
+ const sample=row('N',-1000),repeat=row('Q',-1400,'  NETFLIX  '),third=row('R',-1600),fourth=row('S',-1700);
+ const statement=(balance,entries,hour='10',extra={})=>avail(balance,entries,day+'T'+hour+':00:00Z',{metadataVersion:1,...extra});
+ await r.importStatement(statement(99000,[sample]));await r.importStatement(statement(50000,[sample],'10',{key:second,accountName:'B'}));
+ await saveEnvelope(r,id,{id:'sub',name:'Abonnements',budget:5000,frequency:'monthly',words:[]},day,true);
+ await saveEnvelope(r,id,{id:'other',name:'Autre',budget:5000,frequency:'monthly',words:[]},day,true);
+ let d=await r.loadAll(),source=d.transactions.find(t=>t.accountId===id);
+ const rule=matcherFrom(d,source,'matcher',day,'sub','Envies','Streaming');await r.saveOperationMatcher(rule,day,true);
+ d=await r.loadAll();let t=d.transactions.find(x=>x.id===source.id);assert.equal(t.categoryId,'Streaming');assert.equal(t.pocketAssignments[0].pocketId,'sub');assert.equal(budgetPrefs(await r.getPreferencesJson()).operationRules[t.id],'Envies');
+ await r.importStatement(statement(97600,[sample,repeat],'11'));await r.importStatement(statement(48600,[sample,repeat],'11',{key:second,accountName:'B'}));
+ d=await r.loadAll();const repeated=d.transactions.find(x=>x.accountId===id&&x.externalId===repeat.id);assert.equal(repeated.categoryId,'Streaming');assert.equal(repeated.pocketAssignments[0].amountCents,1400);assert.equal(d.transactions.find(x=>x.accountId===secondId&&x.externalId===repeat.id).pocketAssignments.length,0);
+ assert.equal(reservationView(d,id,day).real,97600);
+ await r.saveOperationClassification(repeated.id,id,day,null,'Épargne','Autre catégorie');
+ await r.importStatement(statement(97600,[sample,repeat],'11'));
+ d=await r.loadAll();assert.equal(d.transactions.find(x=>x.id===repeated.id).categoryId,'Autre catégorie');assert.equal(d.transactions.find(x=>x.id===repeated.id).pocketAssignments.length,0);assert.equal(budgetPrefs(await r.getPreferencesJson()).operationRules[repeated.id],'Épargne');
+ const conflict={...rule,id:'conflit',pocketId:'other',budgetRule:'Besoins'};await r.saveOperationMatcher(conflict,day,false);
+ await r.importStatement(statement(96000,[sample,repeat,third],'12'));
+ d=await r.loadAll();const pending=d.transactions.find(x=>x.accountId===id&&x.externalId===third.id);
+ assert.equal(pending.pocketAssignments.length,0);assert.ok(budgetPrefs(await r.getPreferencesJson()).matchingReviewIds.includes(pending.id));
+ await r.resolveOperationMatching(pending.id,conflict.id,day);d=await r.loadAll();assert.equal(d.transactions.find(x=>x.id===pending.id).pocketAssignments[0].pocketId,'other');assert.ok(!budgetPrefs(await r.getPreferencesJson()).matchingReviewIds?.includes(pending.id));
+ await saveBudgetPrefs(r,{operationMatchers:[{...rule,enabled:false},{...conflict,enabled:false}]});await r.enableLive();
+ await r.importStatement(statement(94300,[sample,repeat,third,fourth],'13'));d=await r.loadAll();assert.equal(d.transactions.find(x=>x.accountId===id&&x.externalId===fourth.id).pocketAssignments.length,0);assert.equal(reservationView(d,id,day).real,94300);
+ assert.equal(suggestedMatches(d,[]).length,0); // repeated on same day alone is not recurrence evidence
+});
+test('mandat SDDM stable prioritaire; absence du mandat demande une décision, autre mandat ne correspond pas',async()=>{
+ const {matcherFrom,automaticMatcher,matchingCandidates}=await import('../src/data/operationMatching.ts');
+ const r=await setup(),source={...e(-1000),label:'Netflix',metadata:{mandate_evidence:'M'.repeat(43)}};
+ await r.importStatement(avail(99000,[source],undefined,{metadataVersion:1}));
+ const d=await r.loadAll(),t=d.transactions[0],rule=matcherFrom(d,t,'m',day,null,'Envies','Streaming');
+ assert.equal(rule.criterion,'mandate');
+ const future={...t,id:'new',amountCents:-2000,label:'Netflix nouveau'};
+ assert.equal(automaticMatcher({...d,bankMetadata:{new:{mandate_evidence:'M'.repeat(43)}}},future,[rule]).rule.id,'m');
+ assert.equal(automaticMatcher({...d,bankMetadata:{}},{...future,label:'Netflix'},[rule]).review,true);
+ assert.equal(matchingCandidates({...d,bankMetadata:{new:{mandate_evidence:'Z'.repeat(43)}}},{...future,label:'Netflix'},[rule]).length,0);
+});

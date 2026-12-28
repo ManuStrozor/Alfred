@@ -8,10 +8,12 @@ import {nextBoundary} from '../domain/calendar.ts';
 import {inferFundsMonth} from '../domain/period.ts';
 import {generateOccurrences} from '../domain/forecast.ts';
 import {envelopeFigures,rawFunding,planMonthly} from './monthly.ts';
+import type {Transaction} from '../domain/types.ts';
+import {matchingPrefs,validMatcher,validCategory,type MatchingPrefs} from './operationMatching.ts';
 export type PaydaySchedule={accountId:string;dayOfMonth:number;linkedCreditId?:string};
 export const budgetRules=['Besoins','Envies','Épargne','Dette'] as const;
 export type BudgetRule=typeof budgetRules[number];
-export type BudgetPrefs={dailyGoalEuros:number;forecastHorizonMonths:number;lightTheme?:boolean;hideAmounts?:boolean;hideNavLabels?:boolean;transLimit?:number;pocketRules?:Record<string,BudgetRule>;operationRules?:Record<string,BudgetRule>;hiddenAccountIds?:string[];duplicateSavingsIds?:string[];paydaySchedule?:PaydaySchedule};
+export type BudgetPrefs=Partial<MatchingPrefs>&{dailyGoalEuros:number;forecastHorizonMonths:number;lightTheme?:boolean;hideAmounts?:boolean;hideNavLabels?:boolean;transLimit?:number;pocketRules?:Record<string,BudgetRule>;operationRules?:Record<string,BudgetRule>;hiddenAccountIds?:string[];duplicateSavingsIds?:string[];paydaySchedule?:PaydaySchedule};
 export function validPaydaySchedule(s:unknown):s is PaydaySchedule {
  const v=s as PaydaySchedule|null;return !!v&&typeof v.accountId==="string"&&!!v.accountId&&Number.isInteger(v.dayOfMonth)&&v.dayOfMonth>=1&&v.dayOfMonth<=31&&(v.linkedCreditId===undefined||typeof v.linkedCreditId==="string");
 }
@@ -32,7 +34,7 @@ export function budgetPrefs(json:string|null):BudgetPrefs{
  if(Array.isArray(x.hiddenAccountIds))v.hiddenAccountIds=[...new Set(x.hiddenAccountIds.filter((id):id is string=>typeof id==="string"&&id.length>0&&id.length<200))];
  if(Array.isArray(x.duplicateSavingsIds))v.duplicateSavingsIds=[...new Set(x.duplicateSavingsIds.filter((id):id is string=>typeof id==='string'&&id.length>0&&id.length<200&&!id.startsWith('eb:')))];
  if(validPaydaySchedule(x.paydaySchedule))v.paydaySchedule=x.paydaySchedule;
- return v;
+ const matching=matchingPrefs(x);if(matching.operationMatchers.length)v.operationMatchers=matching.operationMatchers;if(matching.matchingReviewIds.length)v.matchingReviewIds=matching.matchingReviewIds;if(matching.operationCategories.length)v.operationCategories=matching.operationCategories;return v;
 }
 export async function saveBudgetPrefs(r:AlfredRepository,patch:Partial<BudgetPrefs>){
  if(patch.dailyGoalEuros!==undefined&&(!Number.isSafeInteger(patch.dailyGoalEuros)||patch.dailyGoalEuros<0||!Number.isSafeInteger(patch.dailyGoalEuros*100)))throw Error('Objectif journalier invalide.');
@@ -45,6 +47,9 @@ export async function saveBudgetPrefs(r:AlfredRepository,patch:Partial<BudgetPre
  if(patch.hideAmounts!==undefined&&typeof patch.hideAmounts!=="boolean"||patch.hideNavLabels!==undefined&&typeof patch.hideNavLabels!=="boolean")throw Error("Préférence invalide.");
  if(patch.lightTheme!==undefined&&typeof patch.lightTheme!=="boolean")throw Error("Thème invalide.");
  if(patch.paydaySchedule!==undefined&&!validPaydaySchedule(patch.paydaySchedule))throw Error("Jour de paie invalide (1 à 31).");
+ if(patch.operationMatchers!==undefined&&(!Array.isArray(patch.operationMatchers)||patch.operationMatchers.some(x=>!validMatcher(x))||new Set(patch.operationMatchers.map(x=>x.id)).size!==patch.operationMatchers.length))throw Error('Règles de rapprochement invalides.');
+ if(patch.operationCategories!==undefined&&(!Array.isArray(patch.operationCategories)||patch.operationCategories.some(x=>!validCategory(x))))throw Error('Catégorie invalide.');
+ if(patch.matchingReviewIds!==undefined&&(!Array.isArray(patch.matchingReviewIds)||patch.matchingReviewIds.some(x=>typeof x!=='string'||!x||x.length>400)))throw Error('Vérification invalide.');
  const previous=parsePrefs(await r.getPreferencesJson());
  await r.setPreferencesJson(JSON.stringify({...previous,...patch}));
 }
@@ -166,6 +171,29 @@ export function budgetPeriod(data:AlfredData,day:string,schedule?:PaydaySchedule
 }
 export function inBudgetPeriod(period:ReturnType<typeof budgetPeriod>,t:{id:string;date:string},today:string){
  return t.date<=today&&!period.previousIds.has(t.id)&&t.date>=period.from&&(t.date<period.end||t.date===period.end&&period.closingIds.has(t.id));
+}
+/** Only a recorded pay boundary is editable. Dates from Enable Banking have
+ * no time of day: this is a local allocation choice, not a change to the posting.
+ * Use the same previousToday snapshot in monthly envelopes and budgetPeriod. */
+export function paydayExpenseBoundary(data:AlfredData,t:Transaction,today:string){
+ if(t.status!=='booked'||t.amountCents>=0||t.date>today||data.bankHistoryOnlyIds?.includes(t.id)||!data.transactions.some(x=>x.id===t.id&&x.accountId===t.accountId)||data.bankInternalMovements?.some(x=>x.id===t.id))return null;
+ const a=data.accounts.find(x=>x.id===t.accountId&&!x.archivedAt&&x.currency==='EUR');
+ if(!a||t.date<a.openingDate||t.forecastOccurrenceId&&data.recurring.some(f=>f.kind==='transfer'&&t.forecastOccurrenceId!.startsWith(f.id+'@')))return null;
+ const events=(data.renewals??[]).filter(e=>e.accountId===t.accountId&&e.day===t.date&&e.until);
+ if(events.length!==1)return null;
+ const event=events[0];
+ return {event,inCurrent:!event.previousToday.includes(t.id)};
+}
+export async function setPaydayExpensePeriod(r:AlfredRepository,id:string,accountId:string,payDay:string,targetMonth:string,today:string,inCurrent:boolean){
+ const data=await r.loadAll(),t=data.transactions.find(x=>x.id===id&&x.accountId===accountId);
+ const boundary=t?paydayExpenseBoundary(data,t,today):null;
+ if(!boundary||boundary.event.day!==payDay||boundary.event.month!==targetMonth||typeof inCurrent!=='boolean')throw Error('La période de paie a changé. Vérifie le classement.');
+ if(inCurrent===boundary.inCurrent)return;
+ const e=boundary.event,previousToday=inCurrent?e.previousToday.filter(x=>x!==id):[...e.previousToday,id];
+ // If provisioning occurred on another day, its actual ordering remains intact.
+ // Otherwise the explicit classification also resolves the same-day goal replay.
+ const next={...e,previousToday};
+ await r.saveSalaryAssociation(next,(await r.getPreferencesJson())??'{}');
 }
 /** Original GAS baseline adapted to the single-pochette budget model: initial
  * cycle income less the cycle's budgets/provisions, not today's residual

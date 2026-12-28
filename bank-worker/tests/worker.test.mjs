@@ -1,4 +1,4 @@
-import test from 'node:test';import assert from 'node:assert/strict';import {generateKeyPairSync,randomUUID,randomBytes,createHash,verify} from 'node:crypto';
+import test from 'node:test';import assert from 'node:assert/strict';import {generateKeyPairSync,randomUUID,randomBytes,createHash,createHmac,verify} from 'node:crypto';
 import worker,{BankOwner,bankAccountKind} from '../worker.mjs';
 const {privateKey,publicKey}=generateKeyPairSync('rsa',{modulusLength:2048}),key=randomBytes(32).toString('base64url'),hash=v=>createHash('sha256').update(v).digest('base64url');
 function fixture(origin='https://alfred.exemple.workers.dev'){const kv=new Map(),storage={get:async k=>kv.get(k),put:async(k,v)=>kv.set(k,v),delete:async k=>kv.delete(k),setAlarm:async()=>{}},kid=randomUUID(),env={PUBLIC_ORIGIN:origin,EB_APP_ID:kid,EB_PRIVATE_KEY:privateKey.export({format:'pem',type:'pkcs8'}),OWNER_TOKEN_HASH:hash(key),STATE_KEY:randomBytes(32).toString('base64url')};const obj=new BankOwner({storage},env);env.OWNER={idFromName:()=>1,get:()=>obj};const calls=[],bank='Banque fictive FR',sid=randomUUID(),uid=randomUUID(),day=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Paris'}).format(new Date());let sandbox=false,fail=false,extraHistory=false,loop=false;
@@ -272,4 +272,20 @@ test('0.12.1 : demande le consentement maximal publié et conserve la date effec
  await f.ret(auth.state);const active=await(await f.call('finish',{protocol:2})).json();assert.equal(active.connections[0].until,actual);assert.equal(active.connections[0].status,'active');
  expired=true;const bankKey=active.connections[0].accounts[0].key;const response=await(await f.call('sync',{protocol:2,institution:f.bank,key:bankKey})).json();assert.equal(response.error,'NO_SESSION');
  const status=await(await f.call('status',{protocol:2})).json();assert.equal(status.connections[0].status,'expired');
+});
+
+test('opt-in SDDM HMAC stable per account, different amount, no raw mandate or new field for old client',async()=>{
+ const f=fixture(),base=f.obj.context.bind(f.obj),today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Paris'}).format(new Date()),mandate='MANDATE_SYNTHETIC_ABC';
+ const row=(ref,amount,schema='SDDM')=>({status:'BOOK',entry_reference:ref,booking_date:today,transaction_amount:{amount,currency:'EUR'},credit_debit_indicator:'DBIT',reference_number:mandate,reference_number_schema:schema,remittance_information:['Netflix '+mandate]});
+ const rows=[row('a','10.00'),row('b','12.00'),row('c','3.00','INTL')];
+ f.obj.context=()=>{const c=base(),old=c.transport;c.transport=async(url,opt)=>new URL(url).pathname.endsWith('/transactions')?Response.json({transactions:rows}):old(url,opt);return c;};
+ await f.call('begin',{bank:f.bank,protocol:2});await f.ret(f.calls.find(x=>x[0]==='/auth')[2].state);const k=(await(await f.call('finish',{protocol:2})).json()).connections[0].accounts[0].key;
+ const opts={protocol:2,institution:f.bank,key:k,balanceMode:'available',metadata:true,instantBalance:true,otherBalance:true,referenceGap:true,from:today,reconcileVersion:3};
+ const old=await(await f.call('sync',opts)).json(),fresh=await(await f.call('sync',{...opts,matchVersion:1})).json();
+ const expected=createHmac('sha256',Buffer.from(f.env.STATE_KEY,'base64url')).update(JSON.stringify(['alfred-mandate-v1',k,mandate])).digest('base64url');
+ assert.equal(fresh.observations[0].metadata.mandate_evidence,expected);assert.equal(fresh.observations[1].metadata.mandate_evidence,expected);assert.equal(fresh.observations[2].metadata.mandate_evidence,undefined);
+ assert.ok(old.observations.every(x=>x.metadata.mandate_evidence===undefined));
+ assert.equal(fresh.observations[0].fingerprint,old.observations[0].fingerprint);assert.equal(fresh.observations[0].reference,old.observations[0].reference);
+ assert.ok(!JSON.stringify(fresh.observations.slice(0,2)).includes(mandate));
+ assert.equal(fresh.balance,old.balance);
 });

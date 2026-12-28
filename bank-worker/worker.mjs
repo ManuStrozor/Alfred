@@ -233,7 +233,7 @@ export function selectBankBalance(raw,today,preferAvailable,allowInstant=false,a
 
 // A single complete bounded read. No synthetic data, retries or partial pages.
 const reconcileMode=arg=>multi(arg)&&[1,2,3].includes(arg.reconcileVersion)?arg.reconcileVersion:0;
-async function readRows(c,s,a,day,end,metadata,referenceGap=false,reconcile=0){
+async function readRows(c,s,a,day,end,metadata,referenceGap=false,reconcile=0,matchVersion=0){
  const path='/accounts/'+a.uid,rows=new Map(),seen=new Set(),duplicates=new Map();let cursor='',total=0,missing=0;const observations=[],referenceCounts=new Map();const observationGap={withheld:0,missingDate:0,invalidDate:0,invalidAmount:0,invalidDirection:0,invalidStatus:0};
  const amountReasons={currencyMissing:0,currencyUnsupported:0,amountType:0,amountFormat:0,amountPrecision:0,amountSign:0};
  const quarantine=reason=>{observationGap.withheld++;observationGap[reason]++;};
@@ -275,11 +275,14 @@ async function readRows(c,s,a,day,end,metadata,referenceGap=false,reconcile=0){
     // Only the normal sanitized projection crosses the Worker boundary.
     const normalize=v=>String(v??'').normalize('NFKC').trim().replace(/\s+/g,' ').toLowerCase().slice(0,512);
     const redact=v=>v.replace(/\b[A-Z]{2}\d{2}[A-Z0-9 ]{12,34}\b/gi,'[compte]').replace(/[\u0000-\u001f]/g,' ');
-    const safeLabel=redact(row.label).slice(0,130);
-    const evidence=JSON.stringify(['alfred-reconcile-v1',a.key,date,row.cents,normalize(safeLabel),normalize(t.reference_number),normalize(t.reference_number_schema),normalize(t.value_date),normalize(t.transaction_date)]);
+    const mandate=matchVersion===1&&reconcile>=3&&t.credit_debit_indicator==='DBIT'&&t.reference_number_schema==='SDDM'&&typeof t.reference_number==='string'&&t.reference_number.trim().length>0&&t.reference_number.length<=250&&!/[\u0000-\u001f]/.test(t.reference_number)?t.reference_number.trim():null;
+    const scrub=v=>mandate?redact(v.replaceAll(mandate,'[mandat]')):redact(v);
+    const safeLabel=scrub(row.label).slice(0,130);
+    const mandateEvidence=mandate?b64(await crypto.subtle.sign('HMAC',fingerprintKey,te.encode(JSON.stringify(['alfred-mandate-v1',a.key,mandate])))):null;
+    const evidence=JSON.stringify(['alfred-reconcile-v1',a.key,date,row.cents,normalize(redact(row.label).slice(0,130)),normalize(t.reference_number),normalize(t.reference_number_schema),normalize(t.value_date),normalize(t.transaction_date)]);
     const fingerprint=b64(await crypto.subtle.sign('HMAC',fingerprintKey,te.encode(evidence)));
     if(id&&reconcile<2)referenceCounts.set(id,(referenceCounts.get(id)||0)+1);
-    observations.push({reference:id,fingerprint,date,...(reconcile>=2?{dateSource}:{}),cents:row.cents,label:safeLabel,...(metadata?{metadata:Object.fromEntries(Object.entries(row.metadata??{}).map(([k,v])=>[k,typeof v==='string'?redact(v):v]))}:{})});continue;
+    observations.push({reference:id,fingerprint,date,...(reconcile>=2?{dateSource}:{}),cents:row.cents,label:safeLabel,...(metadata?{metadata:{...(mandateEvidence?{mandate_evidence:mandateEvidence}:{}),...Object.fromEntries(Object.entries(row.metadata??{}).map(([k,v])=>[k,typeof v==='string'?scrub(v):v]))}}:{})});continue;
    }
    if(referenceGap&&rows.has(id)){duplicates.set(id,(duplicates.get(id)||1)+1);continue;}
    valid(!rows.has(id)||JSON.stringify(rows.get(id))===JSON.stringify(row),'REFERENCE');rows.set(id,row);valid(rows.size<=3000,'VOLUME');
@@ -327,9 +330,9 @@ async function sync(c,arg){
  const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Paris'}).format(new Date()),day=arg.from||new Date(Date.parse(today)-29*864e5).toISOString().slice(0,10);
  valid(civil(day)&&day<=today&&Date.parse(day)>=Date.parse(today)-89*864e5,'RANGE');
  const path='/accounts/'+a.uid;valid(arg.balanceMode===undefined||arg.balanceMode==='available','BALANCE');
- const raw=(await api(c,path+'/balances')).balances;let selected;try{selected=selectBankBalance(raw,today,arg.balanceMode==='available',arg.instantBalance===true,arg.otherBalance===true);}catch(e){if(arg.otherBalance===true&&arg.historyIfBalanceUnavailable===true&&arg.metadata===true&&/^BALANCE(?:_TYPES:[A-Z,]*)?$/.test(String(e?.message))&&Array.isArray(raw)&&raw.length<=128){const types=[...new Set(raw.map(b=>['CLAV','CLBD','FWAV','INFO','ITAV','ITBD','OPAV','OPBD','OTHR','PRCD','VALU','XPCD'].includes(b?.balance_type)?b.balance_type:'UNKNOWN'))].sort();return {historyOnly:true,key:a.key,institution:s.bank,accountName:a.label,currency:'EUR',from:day,to:today,...(await readRows(c,s,a,day,today,true,arg.referenceGap===true,reconcileMode(arg))),metadataVersion:1,balanceUnavailable:types,...(await withPending(c,s,a,arg))};}if(arg.instantBalance===true&&String(e?.message)==='BALANCE'&&Array.isArray(raw)&&raw.length<=128){const types=[...new Set(raw.map(b=>['CLAV','CLBD','FWAV','INFO','ITAV','ITBD','OPAV','OPBD','OTHR','PRCD','VALU','XPCD'].includes(b?.balance_type)?b.balance_type:'UNKNOWN'))].sort();throw Error('BALANCE_TYPES:'+types.join(','));}throw e;}const observedAt=new Date().toISOString();
+ const raw=(await api(c,path+'/balances')).balances;let selected;try{selected=selectBankBalance(raw,today,arg.balanceMode==='available',arg.instantBalance===true,arg.otherBalance===true);}catch(e){if(arg.otherBalance===true&&arg.historyIfBalanceUnavailable===true&&arg.metadata===true&&/^BALANCE(?:_TYPES:[A-Z,]*)?$/.test(String(e?.message))&&Array.isArray(raw)&&raw.length<=128){const types=[...new Set(raw.map(b=>['CLAV','CLBD','FWAV','INFO','ITAV','ITBD','OPAV','OPBD','OTHR','PRCD','VALU','XPCD'].includes(b?.balance_type)?b.balance_type:'UNKNOWN'))].sort();return {historyOnly:true,key:a.key,institution:s.bank,accountName:a.label,currency:'EUR',from:day,to:today,...(await readRows(c,s,a,day,today,true,arg.referenceGap===true,reconcileMode(arg),arg.matchVersion===1?1:0)),metadataVersion:1,balanceUnavailable:types,...(await withPending(c,s,a,arg))};}if(arg.instantBalance===true&&String(e?.message)==='BALANCE'&&Array.isArray(raw)&&raw.length<=128){const types=[...new Set(raw.map(b=>['CLAV','CLBD','FWAV','INFO','ITAV','ITBD','OPAV','OPBD','OTHR','PRCD','VALU','XPCD'].includes(b?.balance_type)?b.balance_type:'UNKNOWN'))].sort();throw Error('BALANCE_TYPES:'+types.join(','));}throw e;}const observedAt=new Date().toISOString();
  const {asOf,balance}=selected;valid(civil(asOf)&&asOf>=day&&asOf<=today,'RANGE');
- const rows=await readRows(c,s,a,day,asOf,arg.metadata===true,arg.referenceGap===true&&arg.metadata===true&&arg.balanceMode==='available',arg.metadata===true&&arg.balanceMode==='available'?reconcileMode(arg):0);
+ const rows=await readRows(c,s,a,day,asOf,arg.metadata===true,arg.referenceGap===true&&arg.metadata===true&&arg.balanceMode==='available',arg.metadata===true&&arg.balanceMode==='available'?reconcileMode(arg):0,arg.matchVersion===1?1:0);
  return {key:a.key,institution:s.bank,accountName:a.label,currency:'EUR',...(a.accountKind?{accountKind:a.accountKind}:{}),from:day,asOf,balance,...rows,...(await withPending(c,s,a,arg)),...(arg.metadata===true?{metadataVersion:1}:{}),...(arg.balanceMode==='available'?{balanceKind:selected.kind,balanceType:selected.type,observedAt,...(selected.kind==='other'?{referenceDateKnown:selected.referenceDateKnown}:{})}:{})};
 }
 // Historical read does not call balances or return a balance at the requested end.
@@ -337,7 +340,7 @@ async function history(c,arg){
  const {s,a}=await accountSession(c,arg);
  const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Paris'}).format(new Date()),{from,to}=arg;
  valid(civil(from)&&civil(to)&&from>='0001-01-01'&&from<=to&&to<=today,'RANGE');
- const rows=await readRows(c,s,a,from,to,true,arg.referenceGap===true,reconcileMode(arg));
+ const rows=await readRows(c,s,a,from,to,true,arg.referenceGap===true,reconcileMode(arg),arg.matchVersion===1?1:0);
  return {historyOnly:true,key:a.key,institution:s.bank,accountName:a.label,currency:'EUR',from,to,...rows,metadataVersion:1};
 }
 export class BankOwner {

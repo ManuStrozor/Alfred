@@ -8,7 +8,10 @@ import { canClassifyPocketMovement, specificMovementLabel, bankMovementDirection
 import {safeMetadata,validCustomRule,customCandidates,customRuleMatches,isBankMovementCandidate,type CustomMovementRule} from './customMovementRules.ts';
 import {validateObservations,validateObservationGap,planBankReconciliation,candidateMatches,type ObservationGap,type BankObservation,type ReconcileState,type ReconcileSlot} from './bankReconcile.ts';
 import {validatePendingRead,nextPendingSnapshot,type PendingRead,type PendingSnapshot} from './bankPending.ts';
-import { reservationView } from './reservation.ts';
+import { reservationView,isSavingsAccount } from './reservation.ts';
+import {envelopeFigures} from './monthly.ts';
+import {budgetPrefs,saveBudgetPrefs,budgetRules,type BudgetRule} from './dailyBudget.ts';
+import {automaticMatcher,classifyMatched,isMatchable,validMatcher,matcherApplicable,matchingCandidates,matcherFrom,validCategory,type OperationMatcher} from './operationMatching.ts';
 import type { AlfredData,BankBalanceReference } from './repositories.ts';
 import type { Transaction,Transfer } from '../domain/types.ts';
 const keyRE=/^[\w-]{43}$/;
@@ -125,6 +128,8 @@ export class LiveRepository extends SqliteAlfredRepository{
    for(const k of ['hiddenAccountIds','duplicateSavingsIds'])if(Array.isArray(prefs[k]))prefs[k]=prefs[k].filter((x:string)=>x!==id);
    for(const p of ids)if(prefs.pocketRules)delete prefs.pocketRules[p];
    for(const t of txs)if(prefs.operationRules)delete prefs.operationRules[t];
+   if(Array.isArray(prefs.operationMatchers))prefs.operationMatchers=prefs.operationMatchers.filter((r:OperationMatcher)=>r.accountId!==id);
+   if(Array.isArray(prefs.matchingReviewIds))prefs.matchingReviewIds=prefs.matchingReviewIds.filter((x:string)=>!txs.includes(x));
    if(prefs.paydaySchedule?.accountId===id)delete prefs.paydaySchedule;
    await this.setPreferencesJson(JSON.stringify(prefs));
   });
@@ -218,9 +223,70 @@ export class LiveRepository extends SqliteAlfredRepository{
  }
 
  private async storeMetadata(d:AlfredData,id:string,value:unknown){
-  const metadata=safeMetadata(value);
+  const metadata=safeMetadata(value);const old=d.bankMetadata?.[id]?.mandate_evidence;if(typeof old==='string'&&!metadata.mandate_evidence)metadata.mandate_evidence=old;
   await this.io.runAsync('INSERT INTO mb_transaction_metadata(transaction_id,payload) VALUES(?,?) ON CONFLICT(transaction_id) DO UPDATE SET payload=excluded.payload',[id,JSON.stringify(metadata)]);
   d.bankMetadata={...d.bankMetadata,[id]:metadata};
+ }
+ /** All classifications are local; no original bank field, balance or identity is rewritten. */
+ private async writeClassification(d:AlfredData,t:Transaction,next:Transaction,rule:BudgetRule|null|undefined,review=false){
+  if(t.categoryId!==next.categoryId)await this.io.runAsync('UPDATE transactions SET category_id=? WHERE id=?',[next.categoryId??null,t.id]);
+  if(JSON.stringify(t.pocketAssignments)!==JSON.stringify(next.pocketAssignments)){
+   await this.io.runAsync('DELETE FROM pocket_assignments WHERE transaction_id=?',[t.id]);
+   for(const a of next.pocketAssignments)await this.io.runAsync('INSERT INTO pocket_assignments(transaction_id,pocket_id,amount_cents) VALUES(?,?,?)',[t.id,a.pocketId,a.amountCents]);
+  }
+  const prefs=budgetPrefs(await this.getPreferencesJson()),patch:Parameters<typeof saveBudgetPrefs>[1]={};
+  if(rule!==undefined){const operationRules={...prefs.operationRules};if(rule)operationRules[t.id]=rule;else delete operationRules[t.id];patch.operationRules=operationRules;}
+  if(next.categoryId&&validCategory(next.categoryId)&&!prefs.operationCategories?.includes(next.categoryId))patch.operationCategories=[...(prefs.operationCategories??[]),next.categoryId];
+  const ids=new Set(prefs.matchingReviewIds??[]);if(review)ids.add(t.id);else ids.delete(t.id);
+  if(ids.size!==(prefs.matchingReviewIds?.length??0)||review)patch.matchingReviewIds=[...ids];
+  if(Object.keys(patch).length)await saveBudgetPrefs(this,patch);
+  d.transactions=d.transactions.map(x=>x.id===t.id?next:x);
+ }
+ private async applyFreshMatcher(d:AlfredData,t:Transaction,day:string,legacyAmbiguous=false){
+  const prefs=budgetPrefs(await this.getPreferencesJson());
+  if(!prefs.operationMatchers?.length)return t;
+  const result=automaticMatcher(d,t,prefs.operationMatchers,legacyAmbiguous);
+  if(result.review){await this.writeClassification(d,t,t,undefined,true);return t;}
+  if(!result.rule)return t;
+  const next=classifyMatched(d,t,result.rule,day);
+  await this.writeClassification(d,t,next,result.rule.budgetRule);return next;
+ }
+ async saveOperationClassification(id:string,accountId:string,day:string,pocketId:string|null|undefined,budgetRule:BudgetRule|null|undefined,category:string|null|undefined){
+  await this.io.withTransactionAsync(async()=>{
+   const d=await this.loadAll(),t=d.transactions.find(t=>t.id===id&&t.accountId===accountId&&t.status==='booked'),a=d.accounts.find(x=>x.id===accountId&&!x.archivedAt);
+   if(!t||!a||t.date>day||budgetRule!=null&&!budgetRules.includes(budgetRule)||category!=null&&!validCategory(category))throw Error('Classement incompatible.');
+   let next={...t};
+   if(category!==undefined)next.categoryId=category??undefined;
+   if(pocketId!==undefined&&(t.pocketAssignments[0]?.pocketId??null)!==pocketId){
+    const p=d.pockets.find(p=>p.id===pocketId&&!p.archivedAt&&p.accountId===accountId);
+    if(isSavingsAccount(a)||t.amountCents>=0||t.pocketAssignments.length>1||d.bankHistoryOnlyIds?.includes(id)||t.date<a.openingDate||pocketId!==null&&!p)throw Error('Pochette incompatible.');
+    const part=p?.budgetFrequency==='goal'?Math.min(-t.amountCents,Math.max(0,envelopeFigures(d,p,day).left)):-t.amountCents;
+    next.pocketAssignments=p&&part>0?[{pocketId:p.id,amountCents:part}]:[];
+   }
+   reservationView({...d,transactions:d.transactions.map(x=>x.id===id?next:x)},accountId,day);
+   await this.writeClassification(d,t,next,budgetRule);
+  });
+ }
+ async saveOperationMatcher(rule:OperationMatcher,day:string,applyExample=false){
+  await this.io.withTransactionAsync(async()=>{
+   const d=await this.loadAll(),prefs=budgetPrefs(await this.getPreferencesJson()),rules=prefs.operationMatchers??[],old=rules.find(r=>r.id===rule.id);
+   const t=d.transactions.find(x=>x.id===rule.exampleId&&x.accountId===rule.accountId);
+   if(!validMatcher(rule)||!d.accounts.some(a=>a.id===rule.accountId&&!a.archivedAt)||rule.pocketId!==null&&!d.pockets.some(p=>p.id===rule.pocketId&&p.accountId===rule.accountId&&!p.archivedAt))throw Error('Règle ou pochette indisponible.');
+   if(old){if(old.accountId!==rule.accountId||old.criterion!==rule.criterion||old.value!==rule.value||old.exampleId!==rule.exampleId)throw Error('Le critère ne peut pas être modifié ici.');}
+   else{if(!t||!isMatchable(d,t,true))throw Error('Opération exemple indisponible.');const expected=matcherFrom(d,t,rule.id,rule.from,rule.pocketId,rule.budgetRule,rule.category);if(expected.criterion!==rule.criterion||expected.value!==rule.value||rule.from!==day)throw Error('Le critère a changé. Vérifie le nouvel aperçu.');}
+   await saveBudgetPrefs(this,{operationMatchers:[...rules.filter(r=>r.id!==rule.id),rule],...(rule.category&&!prefs.operationCategories?.includes(rule.category)?{operationCategories:[...(prefs.operationCategories??[]),rule.category]}:{})});
+   if(applyExample&&t&&isMatchable(d,t)){const next=classifyMatched(d,t,rule,day);await this.writeClassification(d,t,next,rule.budgetRule);}
+  });
+ }
+ async resolveOperationMatching(id:string,ruleId:string|null,day:string){
+  await this.io.withTransactionAsync(async()=>{
+   const d=await this.loadAll(),prefs=budgetPrefs(await this.getPreferencesJson()),t=d.transactions.find(x=>x.id===id);
+   if(!prefs.matchingReviewIds?.includes(id)||!t)throw Error('Vérification indisponible.');
+   if(ruleId===null){await saveBudgetPrefs(this,{matchingReviewIds:prefs.matchingReviewIds.filter(x=>x!==id)});return;}
+   const rule=matchingCandidates(d,t,prefs.operationMatchers??[]).find(r=>r.id===ruleId);
+   if(!rule||!matcherApplicable(d,t,rule))throw Error('Règle indisponible.');
+   await this.writeClassification(d,t,classifyMatched(d,t,rule,day),rule.budgetRule);
+  });
  }
  async metadataFrom(key:string){
    if(!keyRE.test(key))throw Error('Compte invalide.');
@@ -271,6 +337,7 @@ export class LiveRepository extends SqliteAlfredRepository{
     const rule=matchingMovementRule(d,t),custom=d.customMovementRules?.find(r=>customRuleMatches(d,t,r));
     if(rule)await this.io.runAsync("INSERT INTO mb_pocket_movements(transaction_id,decision,rule_id) VALUES(?,'exclude',?)",[t.id,rule.id]);
     else if(custom)await this.io.runAsync('INSERT INTO mb_custom_movement_marks(transaction_id,rule_id) VALUES(?,?)',[t.id,custom.id]);
+    if(!historical&&!rule&&!custom){d.transactions.push(t);await this.applyFreshMatcher(d,t,currentSnapshot?.asOf??o.date,resolveEnvelope(d.pockets,accountId,o.label,'','auto').ambiguous);}
     slot.status='linked';slot.externalId=external;slot.explicit=true;await this.persistReconcile(accountId,state);
    });
  }
@@ -378,7 +445,7 @@ export class LiveRepository extends SqliteAlfredRepository{
       }else if(custom){
         await this.io.runAsync('INSERT INTO mb_custom_movement_marks(transaction_id,rule_id) VALUES(?,?)',[t.id,custom.id]);
         d.bankInternalMovements=[...(d.bankInternalMovements??[]),t];
-      }else{d.transactions.push(t);count++;}
+      }else{d.transactions.push(t);const classified=await this.applyFreshMatcher(d,t,x.asOf,resolveEnvelope(d.pockets,id,t.label,'','auto').ambiguous);d.transactions=d.transactions.map(v=>v.id===classified.id?classified:v);count++;}
     }
     if(available){d.bankBalanceReferences={...d.bankBalanceReferences,[id]:{amountCents:x.balance,asOf:x.asOf,observedAt:x.observedAt!,balanceType:x.balanceType as 'ITAV'|'CLAV'|'ITBD'|'CLBD'|'XPCD'|'OTHR',...(x.balanceKind==='other'?{referenceDateKnown:x.referenceDateKnown}:{})}};reservationView(d,id,x.asOf);await this.io.runAsync('INSERT INTO mb_available_balance(account_id,amount_cents,as_of,observed_at,balance_type,reference_date_known) VALUES(?,?,?,?,?,?) ON CONFLICT(account_id) DO UPDATE SET amount_cents=excluded.amount_cents,as_of=excluded.as_of,observed_at=excluded.observed_at,balance_type=excluded.balance_type,reference_date_known=excluded.reference_date_known',[id,x.balance,x.asOf,x.observedAt!,x.balanceType!,x.balanceKind==='other'?(x.referenceDateKnown?1:0):null]);}
     else if(reservationView(d,id,x.asOf).real!==x.balance)throw Error('Les opérations n’expliquent pas le solde de la banque. Dernier relevé conservé.');

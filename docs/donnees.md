@@ -37,3 +37,6 @@ Les mutations UI et accès bancaires locaux passent par `LocalBudgetLifecycle` ;
 
 ## Tests utiles
 [repositories.test.ts](../mobile/tests/repositories.test.ts), [live-bank.test.mjs](../mobile/tests/live-bank.test.mjs), [review-090.test.mjs](../mobile/tests/review-090.test.mjs), [calendar.test.mjs](../mobile/tests/calendar.test.mjs), [test-copies.test.mjs](../mobile/tests/test-copies.test.mjs). Vérifier sur téléphone migration depuis la version signée précédente sans désinstaller ni effacer. Un test sur repository mémoire ne prouve pas une migration SQLite réelle.
+
+### 0.12.3 : classements locaux sans migration destructive
+Les règles `operationMatchers`, les identifiants en revue `matchingReviewIds` et les catégories réutilisables `operationCategories` sont des extensions validées du JSON app_preferences. La catégorie de l'opération utilise la colonne locale existante `category_id`. La classification auto d'une nouvelle écriture BOOK est enregistrée dans la transaction SQLite du relevé : aucun montant, date, identité, solde ni état ignoré modifié. Les règles sont bornées par compte et retirées lors de la suppression du compte. Les anciennes pochettes ponctuelles conservent leurs données/fréquence ; l'option disparaît du nouveau formulaire.

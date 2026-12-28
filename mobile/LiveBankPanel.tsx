@@ -54,7 +54,7 @@ export function LiveBankPanel({localAccess,commit,commitHistory,locked,visible=t
   if(!pair)return {n:0,history:false,other:false};
   const today=parisToday(),since=await localAccess(r=>r.since(a.key)),from=since??historyStart(today,days);
   if(from<historyStart(today,90))throw Error('Dernière lecture trop ancienne pour la limite de 90 jours.');
-  const result:Statement|HistoricalStatement=await request(pair,'sync',{institution:b.institution,key:a.key,balanceMode:'available',instantBalance:true,otherBalance:true,historyIfBalanceUnavailable:!!since,metadata:true,referenceGap:true,reconcileVersion:3,pendingVersion:1,from});
+  const result:Statement|HistoricalStatement=await request(pair,'sync',{institution:b.institution,key:a.key,balanceMode:'available',instantBalance:true,otherBalance:true,historyIfBalanceUnavailable:!!since,metadata:true,referenceGap:true,reconcileVersion:3,matchVersion:1,pendingVersion:1,from});
   // Old Worker still imports BOOK; report that the pending refresh was not available.
   try{result.pendingRead=validatePendingRead(result.pendingRead);}catch{result.pendingRead={status:'unavailable',observedAt:new Date().toISOString(),reason:'unavailable'};}
   if(result.key!==a.key||result.institution!==b.institution||result.from!==from)throw Error('Relevé incompatible.');
@@ -91,7 +91,7 @@ export function LiveBankPanel({localAccess,commit,commitHistory,locked,visible=t
   if(!customHistoryValid(from,to,today))throw Error('Dates invalides : AAAA-MM-JJ.');
   if(!await localAccess(r=>r.since(a.key)))throw Error('Synchronise d’abord ce compte.');
   const seconds=await localAccess(r=>r.claimBankRead(a.key));if(seconds){note('Prochaine lecture de ce compte dans '+Math.ceil(seconds/60)+' min.');return;}
-  const result:HistoricalStatement=await request(pair,'history',{institution:b.institution,key:a.key,from,to,referenceGap:true,reconcileVersion:3});
+  const result:HistoricalStatement=await request(pair,'history',{institution:b.institution,key:a.key,from,to,referenceGap:true,reconcileVersion:3,matchVersion:1});
   if(result.referenceGap)throw Error(result.referenceGap.withheld+' opération(s) non importées : références bancaires absentes ou ambiguës.');
   if(!result.historyOnly||result.key!==a.key||result.institution!==b.institution||result.from!==from||result.to!==to||result.metadataVersion!==1)throw Error('Historique incompatible. Aucun import.');
   const n=await commitHistory(result);if(n===null)throw Error('Import historique non appliqué.');
