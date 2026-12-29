@@ -1,6 +1,6 @@
 import React from 'react';
-import {StyleSheet} from 'react-native';
-import Svg,{Path,Line,Circle,Rect,Defs,RadialGradient,Stop} from 'react-native-svg';
+import {StyleSheet,Image,type ImageSourcePropType} from 'react-native';
+import Svg,{Path,Line,Circle} from 'react-native-svg';
 import {View,usePresentation} from './nativeTheme';
 import {dialGeometry,type RhythmLevel,type ComfortLevel} from '../domain/budgetIndicators';
 
@@ -16,29 +16,25 @@ export function RhythmGauge({level,size=34}:{level:RhythmLevel|null;size?:number
  </Svg>;
 }
 
-// Static decoration only, never takes touch or accessibility focus. Kept in
-// the parent budget card, so header, donut, summaries, carousel stay aligned.
-const atmosphere:Record<ComfortLevel,{dark:string;light:string;secondary:string;cx:string;cy:string;opacity:number}>={
- 'Tempête':{dark:'#5d349d',light:'#b8a9e3',secondary:'#343d87',cx:'87%',cy:'7%',opacity:.69},
- 'Pluie':{dark:'#38558e',light:'#b7ccec',secondary:'#263b66',cx:'84%',cy:'5%',opacity:.72},
- 'Nuageux':{dark:'#56617b',light:'#c7cedb',secondary:'#333b50',cx:'65%',cy:'5%',opacity:.55},
- 'Éclaircies':{dark:'#177b96',light:'#b3dfe7',secondary:'#236778',cx:'86%',cy:'4%',opacity:.69},
- 'Soleil':{dark:'#8a6022',light:'#f0d7a2',secondary:'#785122',cx:'95%',cy:'3%',opacity:.67},
- 'Grand soleil':{dark:'#a57422',light:'#f5d485',secondary:'#895d20',cx:'97%',cy:'2%',opacity:.84},
+// Original illustrated skies are bundled locally, with a theme-specific
+// fade baked into the bottom edge. Static decoration never takes touch or
+// accessibility focus; the budget card keeps its existing content/geometry.
+const atmosphere:Record<ComfortLevel,{dark:ImageSourcePropType;light:ImageSourcePropType}>={
+ 'Tempête':{dark:require('../../assets/weather/storm-dark.jpg'),light:require('../../assets/weather/storm-light.jpg')},
+ 'Pluie':{dark:require('../../assets/weather/rain-dark.jpg'),light:require('../../assets/weather/rain-light.jpg')},
+ 'Nuageux':{dark:require('../../assets/weather/cloudy-dark.jpg'),light:require('../../assets/weather/cloudy-light.jpg')},
+ 'Éclaircies':{dark:require('../../assets/weather/breaks-dark.jpg'),light:require('../../assets/weather/breaks-light.jpg')},
+ 'Soleil':{dark:require('../../assets/weather/sun-dark.jpg'),light:require('../../assets/weather/sun-light.jpg')},
+ 'Grand soleil':{dark:require('../../assets/weather/bright-sun-dark.jpg'),light:require('../../assets/weather/bright-sun-light.jpg')},
 };
 export function BudgetAtmosphere({comfort}:{comfort:ComfortLevel|null}){
  const {light,hideAmounts}=usePresentation();
  if(!comfort||hideAmounts)return null;
- const a=atmosphere[comfort],primary=light?a.light:a.dark,secondary=light?a.light:a.secondary;
+ const a=atmosphere[comfort];
  return <View style={[StyleSheet.absoluteFillObject,{borderRadius:20,overflow:'hidden'}]} pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants">
- <Svg style={StyleSheet.absoluteFillObject} width="100%" height="100%" viewBox="0 0 300 600" preserveAspectRatio="none" pointerEvents="none">
-  <Defs>
-   <RadialGradient id="weather-glow" cx={a.cx} cy={a.cy} rx="95%" ry="60%"><Stop offset="0" stopColor={primary} stopOpacity={light?.78:a.opacity}/><Stop offset=".46" stopColor={primary} stopOpacity={light?.46:a.opacity*.55}/><Stop offset="1" stopColor={primary} stopOpacity={0}/></RadialGradient>
-   <RadialGradient id="weather-haze" cx="4%" cy={comfort==='Nuageux'?'18%':'0%'} rx="82%" ry="50%"><Stop offset="0" stopColor={secondary} stopOpacity={light?.36:.32}/><Stop offset="1" stopColor={secondary} stopOpacity={0}/></RadialGradient>
-  </Defs>
-  <Rect x={0} y={0} width={300} height={600} fill="url(#weather-glow)"/>
-  <Rect x={0} y={0} width={300} height={600} fill="url(#weather-haze)"/>
-  {comfort==='Pluie'&&Array.from({length:8},(_,i)=><Line key={i} x1={218+i*13} y1={3+i%3*12} x2={178+i*13} y2={83+i%3*12} stroke={light?'#597ca5':'#acc4eb'} strokeOpacity={light?.12:.10} strokeWidth=".65"/>)}
-  {comfort==='Tempête'&&<Path d="M275 0 L247 43 L260 41 L224 86 M247 43 L225 52 L215 70" fill="none" stroke={light?'#7969ab':'#c3b4ff'} strokeOpacity={light?.13:.16} strokeWidth=".9" strokeLinejoin="round"/>}
- </Svg></View>;
+  <Image source={light?a.light:a.dark} resizeMode="stretch" fadeDuration={0} style={styles.sky} accessible={false}/>
+ </View>;
 }
+const styles=StyleSheet.create({
+ sky:{position:'absolute',top:0,left:0,width:'100%',height:'46%',maxHeight:340},
+});
