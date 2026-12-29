@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {ringSegments} from '../src/design/chartRing.ts';
 import {civilMonthGrid,dateAllowed,canMoveMonth,dateText,monthText} from '../src/design/dateSelectors.ts';
+import {imeOverlap} from '../src/design/keyboardInset.ts';
 import {importantAlert,toastTimeout} from '../src/design/interaction.ts';
 const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
 test('arrondi de chaque arc contenu dans sa part, y compris petite part et cercle entier',()=>{
@@ -25,6 +26,9 @@ test('Budget visuel : total portefeuille et données du compte distincts, pas de
  const src=read('JalonDeux.tsx'),home=src.slice(src.indexOf("{b.id==='budget'?"),src.indexOf(":b.id==='accounts'?"));
  assert.match(home,/portfolio.available/);assert.match(home,/portfolio.real/);assert.match(home,/portfolio.reserved/);assert.match(home,/<BudgetDonut data=\{data\}/);assert.match(home,/:b.id==='donut'\?null/);
  assert.match(src,/budgetDistribution\(data,day,prefs.pocketRules,prefs.operationRules,prefs.paydaySchedule,scope\)/);assert.match(src,/<ChartRing slices=\{details\}/);assert.match(src,/strokeLinecap="round"/);assert.match(src,/maxWidth:300,aspectRatio:1/);assert.match(src,/prefs.hideAmounts\?<Text style=\{s.note\}>Montants masqués/);
+});
+test('pas de double hauteur après resize Android, compensation edge-to-edge seulement',()=>{
+ assert.equal(imeOverlap(24,480,504),0);assert.equal(imeOverlap(24,800,540),284);assert.equal(imeOverlap(24,800,900),0);assert.equal(imeOverlap(24,800,0),800);
 });
 test('alertes contextuelles, erreurs importantes persistantes, clavier et sélecteurs dans l’entrée active',()=>{
  const app=JSON.parse(read('app.json')),src=read('JalonDeux.tsx'),bank=read('LiveBankPanel.tsx'),panel=read('src/design/AlertPanel.tsx');
