@@ -1,0 +1,83 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {MemoryAlfredRepository} from '../src/data/repositories.ts';
+import {createTestAccount,reservationView} from '../src/data/reservation.ts';
+import {saveEnvelope} from '../src/data/envelopes.ts';
+import {dailyBudget,accountDailyBudget,savingsRhythmAdjustment} from '../src/data/dailyBudget.ts';
+import {estimatePurchase} from '../src/data/expenseEstimate.ts';
+import {rhythmLevel,comfortLevel} from '../src/domain/budgetIndicators.ts';
+
+const start='2027-02-01',day='2027-02-06',end='2027-03-08',thresholds=[20,50,70,90];
+const tx=(id,accountId,amountCents,date='2027-02-02',extra={})=>({id,accountId,amountCents,date,label:'Exemple',source:'bank',status:'booked',pocketAssignments:[],...extra});
+async function setup(){
+ const r=new MemoryAlfredRepository(),id=await createTestAccount(r,'Compte fictif',0,'2027-01-01');
+ await r.setSalary({accountId:id,monthlyCents:250000});
+ await r.addTransaction(tx('pay',id,250000,start));
+ await saveEnvelope(r,id,{id:'charge',name:'Charge fictive',budget:100000,frequency:'monthly',words:[]},start,true);
+ await r.confirmSalaryPeriod(id,start,'2027-03',end);
+ await r.addTransaction(tx('saving',id,-75000));
+ await r.addTransaction(tx('purchase',id,-27000));
+ const d=await r.loadAll(),schedule={accountId:id,dayOfMonth:8,linkedCreditId:'pay'};
+ return {d,id,schedule};
+}
+test('épargne supplémentaire confirmée : seul le compteur change, pas le disponible ni le confort',async()=>{
+ const {d,id,schedule}=await setup(),snapshot=structuredClone(d);
+ const normal=accountDailyBudget(d,id,day,0,schedule,thresholds);
+ const adjusted=accountDailyBudget(d,id,day,0,schedule,thresholds,{saving:'Épargne',purchase:'Envies'});
+ assert.equal(normal.cycleDays,35);assert.equal(normal.days,30);assert.equal(normal.initial,150000);
+ assert.equal(normal.available,48000);assert.equal(normal.margin,1600);
+ assert.equal(adjusted.savingsAdjustment,75000);assert.equal(adjusted.available,normal.available);assert.equal(adjusted.margin,normal.margin);
+ assert.equal(adjusted.initial,normal.initial);assert.equal(adjusted.initialPace,normal.initialPace);
+ assert.equal(adjusted.weather.ratio,(48000+75000)/30/(150000/35));
+ assert.equal(rhythmLevel(normal.weather.ratio,normal.margin,thresholds).label,'Rapide');
+ assert.equal(rhythmLevel(adjusted.weather.ratio,adjusted.margin,thresholds).label,'Économe');
+ assert.equal(comfortLevel(adjusted.margin),comfortLevel(normal.margin));
+ const estimate=estimatePurchase(d,id,null,2000,day,schedule,thresholds,{saving:'Épargne'});
+ const raw=estimatePurchase(d,id,null,2000,day,schedule,thresholds);
+ assert.deepEqual(estimate.before,raw.before);assert.deepEqual(estimate.after,raw.after);
+ assert.deepEqual(estimate.daily,raw.daily);assert.equal(estimate.beforeWeather.ratio,adjusted.weather.ratio);
+ assert.deepEqual(d,snapshot);assert.equal(reservationView(d,id,day,schedule).unallocatedCents,48000);
+});
+test('seuls les débits confirmés et explicitement classés hors réserves du cycle sont admissibles',async()=>{
+ const {d,id,schedule}=await setup(),rules={saving:'Épargne',purchase:'Envies'};
+ const replace=(patch)=>({...d,transactions:d.transactions.map(t=>t.id==='saving'?{...t,...patch}:t)});
+ const adj=x=>savingsRhythmAdjustment(x,id,day,schedule,rules);
+ assert.equal(adj(d),75000);assert.equal(savingsRhythmAdjustment(d,id,day,schedule,{}),0);
+ for(const patch of [{date:'2027-01-31'},{date:'2027-02-07'},{status:'pending'},{source:'adjustment'},{accountId:'other'},{forecastOccurrenceId:'flow-saving@2027-02-02'},{payConfirmed:true}])assert.equal(adj(replace(patch)),0);
+ assert.equal(adj({...d,bankHistoryOnlyIds:['saving']}),0);
+ assert.equal(adj({...d,bankInternalMovements:[d.transactions.find(t=>t.id==='saving')]}),0);
+ assert.equal(adj(replace({pocketAssignments:[{pocketId:'charge',amountCents:75000}]})),0);
+ assert.equal(adj(replace({pocketAssignments:[{pocketId:'charge',amountCents:25000}]})),50000);
+ const sameDay=replace({date:start});assert.equal(adj(sameDay),75000);
+ assert.equal(adj({...sameDay,renewals:sameDay.renewals.map(e=>({...e,previousToday:['saving']}))}),0);
+ const refund={...d,transactions:[...d.transactions,tx('return',id,25000)]};
+ assert.equal(savingsRhythmAdjustment(refund,id,day,schedule,{...rules,return:'Épargne'}),50000);
+ assert.equal(savingsRhythmAdjustment(d,id,day,schedule,{...rules,pay:'Épargne'}),75000);
+});
+test('virement typé sans ambiguïté, retour, doublon explicite ; déficit toujours prioritaire',async()=>{
+ const {d,id,schedule}=await setup(),savings={id:'book',name:'Livret fictif',type:'regulated_savings',currency:'EUR',openingBalanceCents:0,openingDate:'2027-01-01',savingsRules:[]};
+ const t={id:'out',fromAccountId:id,toAccountId:'book',date:'2027-02-02',amountCents:75000,label:'Virement fictif'};
+ const a={...d,accounts:[...d.accounts,savings],transfers:[t]};
+ assert.equal(savingsRhythmAdjustment(a,id,day,schedule,{saving:'Épargne'}),75000);
+ assert.equal(savingsRhythmAdjustment({...a,transfers:[t,{...t,id:'back',fromAccountId:'book',toAccountId:id,amountCents:25000}]},id,day,schedule,{}),50000);
+ assert.equal(savingsRhythmAdjustment({...a,transfers:[{...t,date:start}]},id,day,schedule,{}),0);
+ assert.equal(savingsRhythmAdjustment({...a,transfers:[{...t,forecastOccurrenceId:'flow-saving@2027-02-02'}]},id,day,schedule,{}),0);
+ const deficit={...d,transactions:[...d.transactions,tx('loss',id,-60000)]};
+ const v=dailyBudget(deficit,id,day,0,schedule,thresholds,{saving:'Épargne'});
+ assert.equal(v.available,-12000);assert.equal(v.margin,-400);assert.equal(v.weather.label,'Tempête');
+ assert.ok(v.weather.ratio<0);assert.equal(dailyBudget({...d,salary:undefined},id,day,0,schedule,thresholds,{saving:'Épargne'}).savingsAdjustment,0);
+});
+test('entrée Android : une seule création et panneau commun direct, confirmation sans démonter le formulaire',()=>{
+ const src=readFileSync(new URL('../JalonDeux.tsx',import.meta.url),'utf8');
+ const list=src.slice(src.indexOf('function PocketList'),src.indexOf('function Expense('));
+ const editor=src.slice(src.indexOf('function PocketEditor'),src.indexOf('function PocketList'));
+ assert.equal((list.match(/accessibilityLabel="Ajouter une pochette"/g)||[]).length,1);
+ assert.match(list,/onPress=\{\(\)=>open\(p.id\)\}/);
+ assert.doesNotMatch(list,/setDetail|▾|▴|PocketRule|<FormPanel/);
+ assert.match(list,/<PocketEditor/);assert.match(list,/<SwipeRow/);
+ assert.match(editor,/<FormPanel/);assert.match(editor,/<PocketDetails/);assert.match(editor,/<GoalForm/);assert.match(editor,/<PocketForm/);
+ assert.match(editor,/display:confirm\?'none':'flex'/);assert.match(editor,/Confirmer la suppression/);
+ assert.match(src,/accountDailyBudget\(data,id,day,prefs.dailyGoalEuros\*100,prefs.paydaySchedule,prefs.weatherThresholds,prefs.operationRules\)/);
+ const app=JSON.parse(readFileSync(new URL('../app.json',import.meta.url),'utf8'));assert.equal(app.expo.version,'0.13.11');assert.equal(app.expo.android.versionCode,63);
+});

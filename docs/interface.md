@@ -68,3 +68,10 @@ Même disposition de la carte Budget : compteur vectoriel dans l'ancien emplacem
 
 ### 0.13.10 — Fonds météo illustrés
 La seule décoration de confort de la carte Budget est remplacée par six illustrations originales : orage violet et éclairs ramifiés, nuages de pluie et traînées obliques, couverture nuageuse dense gris-bleu, éclaircies lumineuses entre les nuages, soleil doré et grand soleil orangé. Chacune comporte une variante claire et sombre optimisée pour la lisibilité et un fondu intégré dans la teinte de carte. Les 12 JPEG locaux de 480 × 380 px sont regroupés dans [assets/weather](../mobile/assets/weather), sous 300 ko au total ; aucune requête réseau ni animation. Le calque couvre au plus 46 % de la hauteur (340 dp), reste non interactif et disparaît si les montants sont masqués ou si le confort n'est pas disponible. Aucun changement de disposition, du compteur, des seuils, du donut, des données de calcul, de la logique bancaire ni du Worker. [Tests d'assets et d'intégration](../mobile/tests/release-01310.test.mjs). Le rendu réel clair/sombre et la lisibilité sont à valider sur téléphone.
+
+
+## 0.13.11 — Pochettes et rythme
+
+La carte Pochettes conserve la pagination par compte et les lignes compactes (icône/couleur, nom, fréquence, montant/provision annuelle et progression). Une seule action « + » ouvre le panneau de création (budget ou objectif), et un toucher sur la ligne ouvre le même panneau avec détails et formulaire directement éditable. Le geste latéral Modifier/Supprimer reste un raccourci facultatif. Plus de chevron, de mini-ligne de détail ni de bouton de réglage indépendant. La suppression est confirmée dans le même panneau ; l’annulation de cette confirmation conserve les champs en cours, la fermeture sans enregistrer n’écrit rien. Les calculs de provisions et les paiements réels restent inchangés ; les choix visuels, la règle, les dates, les mots et le financement d’objectif sont conservés.
+
+Le panneau Rythme informe de la référence et de l’épargne neutralisée dans le seul compteur ; ni la météo de confort, ni le montant réel affiché ne sont modifiés. Voir [budget](budget.md).

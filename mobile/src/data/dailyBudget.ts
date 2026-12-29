@@ -280,7 +280,49 @@ function initialCycleBudget(data:AlfredData,accountId:string,day:string,cycle:No
   .flatMap(f=>generateOccurrences(f,cycle.start,addDays(cycle.end,-1))).filter(o=>o.amountCents<0||matched.has(o.id)).reduce((n,o)=>assertCents(n+o.amountCents),0);
  return {initial:income>0?assertCents(income-planned+extra):null,income,planned,extra,source:received!==undefined?'linked' as const:'estimated' as const};
 }
-export function dailyBudget(data:AlfredData,accountId:string,day:string,goalCents:number,schedule?:PaydaySchedule,thresholds?:WeatherThresholds){
+/** Only explicitly classified, booked, unreserved savings reduce consumption pressure.
+ * The bank ledger and reserves remain untouched. Unrecognized or ignored bank
+ * transfers cannot prove savings. Typed internal transfers are reliable facts. */
+export function savingsRhythmAdjustment(data:AlfredData,accountId:string,day:string,schedule?:PaydaySchedule,operationRules:Record<string,BudgetRule>={}){
+ const account=data.accounts.find(a=>a.id===accountId&&!a.archivedAt&&a.currency==='EUR'&&!a.excludedFromBudget&&a.type!=='regulated_savings'&&a.type!=='bank_savings');
+ if(!account||data.salary?.accountId!==accountId)return 0;
+ const period=budgetPeriod(data,day,schedule),history=new Set(data.bankHistoryOnlyIds??[]),ignored=new Set((data.bankInternalMovements??[]).map(t=>t.id));
+ const observed=data.bankBalanceReferences?.[accountId]?.asOf??day;
+ const eligible=(t:Transaction)=>t.accountId===accountId&&t.status==='booked'&&t.source!=='adjustment'&&t.date>=account.openingDate&&t.date<=observed&&inBudgetPeriod(period,t,day)&&!history.has(t.id)&&!ignored.has(t.id);
+ let extra=0;
+ const explicitDebits=new Set<string>(),explicitCredits=new Set<string>();
+ for(const t of data.transactions){
+  if(!eligible(t)||operationRules[t.id]!=='Épargne'||t.id===schedule?.linkedCreditId||t.payConfirmed||t.forecastOccurrenceId)continue;
+  if(t.amountCents<0){
+   // Assigned cents can already have released a pocket reserve; never add them twice.
+   const assigned=t.pocketAssignments.reduce((n,a)=>assertCents(n+Math.max(0,a.amountCents)),0);
+   const free=Math.max(0,-t.amountCents-assigned);
+   extra=assertCents(extra+free);
+   explicitDebits.add(t.date+':'+(-t.amountCents));
+  }else if(t.amountCents>0){
+   // An explicitly classified savings credit may return saved cash. It can
+   // only reduce this correction, never create income or new savings.
+   extra=assertCents(extra-t.amountCents);
+   explicitCredits.add(t.date+':'+t.amountCents);
+  }
+ }
+ if(!data.bankBalanceReferences?.[accountId]){
+  const savings=new Set(data.accounts.filter(a=>!a.archivedAt&&a.currency==='EUR'&&(a.type==='regulated_savings'||a.type==='bank_savings')&&!data.bankBalanceReferences?.[a.id]).map(a=>a.id));
+  for(const t of data.transfers){
+   // Transfers have no same-day previous-cycle marker. On a confirmed salary
+   // boundary their order is unknown, so only subsequent dates qualify.
+   if(t.forecastOccurrenceId||t.date<account.openingDate||!inBudgetPeriod(period,t,day)||(!period.calendar&&t.date===period.from))continue;
+   if(t.fromAccountId===accountId&&savings.has(t.toAccountId)&&!explicitDebits.has(t.date+':'+t.amountCents))extra=assertCents(extra+t.amountCents);
+   else if(t.toAccountId===accountId&&savings.has(t.fromAccountId)&&!explicitCredits.has(t.date+':'+t.amountCents))extra=assertCents(extra-t.amountCents);
+  }
+ }
+ return Math.max(0,extra);
+}
+/** Keep actual deficit visible and never invent a positive opening reference. */
+export function adjustedRhythmRatio(available:number,days:number|null,pace:number|null,savingsAdjustment:number){
+ return days&&pace!==null&&pace>0?assertCents(available+(available<0?0:savingsAdjustment))/days/pace:null;
+}
+export function dailyBudget(data:AlfredData,accountId:string,day:string,goalCents:number,schedule?:PaydaySchedule,thresholds?:WeatherThresholds,operationRules:Record<string,BudgetRule>={}){
  assertCivilDate(day);assertCents(goalCents);if(goalCents<0)throw Error('Objectif négatif.');
  const v=reservationView(data,accountId,day,schedule),cycle=budgetCycle(data,accountId,day,schedule);
  const days=cycle?inclusiveDays(day,addDays(cycle.end,-1)):null;
@@ -289,12 +331,13 @@ export function dailyBudget(data:AlfredData,accountId:string,day:string,goalCent
  const base=cycle?initialCycleBudget(data,accountId,day,cycle):null;
  const pace=base?.initial!==null&&base?.initial!==undefined&&base.initial>0&&cycleDays?base.initial/cycleDays:null;
  const runway=goalCents>0?Math.floor(Math.max(0,v.unallocatedCents)/goalCents):null;
- const ratio=pace!==null&&margin!==null&&days?v.unallocatedCents/days/pace:null;
+ const savingsAdjustment=pace!==null?savingsRhythmAdjustment(data,accountId,day,schedule,operationRules):0;
+ const ratio=adjustedRhythmRatio(v.unallocatedCents,days,pace,savingsAdjustment);
  // Goal is independent (runway only). Without a valid initial budget, don't
  // present arbitrary positive weather levels as ratio-based evidence.
  const weather=margin!==null?weatherForRatio(ratio,margin,thresholds):null;
  return {available:v.unallocatedCents,days,payday:cycle?.payday??null,estimated:cycle?.estimated??false,cycleKind:cycle?.kind??null,cycleStart:cycle?.start??null,cycleEnd:cycle?.end??null,cycleDays,margin,runway,goalCents,goalMet:days!==null&&runway!==null?runway>=days:null,
-  initial:base?.initial??null,initialPace:pace,initialSource:base?.source??null,planned:base?.planned??null,extra:base?.extra??null,suggestedCreditId:cycle?.suggested?.id??null,weather};
+  initial:base?.initial??null,initialPace:pace,savingsAdjustment,initialSource:base?.source??null,planned:base?.planned??null,extra:base?.extra??null,suggestedCreditId:cycle?.suggested?.id??null,weather};
 }
 
 export function budgetMonthLabel(day:string,payday:string|null):string{
@@ -306,8 +349,8 @@ export function budgetMonthLabel(day:string,payday:string|null):string{
 /** Each eligible account has its own available amount, on the same budget
  * horizon. An account without a documented salary baseline has indicative
  * weather only; never use the salary of a different account. */
-export function accountDailyBudget(data:AlfredData,accountId:string,day:string,goalCents:number,schedule?:PaydaySchedule,thresholds?:WeatherThresholds){
- const own=dailyBudget(data,accountId,day,goalCents,schedule,thresholds);
+export function accountDailyBudget(data:AlfredData,accountId:string,day:string,goalCents:number,schedule?:PaydaySchedule,thresholds?:WeatherThresholds,operationRules:Record<string,BudgetRule>={}){
+ const own=dailyBudget(data,accountId,day,goalCents,schedule,thresholds,operationRules);
  if(data.salary?.accountId===accountId)return own;
  const account=data.accounts.find(a=>a.id===accountId);
  if(!account||account.archivedAt||account.currency!=='EUR'||account.excludedFromBudget||account.type==='bank_savings'||account.type==='regulated_savings')return own;
