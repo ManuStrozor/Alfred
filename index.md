@@ -1,6 +1,6 @@
 # Alfred — index de connaissance du projet
 
-**Entrée pour humains et IA.** 0.13.7 : comptes depuis Budget, onglet Pochettes, cartes/carrousels communs et donut à deux niveaux ; [deltas de parcours](docs/parcours/index.md) et [interface](docs/interface.md). Application Android de gestion budgétaire personnelle. Deux générations coexistent : Android autonome (prioritaire sur `android/alfred-build`) et ancienne Web App Google Apps Script (GAS, historique). Ne pas confondre leurs modèles, écrans ni workflows.
+**Entrée pour humains et IA.** 0.13.8 : panneaux inférieurs communs, éditions et confirmations unifiées, lignes d’opérations identiques ; [deltas de parcours](docs/parcours/index.md) et [interface](docs/interface.md). Application Android de gestion budgétaire personnelle. Deux générations coexistent : Android autonome (prioritaire sur `android/alfred-build`) et ancienne Web App Google Apps Script (GAS, historique). Ne pas confondre leurs modèles, écrans ni workflows.
 
 ## Lire seulement ce qui concerne la tâche
 

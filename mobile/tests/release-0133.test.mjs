@@ -31,8 +31,8 @@ test('Budget and full statement share the same operation action strip, no isolat
  assert.match(history,/<OperationRows key=\{actionsEpoch\}/);
  assert.match(history,/pendingRows.slice\(0,limit\).map\(t=><PendingLine/);
  assert.match(history,/label="Rechercher"/);assert.match(history,/label="Filtres"/);
- assert.match(home,/<OperationRows rows=\{budgetRows\}[^\n]*compact txs=/);
- assert.match(home,/pendingRecent.slice\(0,prefs.transLimit\?\?5\).map\(t=><PendingLine key=\{t.id\} row=\{t\}\/\>/);
+ assert.match(home,/<OperationRows rows=\{budgetRows\}[^\n]*txs=/);
+ assert.match(home,/pendingRecent.slice\(0,prefs.transLimit\?\?5\).map\(t=><PendingLine key=\{t.id\} row=\{t\} account=/);
  assert.match(home,/<Link label="Tout afficher" run=\{\(\)=>navigate\('operations',null\)\}/);
  assert.doesNotMatch(source,/Tout le relevé|Opération sélectionnée|initialTx|setFocused/);
 });

@@ -44,3 +44,6 @@ Intégrer l’audit des 39 parcours (branche documentaire `docs/audit-parcours-0
 
 ### 0.13.1
 Manu a demandé de revenir sur la personnalisation avancée : privilégier un parcours principal par fonctionnalité et conserver les actions contextualisées. Les réserves prévisionnelles sont hors pochettes et ne sont pas un débit réel ; l’historique des paies ne déclenche jamais une provision rétroactive. IA et widgets restent reportés.
+
+### 0.13.8
+Édition, configuration et suppression passent par le panneau inférieur commun ; lecture/consultation restent dans les pages. Pas de raccourci Voir les pochettes dans Budget ni de variante de ligne entre récentes et relevé. Aucun changement de données ou de calcul.

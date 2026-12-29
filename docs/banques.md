@@ -51,3 +51,6 @@ Requête Android `matchVersion:1` avec `reconcileVersion:3` et métadonnées, le
 
 ### 0.13.2 — Déconnexion individuelle visible
 Menu → Connexions bancaires → banque : Déconnecter est une action directe dans la banque dépliée, active ou expirée, sans devoir ouvrir Réglages techniques. Confirmation ciblée, verrou et blocage pendant un consentement en préparation conservés ; la requête `revoke` vise l’institution seule, ne supprime pas les données locales et laisse intactes les autres banques. Worker inchangé. [Contrôle de rattachement UI](../mobile/tests/release-0132.test.mjs), essai réel de déconnexion par le propriétaire à confirmer.
+
+### 0.13.8
+Appairage, catalogue, réglages d’une banque et import historique passent dans le panneau inférieur commun. La clé saisie est effacée du brouillon à la fermeture ou après appairage. Désappairage, révocation, réactivation et annulation de consentement sont confirmés ; la connexion réseau et le retour d’autorisation restent inchangés. Le premier import 30/60/90 j est accessible dans le panneau de banque ; dates personnalisées dans un panneau dédié.

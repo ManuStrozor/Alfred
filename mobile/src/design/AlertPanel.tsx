@@ -1,5 +1,6 @@
-import React,{useEffect,useRef,useState,type ReactNode} from 'react';
+import React,{createContext,useContext,useEffect,useLayoutEffect,useRef,useState,useSyncExternalStore,type ReactNode} from 'react';
 import {ActivityIndicator,Animated,Modal,PanResponder,Easing} from 'react-native';
+import {createSheetStack} from './sheetStack';
 import {KeyboardScroll} from './KeyboardScroll';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {Text,View,Pressable,usePresentation} from './nativeTheme';
@@ -13,20 +14,47 @@ let present:((message:Message)=>void)|undefined;
 export function showAlfredMessage(title:string,message:string,choices:Choice[]=[{text:'Fermer',style:'cancel'}]){
  present?.({title,message,choices});
 }
-export function BottomSheet({title,children,close,dismissible=true}:{title?:string;children:ReactNode;close:()=>void;dismissible?:boolean}){
+type SheetProps={title?:string;children:ReactNode;close:()=>void;dismissible?:boolean};
+type SheetEntry=SheetProps&{id:number};
+let nextSheetId=0;
+const sheetStore=()=>createSheetStack<SheetEntry>();
+const SheetContext=createContext<ReturnType<typeof sheetStore>|null>(null);
+/** One native modal; prior layers retain their mounted drafts when a message or
+ * confirmation covers them. The controller never commits on dismissal. */
+export function AlfredSheets({children}:{children:ReactNode}){
+ const store=useRef<ReturnType<typeof sheetStore>|null>(null);if(!store.current)store.current=sheetStore();
+ return <SheetContext.Provider value={store.current}>{children}<SheetOutlet store={store.current}/></SheetContext.Provider>;
+}
+export function BottomSheet(props:SheetProps){
+ const store=useContext(SheetContext),idRef=useRef<number|null>(null);if(idRef.current===null)idRef.current=++nextSheetId;const id=idRef.current;
+ useLayoutEffect(()=>{if(!store)return;store.put({...props,id});});
+ useLayoutEffect(()=>()=>{store?.drop(id)},[store,id]);
+ return null;
+}
+function SheetOutlet({store}:{store:ReturnType<typeof sheetStore>}){
+ const entries=useSyncExternalStore(store.subscribe,store.snapshot,store.snapshot);
+ const top=entries.at(-1),dismiss=useRef<(()=>void)|null>(null);
+ if(!top)return null;
+ return <Modal transparent visible animationType="none" statusBarTranslucent navigationBarTranslucent onRequestClose={()=>dismiss.current?.()}>
+  <View style={{flex:1}}>{entries.map(e=><SheetLayer key={e.id} {...e} active={e.id===top.id} dismiss={dismiss}/>)}</View>
+ </Modal>;
+}
+function SheetLayer({title,children,close,dismissible=true,active,dismiss}:SheetProps&{active:boolean;dismiss:React.RefObject<(()=>void)|null>}){
  const {reduceMotion}=usePresentation(),insets=useSafeAreaInsets(),offset=useRef(new Animated.Value(400)).current;
  const closing=useRef(false),latest=useRef({close,dismissible,reduceMotion});latest.current={close,dismissible,reduceMotion};
  const finish=()=>{if(!latest.current.dismissible||closing.current)return;closing.current=true;
-  Animated.timing(offset,{toValue:700,duration:latest.current.reduceMotion?0:170,easing:Easing.in(Easing.quad),useNativeDriver:true}).start(()=>latest.current.close());};
+  Animated.timing(offset,{toValue:700,duration:latest.current.reduceMotion?0:170,easing:Easing.in(Easing.quad),useNativeDriver:true}).start(({finished})=>{if(finished)latest.current.close();else closing.current=false});};
+ useEffect(()=>{if(!active)return;dismiss.current=finish;closing.current=false;
+  Animated.timing(offset,{toValue:0,duration:reduceMotion?0:230,easing:Easing.out(Easing.cubic),useNativeDriver:true}).start();
+  return ()=>{if(dismiss.current===finish)dismiss.current=null;};
+ },[active,reduceMotion]);
  const pan=useRef(PanResponder.create({
   onMoveShouldSetPanResponder:(_,g)=>latest.current.dismissible&&g.dy>8&&Math.abs(g.dy)>Math.abs(g.dx),
   onPanResponderMove:(_,g)=>offset.setValue(Math.max(0,g.dy)),
   onPanResponderRelease:(_,g)=>{if(g.dy>80||g.dy>25&&g.vy>.9)finish();else Animated.spring(offset,{toValue:0,useNativeDriver:true}).start();},
   onPanResponderTerminate:()=>Animated.spring(offset,{toValue:0,useNativeDriver:true}).start(),
  })).current;
- return <Modal transparent visible animationType="none" statusBarTranslucent navigationBarTranslucent onRequestClose={finish}
-  onShow={()=>Animated.timing(offset,{toValue:0,duration:reduceMotion?0:230,easing:Easing.out(Easing.cubic),useNativeDriver:true}).start()}>
-  <View style={{flex:1,justifyContent:'flex-end'}}>
+ return <View style={{position:'absolute',top:0,left:0,right:0,bottom:0,justifyContent:'flex-end',display:active?'flex':'none'}} accessibilityElementsHidden={!active} importantForAccessibility={active?'auto':'no-hide-descendants'}>
     <Pressable accessibilityRole="button" accessibilityLabel="Fermer le panneau" disabled={!dismissible} onPress={finish} style={{position:'absolute',top:0,left:0,right:0,bottom:0,backgroundColor:'rgba(0,0,0,0.58)'}}/>
     <Animated.View style={{transform:[{translateY:offset}],maxHeight:'88%'}}>
      <View accessibilityViewIsModal style={{backgroundColor:'#242435',borderTopLeftRadius:28,borderTopRightRadius:28,borderWidth:1,borderColor:'#3e3d50',maxHeight:'100%',paddingHorizontal:20,paddingBottom:Math.max(20,insets.bottom+12),gap:12}}>
@@ -35,8 +63,7 @@ export function BottomSheet({title,children,close,dismissible=true}:{title?:stri
       <KeyboardScroll keyboardShouldPersistTaps="handled" style={{flexGrow:0,flexShrink:1}} contentContainerStyle={{gap:12,paddingBottom:4}}>{children}</KeyboardScroll>
      </View>
     </Animated.View>
-  </View>
- </Modal>;
+  </View>;
 }
 function SheetButton({text,run,destructive=false,selected=false}:{text:string;run:()=>void;destructive?:boolean;selected?:boolean}){
  return <Pressable accessibilityRole="button" accessibilityState={{selected}} onPress={run} style={{alignSelf:'stretch',alignItems:'center',justifyContent:'center',minHeight:48,borderRadius:24,backgroundColor:selected?'#292843':'#222238',borderColor:selected?'#818cf8':'#3e3d50',borderWidth:1}}><Text style={{color:destructive?'#f87171':'#a5b4fc',fontWeight:'700'}}>{text}</Text></Pressable>;

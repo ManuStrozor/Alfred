@@ -34,8 +34,8 @@ test('scoped operation warning exists only when a withheld observation needs att
 
 test('active Android entry exposes label/count settings and never creates an empty observations card',()=>{
  const s=readFileSync(new URL('../JalonDeux.tsx',import.meta.url),'utf8');
- assert.match(s,/Masquer les libellés de navigation.*selected=\{profile.hideNavLabels\}/);
- assert.match(s,/Nombre de transactions récentes.*selected=\{profile.recent===n\}.*set\(\{recent:n\}\)/);
+ assert.match(s,/Masquer les libellés de navigation.*selected=\{draft.hideNavLabels\}/);
+ assert.match(s,/Nombre de transactions récentes.*selected=\{draft.recent===n\}.*set\(\{recent:n\}\)/);
  assert.match(s,/const navigation=tabs;/);assert.match(s,/!prefs.hideNavLabels&&<Text/);
  assert.match(s,/pendingRecent.slice\(0,prefs.transLimit\?\?5\)/);
  assert.match(s,/hasBankReviewWarning\(data.bankReferenceGaps,scope\)&&<View style=\{s.card\}><Text accessibilityRole="alert"/);
@@ -45,7 +45,7 @@ test('active Android entry exposes label/count settings and never creates an emp
 
 test('selected bank always has its own confirmed disconnect, independently from advanced or expiry',()=>{
  const s=readFileSync(new URL('../LiveBankPanel.tsx',import.meta.url),'utf8');
- assert.match(s,/selected===b.institution&&<View/);
+ assert.match(s,/selected===b.institution&&<BottomSheet/);
  assert.match(s,/\{button\('Déconnecter',\(\)=>revoke\(b,false\),disabled\|\|!!pending\)\}/);
  assert.doesNotMatch(s,/advanced&&button\('Déconnecter'/);
  assert.match(s,/Les opérations importées et les autres banques sont conservées/);

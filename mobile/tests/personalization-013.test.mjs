@@ -59,7 +59,7 @@ test('rule and pocket creation share SQLite transaction; failed preference write
 test('active entry retains bank panel mounted, alerts, scoped links, visible menu and privacy charts',()=>{
  const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8'),j=read('JalonDeux.tsx');
  assert.match(read('jalon2.js'),/JalonDeux/);
- for(const expected of ["navigate('pockets',id)","navigate('operations',null)","navigate('identity',scope)","navigate('matching',scope)","navigate('movements',scope)","onReturn={()=>navigate('connections')}","display:section==='connections'?'flex':'none'","const navigation=tabs;","prefs.hideAmounts?maskMoneyText(lastError):lastError","!prefs.hideAmounts&&<View style={{height:6","<DisplaySettings","pocketRulePreferences(await r.getPreferencesJson()"])assert.ok(j.includes(expected),expected);
+ for(const expected of ["navigate('operations',null)","navigate('identity',scope)","navigate('matching',scope)","navigate('movements',scope)","onReturn={()=>navigate('connections')}","display:section==='connections'?'flex':'none'","const navigation=tabs;","prefs.hideAmounts?maskMoneyText(lastError):lastError","!prefs.hideAmounts&&<View style={{height:6","<DisplaySettings","pocketRulePreferences(await r.getPreferencesJson()"])assert.ok(j.includes(expected),expected);
  assert.doesNotMatch(j,/<PersonalizePanel|Personnaliser|\['home','Budget','wallet'\]/);
  assert.equal(maskMoneyText('Erreur : 123,45 EUR / −123,45 €'),'Erreur : ••• € / ••• €');
  assert.match(j,/Compte de paie/);assert.match(j,/accountDailyBudget\(data,id,day/);assert.match(j,/row.account.name\+\(indicative/);assert.doesNotMatch(j,/>Météo · \{row.account.name\}</);assert.match(j,/Consulter la dernière erreur/);

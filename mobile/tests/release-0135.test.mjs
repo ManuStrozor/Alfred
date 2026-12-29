@@ -30,7 +30,7 @@ test('anneau du compte, total portefeuille distinct, détails et météo sans ch
 test('Les actions d’origine et la limite de récentes sont conservées sous la présentation compacte',()=>{
  const src=read('JalonDeux.tsx');assert.match(src,/s.homeSectionTitle\}>Mes comptes/);assert.match(src,/s.homeSectionTitle\}>Transactions récentes/);
  assert.match(src,/pocketSubtitle\(x.view.pockets\)/);assert.match(src,/prefs.transLimit\?\?5/);assert.match(src,/label="Tout afficher" run=\{\(\)=>navigate\('operations',null\)\}/);
- assert.match(src,/compact\?<View style=\{s.homeRowIcon\}/);assert.match(src,/markCustomMovement\(t.id,!ignored\)/);
+ assert.match(src,/<View style=\{s.homeRowIcon\}/);assert.match(src,/markCustomMovement\(t.id,!ignored\)/);
  assert.match(src,/prefs.hideNavLabels/);
- const app=JSON.parse(read('app.json'));assert.equal(app.expo.version,'0.13.7');assert.equal(app.expo.android.versionCode,59);
+ const app=JSON.parse(read('app.json'));assert.equal(app.expo.version,'0.13.8');assert.equal(app.expo.android.versionCode,60);
 });

@@ -2,6 +2,7 @@
 
 > **Delta 0.13.0** — La livraison 0.13.0 intègre cet audit et applique les deltas des fiches (SOC, BUD, CPT, BNQ, OPE, POC/ANA). Pour la référence active, voir [interface](../interface.md). La section « Carte effective » et les observations ci-dessous sont celles de la version audité 0.12.4 ; les deltas sont signalés en tête.
 > **Delta 0.13.5** — Accueil sans titre, carte unifiée autour du donut par compte et autres titres sans marque ; voir [Budget](budget.md) et [Interface](../interface.md).
+> **Delta 0.13.8** — Toutes les éditions/configurations/confirmations s’ouvrent dans le panneau inférieur, pas d’écran d’édition séparé ; Voir les pochettes retiré du donut ; récentes et relevé identiques. Voir [interface](../interface.md).
 > La description d’audit ci-dessous demeure un état de référence historique.
 
 **Périmètre observé :** Android 0.12.4, code 51, source [e48cf4eb](https://github.com/ManuStrozor/Alfred/commit/e48cf4ebe17796c230a65bd1f8b4235546aa488d), 28 décembre 2026. Worker de la génération 0.12.3, contrat protocole 2 ; aucune interrogation de production. Audit statique de 39 parcours et des tests présents. [CI 51](https://github.com/ManuStrozor/Alfred/actions/runs/52341966720) et [signature 32](https://github.com/ManuStrozor/Alfred/actions/runs/52343111710) sont les preuves de livraison de la version de référence, non des essais de ces parcours sur téléphone. Aucun compte réel, nouveau build, changement fonctionnel ou déploiement lors de cet audit.
