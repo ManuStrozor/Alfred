@@ -317,7 +317,7 @@ export function accountRhythm(prefs:BudgetPrefs,id:string):BudgetRhythm{
  return Object.prototype.hasOwnProperty.call(prefs.accountRhythms??{},id)?prefs.accountRhythms![id]!:prefs.budgetRhythm??'day';
 }
 export async function saveAccountRhythm(r:AlfredRepository,id:string,unit:BudgetRhythm){
- if(!id||id.length>=200||unit!=='day'&&unit!=='week'||!(await r.loadAll()).accounts.some(a=>a.id===id&&!a.archivedAt&&a.currency==='EUR'&&!a.excludedFromBudget&&a.type==='checking'))throw Error('Compte ou rythme invalide.');
+ if(!id||id.length>=200||unit!=='day'&&unit!=='week'||!(await r.loadAll()).accounts.some(a=>a.id===id&&!a.archivedAt&&a.currency==='EUR'&&!a.excludedFromBudget&&a.type!=='regulated_savings'&&a.type!=='bank_savings'))throw Error('Compte ou rythme invalide.');
  const prefs=budgetPrefs(await r.getPreferencesJson());
  await saveBudgetPrefs(r,{accountRhythms:{...prefs.accountRhythms,[id]:unit}});
 }
