@@ -79,6 +79,7 @@ jobs:
           cmp native/pull/PullTrace.java android/app/src/main/java/fr/manu/alfred/banque/PullTrace.java
           cmp native/pull/AlfredPullPackage.java android/app/src/main/java/fr/manu/alfred/banque/AlfredPullPackage.java
           grep -Fq 'android:autoVerify="true"' android/app/src/main/AndroidManifest.xml
+          grep -Fq 'android:windowSoftInputMode="adjustResize"' android/app/src/main/AndroidManifest.xml
           grep -Fq 'android:host="alfred.manustrozor.workers.dev"' android/app/src/main/AndroidManifest.xml
           grep -Fq 'android:path="/app/return"' android/app/src/main/AndroidManifest.xml
           python3 - <<'PY'

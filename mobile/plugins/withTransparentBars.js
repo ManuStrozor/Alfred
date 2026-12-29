@@ -22,6 +22,7 @@ module.exports=function withTransparentBars(config){
     c.modResults.contents=c.modResults.contents.replace(target,target+`
     ${marker}
     androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
+    window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
     window.statusBarColor = android.graphics.Color.TRANSPARENT
     window.navigationBarColor = android.graphics.Color.TRANSPARENT
     if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {

@@ -46,3 +46,6 @@ Déconnexion d'une banque dépliée disponible sans réglages techniques ; deux 
 
 ### Delta 0.13.3
 Un nouveau filtre validé prime sur les réintégrations précédentes de ses seules correspondances ; le classement automatique permet de consulter toutes les suggestions (total/pagination). Budget : récentes modifiables et ignorables au toucher ou glissement via le composant du relevé, « Tout afficher » ouvre tous les comptes ; aucun mode d’opération isolée. Analyse sans Hypothèses, Budget sans bouton Synchroniser, traction grise à distance doublée. Voir [interface](../interface.md) et [opérations](../operations.md).
+
+### Delta 0.13.4
+Budget : un seul encart (total global et donut par compte distincts), anneau fin à arcs arrondis et montant central agrandi sans changement de données. Alertes en bas et sélecteurs de dates selon champ, focus automatique au-dessus du clavier. Voir [interface](../interface.md).

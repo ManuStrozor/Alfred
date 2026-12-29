@@ -1,6 +1,6 @@
 # Alfred — index de connaissance du projet
 
-**Entrée pour humains et IA.** 0.13.3 : exclusions par nouveau filtre, récurrences et relevé complet, actions dans Budget, traction doublée ; [deltas de parcours](docs/parcours/index.md) et [interface](docs/interface.md). Application Android de gestion budgétaire personnelle. Deux générations coexistent : Android autonome (prioritaire sur `android/alfred-build`) et ancienne Web App Google Apps Script (GAS, historique). Ne pas confondre leurs modèles, écrans ni workflows.
+**Entrée pour humains et IA.** 0.13.4 : fusion visuelle Budget/donut, alertes en bas, sélecteurs civils et clavier ; [deltas de parcours](docs/parcours/index.md) et [interface](docs/interface.md). Application Android de gestion budgétaire personnelle. Deux générations coexistent : Android autonome (prioritaire sur `android/alfred-build`) et ancienne Web App Google Apps Script (GAS, historique). Ne pas confondre leurs modèles, écrans ni workflows.
 
 ## Lire seulement ce qui concerne la tâche
 
