@@ -46,7 +46,7 @@ test('base J4c v8 peuplée vers J4d v9, redémarrage avec virement puis suppress
  const dir=mkdtempSync(join(tmpdir(),'alfred-transfers-')),file=join(dir,'j4c.db');let db=new DatabaseSync(file);
  try{for(const m of MIGRATIONS.filter(x=>x.version<=8))db.exec(m.sql);db.exec('PRAGMA user_version=8');let r=adapt(db);
  const {a,b}=await seed(r),before=await r.loadAll();db.close();db=new DatabaseSync(file);r=adapt(db);await r.migrate();assert.equal(db.prepare('PRAGMA user_version').get().user_version,12);
- assert.deepEqual(await r.loadAll(),before);await bookTransfer(r,t(a,b),day);db.close();db=new DatabaseSync(file);r=adapt(db);await r.migrate();const d=await r.loadAll();
- assert.equal(d.transfers.length,1);assert.equal(reservationView(d,a,day).real,85000);assert.equal(reservationView(d,b,day).real,55000);await eraseTransfer(r,'transfer1',b,day);assert.deepEqual(await r.loadAll(),before);
+ const migrated={...before,pockets:before.pockets.map(p=>p.budgetFrequency==='goal'?{...p,paydayFundingCents:0}:p)};assert.deepEqual(await r.loadAll(),migrated);await bookTransfer(r,t(a,b),day);db.close();db=new DatabaseSync(file);r=adapt(db);await r.migrate();const d=await r.loadAll();
+ assert.equal(d.transfers.length,1);assert.equal(reservationView(d,a,day).real,85000);assert.equal(reservationView(d,b,day).real,55000);await eraseTransfer(r,'transfer1',b,day);assert.deepEqual(await r.loadAll(),migrated);
  }finally{db.close();rmSync(dir,{recursive:true,force:true});}
 });
