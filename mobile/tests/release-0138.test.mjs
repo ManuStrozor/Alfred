@@ -23,7 +23,7 @@ test('un Modal natif commun et tous les formulaires actifs passent dans BottomSh
  assert.equal((panel.match(/<Modal /g)||[]).length,1);assert.match(src,/<AlfredSheets>/);
  assert.doesNotMatch(src+bank,/<Modal |FormScreen/);assert.match(src,/function FormPanel/);
  assert.match(panel,/store.put\(\{\.\.\.props,id\}\)/);assert.match(panel,/store\?\.drop\(id\)/);assert.match(panel,/display:active\?'flex':'none'/);
- for(const title of ['Critère du filtre','Filtres bancaires','Associer à ma paie','Modifier la prévision','Gérer la période de paie','Paliers météo','Objectif quotidien','Configurer ma paie','Virement','Taux du livret','Rapprocher la prévision','Horizon du prévisionnel','Affichage','Filtres du relevé']) assert.ok(src.includes('<BottomSheet title="'+title+'"'),title);
+ for(const title of ['Critère du filtre','Filtres bancaires','Associer à ma paie','Modifier la prévision','Gérer la période de paie','Paliers de rythme','Paliers de confort','Objectif quotidien','Configurer ma paie','Virement','Taux du livret','Rapprocher la prévision','Horizon du prévisionnel','Affichage','Filtres du relevé']) assert.ok(src.includes('<BottomSheet title="'+title+'"'),title);
  for(const title of ['Appairer ce téléphone','Ajouter une banque','Import historique','Réglages techniques'])assert.ok(bank.includes('<BottomSheet title="'+title+'"'),title);
  assert.match(bank,/<BottomSheet title=\{b.institution\}/);assert.match(bank,/closePair=\(\)=>\{setPairEditor\(false\);setUrl\(''\);secret\(''\)\}/);
  assert.match(src,/typed detail=/);assert.match(src,/deleteAccountCascade\(active.account.id,'SUPPRIMER'\)/);

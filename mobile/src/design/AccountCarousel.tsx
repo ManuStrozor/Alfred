@@ -8,11 +8,12 @@ type Scope={id:string;name:string};
 const RowGestureContext=createContext<(active:boolean)=>void>(()=>{});
 export const useCarouselRowGesture=()=>useContext(RowGestureContext);
 
-export function AccountCarousel({scopes,initialId,onPick,renderPage}:{scopes:Scope[];initialId?:string|null;onPick?:(id:string)=>void;renderPage:(id:string)=>ReactNode}){
+export function AccountCarousel({scopes,initialId,onPick,onActive,renderPage}:{scopes:Scope[];initialId?:string|null;onPick?:(id:string)=>void;onActive?:(id:string|null)=>void;renderPage:(id:string)=>ReactNode}){
  const {reduceMotion}=usePresentation(),ids=scopes.map(s=>s.id),identity=JSON.stringify(ids);
  const [width,setWidth]=useState(0),[chosen,setChosen]=useState(()=>scopes[carouselIndex(ids,initialId)]?.id),[rowOwns,setRowOwns]=useState(false),[heights,setHeights]=useState<Record<string,number>>({});
  const scroll=useRef<ScrollView>(null),offsetKey=useRef(''),latest=useRef(chosen);
  const page=carouselIndex(ids,chosen??initialId),actual=scopes[page]?.id;
+ useEffect(()=>{onActive?.(actual??null);},[actual,onActive]);
  const moveTo=(index:number,animated:boolean,notify:boolean)=>{
   if(!scopes.length)return;
   const i=Math.max(0,Math.min(scopes.length-1,index)),id=scopes[i]!.id;latest.current=id;setChosen(id);if(width)scroll.current?.scrollTo({x:i*width,animated:!!animated&&!reduceMotion});if(notify)onPick?.(id);

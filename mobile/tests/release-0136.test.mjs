@@ -62,9 +62,9 @@ test('entrée Android : météo avant anneau, compte de paie seul, panneau modal
  const page=src.slice(src.indexOf('function BudgetDonutPage'),src.indexOf('function BudgetDonut(props'));
  assert.ok(page.indexOf('{weather}')<page.indexOf('<ChartRing'));
  assert.match(src,/row.account.id===id|data.salary\?\.accountId===id/);assert.match(src,/isPay&&/);
- assert.match(src,/saveAccountRhythm\(r,id,x\)/);assert.match(src,/weather-settings','Météo budgétaire'/);
+ assert.match(src,/saveAccountRhythm\(r,id,x\)/);assert.match(src,/weather-settings','Rythme et confort'/);
  assert.match(src,/onPress=\{e=>\{const hit=ringHit/);assert.match(src,/onBack=\{back\}/);assert.match(src,/setRule\(null\)/);
  assert.match(panel,/<Modal transparent visible/);assert.match(panel,/navigationBarTranslucent/);assert.match(panel,/PanResponder.create/);assert.match(panel,/rgba\(0,0,0,0.58\)/);assert.match(panel,/onRequestClose=\{\(\)=>dismiss.current\?\.\(\)\}/);
  assert.doesNotMatch(src+bank,/Alert\.alert\(/);assert.match(src,/<AlfredMessageHost feedback=/);assert.match(bank,/showAlfredMessage/);
- const app=JSON.parse(read('app.json'));assert.equal(app.expo.version,'0.13.8');assert.equal(app.expo.android.versionCode,60);
+ const app=JSON.parse(read('app.json'));assert.equal(app.expo.version,'0.13.9');assert.equal(app.expo.android.versionCode,61);
 });
