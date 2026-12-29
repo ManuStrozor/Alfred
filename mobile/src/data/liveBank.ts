@@ -160,7 +160,7 @@ export class LiveRepository extends SqliteAlfredRepository{
      if(JSON.stringify(ids)!==JSON.stringify([...expectedIds].sort()))throw Error('Les correspondances ont changé. Vérifie le nouvel aperçu.');
      const ruleId=newId('mov-rule');
      await this.io.runAsync("INSERT INTO mb_pocket_movement_rules(id,account_id,label,direction,kind) VALUES(?,?,'To EUR','out','to-eur-prefix')",[ruleId,accountId]);
-     for(const t of candidates)await this.io.runAsync("INSERT INTO mb_pocket_movements(transaction_id,decision,rule_id) VALUES(?,'exclude',?)",[t.id,ruleId]);
+     for(const t of candidates)await this.io.runAsync("INSERT INTO mb_pocket_movements(transaction_id,decision,rule_id) VALUES(?,'exclude',?) ON CONFLICT(transaction_id) DO UPDATE SET decision='exclude',rule_id=excluded.rule_id",[t.id,ruleId]);
    });
  }
  async markCustomMovement(id:string,excluded:boolean){
@@ -178,7 +178,10 @@ export class LiveRepository extends SqliteAlfredRepository{
      const candidates=customCandidates(d,rule);
      if(JSON.stringify(candidates.map(t=>t.id).sort())!==JSON.stringify([...expectedIds].sort()))throw Error('Les correspondances ont changé. Vérifie le nouvel aperçu.');
      await this.io.runAsync('INSERT INTO mb_custom_movement_rules(id,account_id,payload) VALUES(?,?,?)',[rule.id,rule.accountId,JSON.stringify(rule)]);
-     for(const t of candidates)await this.io.runAsync('INSERT INTO mb_custom_movement_marks(transaction_id,rule_id) VALUES(?,?)',[t.id,rule.id]);
+     for(const t of candidates){
+       await this.io.runAsync("DELETE FROM mb_pocket_movements WHERE transaction_id=? AND decision='include'",[t.id]);
+       await this.io.runAsync('INSERT INTO mb_custom_movement_marks(transaction_id,rule_id) VALUES(?,?) ON CONFLICT(transaction_id) DO UPDATE SET rule_id=excluded.rule_id',[t.id,rule.id]);
+     }
    });
  }
  async removeCustomMovementRule(id:string){

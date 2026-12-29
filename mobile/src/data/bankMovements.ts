@@ -22,8 +22,7 @@ export function specificMovementLabel(label:string) {
 // This pattern is only a candidate, and never excludes without explicit opt-in.
 export const toEurCandidate=(t:Transaction)=>t.amountCents<0&&/^To EUR(?:$|[\s\p{Punctuation}])/u.test(t.label);
 export function toEurCandidates(d:AlfredData,accountId:string) {
-  const restored=new Set(d.bankMovementIncludedIds??[]);
-  return d.transactions.filter(t=>t.accountId===accountId&&canClassifyPocketMovement(d,t)&&toEurCandidate(t)&&!restored.has(t.id));
+  return d.transactions.filter(t=>t.accountId===accountId&&canClassifyPocketMovement(d,t)&&toEurCandidate(t));
 }
 export function matchingMovementRule(d:AlfredData,t:Transaction,allowPending=false) {
   if(!canClassifyPocketMovement(d,t,allowPending))return undefined;

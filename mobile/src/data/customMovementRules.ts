@@ -28,6 +28,6 @@ export function customRuleMatches(d:AlfredData,t:Transaction,r:CustomMovementRul
  return r.operator==='exact'?v===p:r.operator==='contains'?v.includes(p):v.startsWith(p)&&(!v[p.length]||/[\s\p{Punctuation}]/u.test(v[p.length]!));
 }
 export function customCandidates(d:AlfredData,r:CustomMovementRule){
- const restored=new Set(d.bankMovementIncludedIds??[]);
- return d.transactions.filter(t=>!restored.has(t.id)&&customRuleMatches(d,t,r));
+ // An explicitly confirmed NEW rule supersedes earlier manual inclusions among its previewed rows.
+ return d.transactions.filter(t=>customRuleMatches(d,t,r));
 }

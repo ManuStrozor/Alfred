@@ -2,7 +2,7 @@ package fr.manu.alfred.banque;
 
 // Pure state machine shared by the actual Android touch surface and JVM tests.
 public final class PullGesture {
-  public static final float SLOP = 6f, THRESHOLD = 150f;
+  public static final float SLOP = 6f, THRESHOLD = 300f;
   // GAS geometry in dp, shared by the native renderer and JVM tests.
   public static float progress(float distance) { return Math.max(0f, Math.min(1f, distance / THRESHOLD)); }
   public static float displacement(float distance) { return Math.max(0f, Math.min(210f, distance * .5f)); }
@@ -23,7 +23,7 @@ public final class PullGesture {
     return state = State.PULLING;
   }
   public boolean release(float dy, boolean enabled) {
-    boolean armed = state == State.PULLING && enabled && dy > THRESHOLD;
+    boolean armed = state == State.PULLING && enabled && dy >= THRESHOLD;
     state = State.IDLE;
     return armed;
   }

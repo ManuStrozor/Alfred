@@ -1,0 +1,49 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {suggestedMatches} from '../src/data/operationMatching.ts';
+const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
+
+test('recurrences are all detected and can be paginated within each account',()=>{
+ const accounts=['A','B'].map(id=>({id,currency:'EUR',type:'checking',openingDate:'2026-01-01'}));
+ const transactions=accounts.flatMap(a=>Array.from({length:15},(_,i)=>['2026-11-02','2026-12-02'].map(date=>({id:a.id+i+date,source:'bank',status:'booked',accountId:a.id,amountCents:-100,date,label:'Merchant '+i,pocketAssignments:[]}))).flat());
+ const suggestions=suggestedMatches({accounts,transactions},[]);
+ assert.equal(suggestions.length,30);
+ assert.equal(suggestions.filter(x=>x.example.accountId==='A').length,15);
+ assert.ok(suggestions.every(x=>x.count===2));
+ const screen=read('JalonDeux.tsx'),page=screen.slice(screen.indexOf('function MatchingPage'),screen.indexOf('function OperationRows'));
+ assert.match(page,/Récurrences repérées · \{suggestions.length\}/);
+ assert.match(page,/suggestions\.slice\(0,suggestionLimit\)/);
+ assert.match(page,/suggestions.length>suggestionLimit&&<Link label="Afficher plus"/);
+ assert.match(page,/setSuggestionLimit\(n=>n\+12\)/);
+ assert.match(page,/setSuggestionLimit\(12\)\},\[scope\]/);
+});
+
+test('Budget and full statement share the same operation action strip, no isolated operation route',()=>{
+ const source=read('JalonDeux.tsx');
+ const rows=source.slice(source.indexOf('function OperationRows'),source.indexOf('function History(props'));
+ const history=source.slice(source.indexOf('function History(props'),source.indexOf('function PayPeriod'));
+ const home=source.slice(source.indexOf("b.id==='recent'?"),source.indexOf("{section==='accounts'&&data"));
+ assert.match(rows,/<SwipeRow tapToReveal/);
+ assert.match(rows,/markCustomMovement\(t.id,!ignored\)/);
+ assert.match(rows,/<HistoryRow/);assert.match(rows,/<SalaryCredit/);
+ assert.match(rows,/canEdit=!ignored&&t.status==='booked'/);assert.match(rows,/canIgnore=isBankMovementCandidate\(data,t\)/);
+ assert.match(history,/<OperationRows key=\{actionsEpoch\}/);
+ assert.match(history,/pendingRows.slice\(0,limit\).map\(t=><PendingLine/);
+ assert.match(history,/label="Rechercher"/);assert.match(history,/label="Filtres"/);
+ assert.match(home,/<OperationRows rows=\{budgetRows\}[^\n]*compact txs=/);
+ assert.match(home,/pendingRecent.slice\(0,prefs.transLimit\?\?5\).map\(t=><PendingLine key=\{t.id\} row=\{t\}\/\>/);
+ assert.match(home,/<Link label="Tout afficher" run=\{\(\)=>navigate\('operations',null\)\}/);
+ assert.doesNotMatch(source,/Tout le relevé|Opération sélectionnée|initialTx|setFocused/);
+});
+
+test('Analyse keeps projection and the plans link; Budget removes redundant sync link, native and accessibility pull remain',()=>{
+ const source=read('JalonDeux.tsx');
+ const outlook=source.slice(source.indexOf('function Outlook'),source.indexOf('function DisplaySettings'));
+ assert.match(outlook,/portfolioOutlook\(data,day/);assert.match(outlook,/Gérer les revenus et dépenses prévus/);
+ assert.doesNotMatch(outlook,/Hypothèses|setHelp/);
+ const card=source.slice(source.indexOf("b.id==='budget'?"),source.indexOf("b.id==='donut'?"));
+ assert.doesNotMatch(card,/label="Synchroniser"|refresh\(true\)/);
+ assert.match(source,/onAlfredPull=\{e=>\{if\(e.nativeEvent.phase==='release'&&e.nativeEvent.armed\)/);
+ assert.match(source,/accessibilityActions=\{\[\{name:"refresh"/);
+});

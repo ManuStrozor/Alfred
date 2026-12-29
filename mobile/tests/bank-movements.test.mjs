@@ -4,6 +4,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {LiveRepository} from '../src/data/liveBank.ts';
 import {saveEnvelope} from '../src/data/envelopes.ts';
 import {reservationView} from '../src/data/reservation.ts';
+import {customCandidates} from '../src/data/customMovementRules.ts';
 import {toEurCandidate,toEurCandidates} from '../src/data/bankMovements.ts';
 import {toForecastInput} from '../src/data/repositories.ts';
 
@@ -150,4 +151,46 @@ test('generic prefix and contains are explicit, case/accent normalized, boundary
  const result=await r.loadAll();assert.ok(ignored(result,'X')&&ignored(result,'Y')&&confirmed(result,'Z')&&confirmed(result,'W'));
  await r.addCustomMovementRule({...rule,id:'contains',operator:'contains',value:'Virement',direction:'out'},[confirmed(result,'W').id]);
  assert.ok(ignored(await r.loadAll(),'W'));
+});
+
+test('0.13.3: a newly confirmed custom exclusion supersedes only matching prior inclusions, and future manual restore wins',async()=>{
+ const {r,db}=await setup('available');
+ try {
+  const txs=[line('A',-1000,'Internal match'),line('B',-200,'Internal match'),line('C',-300,'Unrelated')];
+  await r.importStatement(snap('available',txs));
+  const otherKey='Q'.repeat(43),otherId='eb:'+otherKey;
+  await r.importStatement(snap('available',[line('D',-500,'Internal match')],'12',{key:otherKey,institution:'Autre banque'}));
+  let d=await r.loadAll();const a=confirmed(d,'A').id,b=confirmed(d,'B').id,c=confirmed(d,'C').id,o=confirmed(d,'D').id,real=actual(d)[0];
+  for(const x of [a,c,o]){await r.markCustomMovement(x,true);await r.markCustomMovement(x,false);}
+  d=await r.loadAll();assert.deepEqual(new Set(d.bankMovementIncludedIds),new Set([a,c,o]));
+  const rule={id:'match-new',accountId:id,field:'libelle',operator:'exact',value:'Internal match',direction:'out'};
+  const matches=customCandidates(d,rule).map(t=>t.id);
+  assert.deepEqual(new Set(matches),new Set([a,b]));
+  const prior=await r.loadAll();
+  await assert.rejects(r.addCustomMovementRule(rule,[b]),/changé/);assert.deepEqual(await r.loadAll(),prior);
+  // Transactional failure cannot erase the previous manual decision.
+  db.exec("CREATE TRIGGER reject_mark BEFORE INSERT ON mb_custom_movement_marks BEGIN SELECT RAISE(ABORT,'test rollback'); END");
+  await assert.rejects(r.addCustomMovementRule(rule,matches));assert.deepEqual(await r.loadAll(),prior);
+  db.exec("DROP TRIGGER reject_mark");
+  await r.addCustomMovementRule(rule,matches);d=await r.loadAll();
+  assert.ok(ignored(d,'A')&&ignored(d,'B')&&confirmed(d,'C')&&confirmed(d,'D'));
+  assert.deepEqual(new Set(d.bankMovementIncludedIds),new Set([c,o]));assert.equal(actual(d)[0],real);
+  await r.markCustomMovement(a,false);await r.importStatement(snap('available',txs));
+  d=await r.loadAll();assert.ok(confirmed(d,'A')&&ignored(d,'B'));assert.equal(actual(d)[0],real);
+  await r.removeCustomMovementRule(rule.id);d=await r.loadAll();
+  assert.ok(confirmed(d,'A')&&confirmed(d,'B')&&confirmed(d,'C')&&confirmed(d,'D'));assert.equal(actual(d)[0],real);
+  assert.deepEqual(new Set(d.bankMovementIncludedIds),new Set([a,c,o]));
+ }finally{db.close();}
+});
+test('0.13.3: newly confirmed legacy To EUR rule also supersedes its previewed previous manual restore',async()=>{
+ const {r,db}=await setup('available');try{
+ const txs=[line('A',-1000,'To EUR Exemple'),line('B',-500,'To EUR Autre'),line('C',-300,'Other')];
+ await r.importStatement(snap('available',txs));let d=await r.loadAll();
+ const a=confirmed(d,'A').id,b=confirmed(d,'B').id,c=confirmed(d,'C').id,real=actual(d)[0];
+ for(const x of [a,c]){await r.setPocketMovementExcluded(x,true);await r.setPocketMovementExcluded(x,false);}
+ d=await r.loadAll();const ids=toEurCandidates(d,id).map(t=>t.id);assert.deepEqual(new Set(ids),new Set([a,b]));
+ await r.enableToEurRule(id,ids);d=await r.loadAll();assert.ok(ignored(d,'A')&&ignored(d,'B')&&confirmed(d,'C'));assert.deepEqual(d.bankMovementIncludedIds,[c]);
+ await r.setPocketMovementExcluded(a,false);await r.importStatement(snap('available',txs));d=await r.loadAll();assert.ok(confirmed(d,'A')&&ignored(d,'B'));assert.equal(actual(d)[0],real);
+ await r.removePocketMovementRule(d.bankMovementRules[0].id);d=await r.loadAll();assert.ok(confirmed(d,'A')&&confirmed(d,'B')&&confirmed(d,'C'));assert.equal(actual(d)[0],real);
+ }finally{db.close();}
 });

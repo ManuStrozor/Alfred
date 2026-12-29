@@ -43,3 +43,6 @@ Les profils avancés et raccourcis redondants ne sont plus proposés. Navigation
 
 ### Delta 0.13.2
 Déconnexion d'une banque dépliée disponible sans réglages techniques ; deux réglages simples de présentation (libellés de navigation et nombre de transactions récentes) restaurés dans Paramètres ; carte d’avertissement d’Opérations conditionnelle. Quatre onglets et parcours principaux fixes, données préservées. [Interface](../interface.md) · [Banques](../banques.md).
+
+### Delta 0.13.3
+Un nouveau filtre validé prime sur les réintégrations précédentes de ses seules correspondances ; le classement automatique permet de consulter toutes les suggestions (total/pagination). Budget : récentes modifiables et ignorables au toucher ou glissement via le composant du relevé, « Tout afficher » ouvre tous les comptes ; aucun mode d’opération isolée. Analyse sans Hypothèses, Budget sans bouton Synchroniser, traction grise à distance doublée. Voir [interface](../interface.md) et [opérations](../operations.md).

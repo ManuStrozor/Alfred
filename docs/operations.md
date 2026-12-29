@@ -46,3 +46,6 @@ Associer une opération de crédit historique à la paie passée n’écrit aucu
 
 ### 0.13.2
 Le relevé affiche la carte d'avertissement bancaire uniquement lorsqu'au moins une observation de la portée choisie est à vérifier (`withheld > 0`). Aucun espace vide sinon ; recherche, filtres et actions existantes inchangés. [Tests](../mobile/tests/release-0132.test.mjs).
+
+### 0.13.3
+Un nouveau filtre confirmé affiche et exclut également les écritures visibles précédemment réintégrées qui correspondent exactement à son compte/sens/critère. L’enregistrement efface l'ancienne exception d'inclusion sur ces seules écritures, dans la même transaction SQLite ; le préfixe Revolut historique suit la même règle. Un choix de réintégration ultérieur reste prioritaire sur les anciennes règles ; aucune reprise automatique des exclusions anciennes au chargement, ni modification du solde bancaire. L’aperçu atomique protège la confirmation si les lignes ont changé. Classement automatique affiche le total des récurrences de la portée choisie et les charge par 12, sans limiter l’analyse aux 12 premières. Tests [bank-movements](../mobile/tests/bank-movements.test.mjs), [release-0133](../mobile/tests/release-0133.test.mjs). Le relevé n'isole plus une opération ; les actions de classement et d'exclusion sont communes aux récentes de Budget et au relevé.
