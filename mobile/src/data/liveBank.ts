@@ -257,13 +257,13 @@ export class LiveRepository extends SqliteAlfredRepository{
   const next=classifyMatched(d,t,result.rule,day);
   await this.writeClassification(d,t,next,result.rule.budgetRule);return next;
  }
- async saveOperationClassification(id:string,accountId:string,day:string,pocketId:string|null|undefined,budgetRule:BudgetRule|null|undefined,category:string|null|undefined){
+ async saveOperationClassification(id:string,accountId:string,day:string,pocketId:string|null|undefined,budgetRule:BudgetRule|null|undefined,category:string|null|undefined,confirmGoalTransfer=false){
   await this.io.withTransactionAsync(async()=>{
    const d=await this.loadAll(),t=d.transactions.find(t=>t.id===id&&t.accountId===accountId&&t.status==='booked'),a=d.accounts.find(x=>x.id===accountId&&!x.archivedAt);
    if(!t||!a||t.date>day||budgetRule!=null&&!budgetRules.includes(budgetRule)||category!=null&&!validCategory(category))throw Error('Classement incompatible.');
    let next={...t};
    if(category!==undefined)next.categoryId=category??undefined;
-   if(pocketId!==undefined&&(t.pocketAssignments[0]?.pocketId??null)!==pocketId){
+   if(pocketId!==undefined&&((t.pocketAssignments[0]?.pocketId??null)!==pocketId||confirmGoalTransfer&&!t.pocketAssignments[0]?.goalTransfer)){
     const p=d.pockets.find(p=>p.id===pocketId&&!p.archivedAt&&p.accountId===accountId);
     if(isSavingsAccount(a)||t.amountCents>=0||t.pocketAssignments.length>1||d.bankHistoryOnlyIds?.includes(id)||t.date<a.openingDate||pocketId!==null&&!p)throw Error('Pochette incompatible.');
     const part=-t.amountCents;
@@ -279,6 +279,7 @@ export class LiveRepository extends SqliteAlfredRepository{
    const d=await this.loadAll(),prefs=budgetPrefs(await this.getPreferencesJson()),rules=prefs.operationMatchers??[],old=rules.find(r=>r.id===rule.id);
    const t=d.transactions.find(x=>x.id===rule.exampleId&&x.accountId===rule.accountId);
    if(!validMatcher(rule)||!d.accounts.some(a=>a.id===rule.accountId&&!a.archivedAt)||rule.pocketId!==null&&!d.pockets.some(p=>p.id===rule.pocketId&&p.accountId===rule.accountId&&!p.archivedAt))throw Error('Règle ou pochette indisponible.');
+   if(d.pockets.some(p=>p.id===rule.pocketId&&p.budgetFrequency==='goal'))rule={...rule,budgetRule:'Épargne'};
    if(old){if(old.accountId!==rule.accountId||old.criterion!==rule.criterion||old.value!==rule.value||old.exampleId!==rule.exampleId)throw Error('Le critère ne peut pas être modifié ici.');}
    else{if(!t||!isMatchable(d,t,true))throw Error('Opération exemple indisponible.');const expected=matcherFrom(d,t,rule.id,rule.from,rule.pocketId,rule.budgetRule,rule.category);if(expected.criterion!==rule.criterion||expected.value!==rule.value||rule.from!==day)throw Error('Le critère a changé. Vérifie le nouvel aperçu.');}
    await saveBudgetPrefs(this,{operationMatchers:[...rules.filter(r=>r.id!==rule.id),rule],...(rule.category&&!prefs.operationCategories?.includes(rule.category)?{operationCategories:[...(prefs.operationCategories??[]),rule.category]}:{})});

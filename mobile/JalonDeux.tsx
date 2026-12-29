@@ -103,7 +103,7 @@ function IconAction({icon,label,run,selected=false,disabled=false,color='#a5b4fc
 }
 function PocketBadge({p}:{p:Pocket}){return <View style={[s.iconButton,{borderColor:pocketColor(p),borderWidth:1}]}><Icon name={pocketSymbol(p)} color={pocketColor(p)}/></View>;}
 function FormPanel({title,close,saving,children,editableTitle}:{title:string;close:()=>void;saving:boolean;children:React.ReactNode;editableTitle?:{value:string;set:(v:string)=>void;placeholder:string}}){
- return <BottomSheet title={title} editableTitle={editableTitle} close={close} dismissible={!saving}>{children}</BottomSheet>;
+ return <BottomSheet title={title} close={close} editableTitle={editableTitle} dismissible={!saving}>{children}</BottomSheet>;
 }
 function CategoryPicker({data,prefs,value,set,saving}:{data:AlfredData;prefs?:BudgetPrefs;value:string;set:(v:string)=>void;saving:boolean}){
  const [expanded,setExpanded]=useState(false),[query,setQuery]=useState(''),choices=groupedCategories(data,prefs?.operationCategories,query);
@@ -323,13 +323,14 @@ function HistoryRow({tx,row,day,save,saving,data,done,prefs}:{tx:Transaction;don
  const [inCurrent,setInCurrent]=useState(boundary?.inCurrent);
  const [which,setWhich]=useState<Choice>(assignment?.pocketId??null),[rule,setRule]=useState<BudgetRule|undefined>(prefs.operationRules?.[tx.id]),[category,setCategory]=useState(tx.categoryId??'');
  const historical=tx.date<row.account.openingDate||data.bankHistoryOnlyIds?.includes(tx.id);
+ const goalSelected=row.view.pockets.some(p=>p.id===which&&p.budgetFrequency==='goal'),[confirmGoal,setConfirmGoal]=useState(false);
  const mayAssign=!isSavingsAccount(row.account)&&tx.amountCents<0&&tx.status==='booked'&&!historical&&tx.pocketAssignments.length<=1;
  return <FormPanel title="Modifier l’opération" close={done} saving={saving}><View style={s.card}><Text style={s.heading}>{tx.label}</Text><Text style={s.muted}>{frenchDate(tx.date)} · {row.account.name}</Text><Text style={s.amount}>{formatEUR(tx.amountCents)}</Text>
- {mayAssign&&<><Text style={s.label}>Pochette</Text><PocketSelect row={row} saving={saving} choice={which} set={setWhich}/></>}
- <Text style={s.label}>Règle budgétaire</Text>{!rule&&linkedPlanRule(data,tx)&&<Text style={s.muted}>Automatique : {linkedPlanRule(data,tx)} (prévision)</Text>}<View style={s.chips}>{[undefined,...budgetRules].map(r=><Radio key={r??'none'} label={r??'Automatique'} selected={r===rule} disabled={saving} run={()=>setRule(r)}/>)}</View>
+ {mayAssign&&<><Text style={s.label}>Pochette</Text><PocketSelect row={row} saving={saving} choice={which} set={v=>{setWhich(v);setConfirmGoal(false)}}/></>}
+ {goalSelected? <>{tx.source==='bank'&&(!assignment?.goalTransfer||which!==assignment.pocketId)&&<Toggle label="Confirmer comme transfert d’épargne" selected={confirmGoal} disabled={saving} run={()=>setConfirmGoal(x=>!x)}/>}</>:<><Text style={s.label}>Règle budgétaire</Text>{!rule&&linkedPlanRule(data,tx)&&<Text style={s.muted}>Automatique : {linkedPlanRule(data,tx)} (prévision)</Text>}<View style={s.chips}>{[undefined,...budgetRules].map(r=><Radio key={r??'none'} label={r??'Automatique'} selected={r===rule} disabled={saving} run={()=>setRule(r)}/>)}</View></>}
  <CategoryPicker data={data} prefs={prefs} value={category} set={setCategory} saving={saving}/>
  {boundary&&<><Text style={s.label}>{(boundary.event.until??'')>day?'Compter dans la période en cours ?':'Compter dans la période ouverte le '+frenchDate(boundary.day)+' ?'}</Text><Text style={s.muted}>Même jour que la paie, heure inconnue.</Text><View style={s.chips}><Radio label="Oui" selected={inCurrent===true} disabled={saving} run={()=>setInCurrent(true)}/><Radio label="Non · période précédente" selected={inCurrent===false} disabled={saving} run={()=>setInCurrent(false)}/></View></>}
- <Button label="Appliquer le classement" disabled={saving||!!category.trim()&&!validCategory(category.trim())} onPress={async()=>{if(await save(async r=>{await r.saveOperationClassification(tx.id,tx.accountId,day,mayAssign&&which!=='auto'?which:undefined,rule??null,category.trim()||null);if(boundary&&inCurrent!==undefined&&inCurrent!==boundary.inCurrent)await setPaydayExpensePeriod(r,tx.id,tx.accountId,boundary.day,boundary.event.month,day,inCurrent);},'Classement corrigé, aucun nouveau débit.'))done()}}/>
+ <Button label="Appliquer le classement" disabled={saving||goalSelected&&which!==assignment?.pocketId&&(tx.source!=='bank'||!confirmGoal)||!!category.trim()&&!validCategory(category.trim())} onPress={async()=>{if(await save(async r=>{await r.saveOperationClassification(tx.id,tx.accountId,day,mayAssign&&which!=='auto'?which:undefined,goalSelected?'Épargne':rule??null,category.trim()||null,confirmGoal);if(boundary&&inCurrent!==undefined&&inCurrent!==boundary.inCurrent)await setPaydayExpensePeriod(r,tx.id,tx.accountId,boundary.day,boundary.event.month,day,inCurrent);},'Classement corrigé, aucun nouveau débit.'))done()}}/>
  {tx.source==='manual'&&<ManualEdit key={tx.id} tx={tx} row={row} data={data} day={day} save={save} saving={saving} initialOpen done={done}/>}
  </View></FormPanel>;
 }
@@ -385,14 +386,15 @@ function MatcherEditor({example,existing,row,data,day,prefs,save,saving,close}:{
  const [pocket,setPocket]=useState<Choice>(existing?existing.pocketId:example?.pocketAssignments[0]?.pocketId??null);
  const [rule,setRule]=useState<BudgetRule|undefined>(existing?.budgetRule??(example?prefs.operationRules?.[example.id]:undefined));
  const [category,setCategory]=useState(existing?.category??example?.categoryId??''),[test,setTest]=useState(false),[apply,setApply]=useState(!existing&&!!example&&isMatchable(data,example));
+ const goalSelected=row.view.pockets.some(p=>p.id===pocket&&p.budgetFrequency==='goal'),effectiveRule=goalSelected?'Épargne':rule;
  let draft:OperationMatcher|undefined;
- try{if(pocket!=='auto')draft=existing?{...existing,pocketId:pocket,budgetRule:rule,category:category.trim()||undefined}:example?matcherFrom(data,example,ruleId.current,day,pocket,rule,category.trim()||undefined):undefined;}catch{}
+ try{if(pocket!=='auto')draft=existing?{...existing,pocketId:pocket,budgetRule:effectiveRule,category:category.trim()||undefined}:example?matcherFrom(data,example,ruleId.current,day,pocket,effectiveRule,category.trim()||undefined):undefined;}catch{}
  const matching=draft?data.transactions.filter(t=>matchingCandidates(data,t,[{...draft!,enabled:true}],true).length):[];
  return <FormPanel title={existing?'Modifier un rapprochement':'Nouveau rapprochement'} close={close} saving={saving}><View style={s.card}>
  <Text style={s.heading}>{existing?.label??example?.label}</Text><Text style={s.muted}>{row.account.name} · {draft?.criterion==='mandate'?'Mandat SEPA reconnu':'Libellé exact normalisé'}</Text>
  {example&&<Text style={s.amount}>{formatEUR(example.amountCents)} · {frenchDate(example.date)}</Text>}
  <Text style={s.label}>Pochette</Text><PocketSelect row={row} saving={saving} choice={pocket} set={setPocket}/>
- <Text style={s.label}>Règle budgétaire</Text><View style={s.chips}>{[undefined,...budgetRules].map(r=><Radio key={r??'none'} label={r??'Automatique'} selected={r===rule} disabled={saving} run={()=>setRule(r)}/>)}</View>
+ {!goalSelected&&<><Text style={s.label}>Règle budgétaire</Text><View style={s.chips}>{[undefined,...budgetRules].map(r=><Radio key={r??'none'} label={r??'Automatique'} selected={r===rule} disabled={saving} run={()=>setRule(r)}/>)}</View></>}
  <CategoryPicker data={data} prefs={prefs} value={category} set={setCategory} saving={saving}/>
  <Text style={s.muted}>Même compte, montant variable. En cas de conflit, Alfred te demandera de vérifier.</Text>
  {example&&!existing&&isMatchable(data,example)&&<Toggle label="Classer aussi cette opération" selected={apply} disabled={saving} run={()=>setApply(!apply)}/>}

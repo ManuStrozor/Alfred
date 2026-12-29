@@ -45,7 +45,7 @@ export function envelopeFigures(d: AlfredData, p: Pocket, day: string) {
     for(const e of pay)for(const credit of e.goals??[])if(credit.id===p.id)add(provisionDay(e)+'1',credit.amount);
     let spent=0;
     for(const t of d.transactions.filter(t=>t.amountCents<0&&t.accountId===p.accountId&&t.date<=day)){
-      const e=events.get(t.date);for(const a of t.pocketAssignments)if(a.pocketId===p.id){
+      const e=events.get(t.date);for(const a of t.pocketAssignments)if(a.pocketId===p.id&&(!a.goalTransfer||t.status==='booked'&&t.source==='bank'&&!d.bankHistoryOnlyIds?.includes(t.id)&&!d.bankInternalMovements?.some(x=>x.id===t.id))){
         spent=assertCents(spent+a.amountCents);add(t.date+(e&&!(e.provisionPreviousToday??e.previousToday).includes(t.id)?'2':'0'),-a.amountCents);
       }
     }
