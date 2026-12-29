@@ -17,7 +17,7 @@ import {dailyBudget,budgetRules,budgetPrefs,saveBudgetPrefs,pocketRulePreference
 import {groupedCategories,isMatchable,matcherFrom,matchingCandidates,matcherApplicable,suggestedMatches,validCategory,type OperationMatcher} from './src/data/operationMatching';
 import {weatherForRatio} from './src/domain/budget';
 import {estimatePurchase} from './src/data/expenseEstimate';
-import {sections,operationList,historyStart,normalizeSearch, type Section,type OperationMode} from './src/design/operationList';
+import {sections,operationList,historyStart,normalizeSearch,hasBankReviewWarning, type Section,type OperationMode} from './src/design/operationList';
 import {movementFields,validCustomRule,customCandidates,isBankMovementCandidate,type CustomMovementRule} from './src/data/customMovementRules';
 import {LiveBankPanel,type BankRefreshHandle} from './LiveBankPanel';
 import {LiveRepository,openLiveRepository} from './src/data/liveBank';
@@ -754,8 +754,8 @@ function MonthlyAnalysis({data,day,prefs,account}:{data:AlfredData;day:string;pr
  </View>;
 }
 function DisplaySettings({profile,save,saving}:{profile:UiProfile;save:Save;saving:boolean}){
- const set=(patch:Partial<Pick<UiProfile,'theme'|'hideAmounts'>>)=>{void save(r=>saveBudgetPrefs(r,{uiProfile:{...profile,...patch}}),'Affichage enregistré.')};
- return <View style={s.card}><Text style={s.cardTitle}>Affichage</Text><View style={s.chips}>{([['dark','Sombre'],['light','Clair'],['system','Système']] as const).map(([x,label])=><Radio key={x} label={label} selected={profile.theme===x} disabled={saving} run={()=>set({theme:x})}/>)}</View><Toggle label="Masquer les montants" selected={profile.hideAmounts} disabled={saving} run={()=>set({hideAmounts:!profile.hideAmounts})}/></View>;
+ const set=(patch:Partial<Pick<UiProfile,'theme'|'hideAmounts'|'hideNavLabels'|'recent'>>)=>{void save(r=>saveBudgetPrefs(r,{uiProfile:{...profile,...patch}}),'Affichage enregistré.')};
+ return <View style={s.card}><Text style={s.cardTitle}>Affichage</Text><View style={s.chips}>{([['dark','Sombre'],['light','Clair'],['system','Système']] as const).map(([x,label])=><Radio key={x} label={label} selected={profile.theme===x} disabled={saving} run={()=>set({theme:x})}/>)}</View><Toggle label="Masquer les montants" selected={profile.hideAmounts} disabled={saving} run={()=>set({hideAmounts:!profile.hideAmounts})}/><Toggle label="Masquer les libellés de navigation" selected={profile.hideNavLabels} disabled={saving} run={()=>set({hideNavLabels:!profile.hideNavLabels})}/><Text style={s.label}>Nombre de transactions récentes</Text><View style={s.chips}>{Array.from({length:10},(_,i)=>i+1).map(n=><Radio key={n} label={String(n)} selected={profile.recent===n} disabled={saving} run={()=>set({recent:n})}/>)}</View></View>;
 }
 async function patchCurrentAccount(r:LiveRepository,id:string,patch:Partial<AlfredData['accounts'][number]>){const fresh=(await r.loadAll()).accounts.find(a=>a.id===id);if(!fresh)throw Error('Compte introuvable.');await r.updateAccount({...fresh,...patch});}
 function AccountDisplay({row,data,save,saving,prefs}:Shared&{prefs:BudgetPrefs}){
@@ -919,7 +919,7 @@ function Screen() {
       {section==='verification'&&data&&<View style={s.card}><Link label="Identité bancaire · opérations à vérifier" run={()=>navigate('identity',scope)}/><Link label="Classement automatique · pochettes et catégories" run={()=>navigate('matching',scope)}/><Link label="Déplacements internes · exclusions" run={()=>navigate('movements',scope)}/> </View>}
       {section==='identity'&&data&&<><BankReviews data={data} scope={scope} save={save} saving={saving}/><Text style={s.muted}>Les observations traitées restent consultables selon les états du relevé.</Text></>}
       {section==='movements'&&data&&<>{scopedRows.map(row=><View key={row.account.id} style={s.card}><Text style={s.heading}>{row.account.name}</Text><BankRules row={row} data={data} day={day} save={save} saving={saving}/></View>)}</>}
-      {section==='operations'&&data&&<View style={s.card}>{Object.entries(data.bankReferenceGaps??{}).some(([id,g])=>(!scope||id===scope)&&g.withheld>0)&&<Text accessibilityRole="alert" style={s.warn}>Des observations bancaires sont à vérifier.</Text>}</View>}
+      {section==='operations'&&data&&hasBankReviewWarning(data.bankReferenceGaps,scope)&&<View style={s.card}><Text accessibilityRole="alert" style={s.warn}>Des observations bancaires sont à vérifier.</Text></View>}
       {section==='operations'&&shared&&<History key={(scope??'all')+':'+(initialTx??'history')} {...shared} rows={rows} prefs={prefs} initialTx={initialTx} scope={scope}/>}
       {section==='estimate'&&data&&budgetRows.length>0&&<ExpenseEstimator data={data} rows={budgetRows} day={day} accountId={estimateScope} saving={saving} goal={prefs.dailyGoalEuros} schedule={prefs.paydaySchedule} unit={prefs.budgetRhythm}/>}
       {section==='menu'&&([['Mon budget',[ ['accounts','Comptes','bank'],['pockets','Pochettes','pockets'],['operations','Opérations','history'],['verification','Règles et vérifications','sync']]],['Organisation',[['budget-settings','Réglages du budget','wallet'],['connections','Connexions bancaires','bank'],['settings','Paramètres','settings']]]] as [string,[NavSection,string,IconName][]][]).map(([title,items])=><View key={title} style={s.card}><Text style={s.cardTitle}>{title}</Text>{items.map(([id,label,icon])=><Pressable key={id} accessibilityRole="button" onPress={()=>navigate(id)} style={s.txLine}><Icon name={icon}/><Text style={[s.label,{flex:1}]}>{label}</Text><Text>›</Text></Pressable>)}</View>)}

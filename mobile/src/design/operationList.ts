@@ -19,3 +19,8 @@ export function twoYearsBefore(today:string){
  const max=new Date(Date.UTC(y,m,0)).getUTCDate();
  return String(y).padStart(4,'0')+'-'+String(m).padStart(2,'0')+'-'+String(Math.min(d,max)).padStart(2,'0');
 }
+
+/** A scoped banking warning must not create even an empty card when there is nothing to review. */
+export function hasBankReviewWarning(gaps:Record<string,{withheld:number}>|undefined,accountId:string|null){
+ return Object.entries(gaps??{}).some(([id,g])=>(!accountId||id===accountId)&&g.withheld>0);
+}

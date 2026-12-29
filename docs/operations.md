@@ -43,3 +43,6 @@ Tout afficher depuis l’accueil sélectionne explicitement tous les comptes ; u
 
 ### 0.13.1
 Associer une opération de crédit historique à la paie passée n’écrit aucun crédit et ne remplace pas la paie actuelle. Un crédit lié à une paie historique est exclu des candidats de rapprochement de prévision. Un débit hors pochette rapprocheable libère la réserve de sa prévision ; sa règle explicite prime sur celle de la prévision, sinon la règle prévue reste dans le donut et l'Analyse.
+
+### 0.13.2
+Le relevé affiche la carte d'avertissement bancaire uniquement lorsqu'au moins une observation de la portée choisie est à vérifier (`withheld > 0`). Aucun espace vide sinon ; recherche, filtres et actions existantes inchangés. [Tests](../mobile/tests/release-0132.test.mjs).

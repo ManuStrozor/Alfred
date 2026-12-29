@@ -40,3 +40,6 @@ Les formulaires de pochettes/objectif/opération/classement auto et saisie manue
 
 ### Delta 0.13.1
 Les profils avancés et raccourcis redondants ne sont plus proposés. Navigation fixe, préférences de confidentialité et de thème conservées. La page Prévisions est accessible via Analyse et le choix de règle budgétaire concerne les dépenses hors pochettes. Depuis le relevé, association d'une ancienne paie sans renouvellement rétroactif. Voir [interface](../interface.md) et [budget](../budget.md).
+
+### Delta 0.13.2
+Déconnexion d'une banque dépliée disponible sans réglages techniques ; deux réglages simples de présentation (libellés de navigation et nombre de transactions récentes) restaurés dans Paramètres ; carte d’avertissement d’Opérations conditionnelle. Quatre onglets et parcours principaux fixes, données préservées. [Interface](../interface.md) · [Banques](../banques.md).
