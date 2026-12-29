@@ -1,5 +1,6 @@
 # Budget, paie, météo et répartition
 
+> **Delta 0.13.7** — BUD-05 : deux niveaux du donut maximum, toucher une catégorie/pochette ouvre le détail des parts d'opérations et réserves en panneau. Centre retour direct, petites cibles élargies dans la couronne invisible, tailles exactes. Carrousel commun natif.
 > **Delta 0.13.0** — BUD-01/04 : Budget disponible reste portefeuille, météo nomme son compte ; accueil modulable sans effet sur calcul. BUD-05 : donut par compte, lien vers pochettes du compte affiché. Masquage graphique et ratio sensible. Prévisions réservées hors lot.
 > **Delta 0.13.5** — BUD-01/04/05 : mois dans la carte unique ; reste du compte centré dans son donut, total global distinct si plusieurs comptes, solde/réservé conservés ; météo et date de paie en deux colonnes, avec compte de météo explicite. Aucun changement de calcul.
 > La description d’audit ci-dessous demeure un état de référence historique.

@@ -31,4 +31,4 @@ export function accentColor(accent:UiProfile['accent'],light:boolean){return acc
 export function routeScope(mode:UiProfile['scope'],previous:string|null|undefined,explicit?:string|null):string|null|undefined{return explicit!==undefined?explicit:mode==='main'?undefined:mode==='all'?null:previous;}
 
 /** Fixed navigation and home, retaining simple presentation preferences from old profiles. */
-export function stableUi(p:Legacy&{uiProfile?:unknown}):UiProfile{const previous=effectiveUi(p);return {...uiPreset('current',{hideAmounts:previous.hideAmounts}),theme:previous.theme,hideAmounts:previous.hideAmounts,hideNavLabels:previous.hideNavLabels,recent:previous.recent,reduceMotion:previous.reduceMotion};}
+export function stableUi(p:Legacy&{uiProfile?:unknown}):UiProfile{const previous=effectiveUi(p);return {...uiPreset('current',{hideAmounts:previous.hideAmounts}),nav:['home','pockets','forecast'],theme:previous.theme,hideAmounts:previous.hideAmounts,hideNavLabels:previous.hideNavLabels,recent:previous.recent,reduceMotion:previous.reduceMotion};}

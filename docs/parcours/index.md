@@ -52,3 +52,7 @@ Un nouveau filtre validé prime sur les réintégrations précédentes de ses se
 Budget : un seul encart (total global et donut par compte distincts), anneau fin à arcs arrondis et montant central agrandi sans changement de données. Alertes en bas et sélecteurs de dates selon champ, focus automatique au-dessus du clavier. Voir [interface](../interface.md).
 
 0.13.6 : [Budget](budget.md) — météo, paliers et exploration du donut ; [Interface](../interface.md) — panneau inférieur modal commun.
+
+
+**Delta 0.13.7** — [Comptes](comptes.md) : accès unique depuis Budget, panneau détails/réglages, logos authentiques, pas de création manuelle. [Pochettes](pochettes-analyse.md) : onglet, carrousel commun ; Estimer dans Outils. [Budget](budget.md) : deux niveaux du donut et détail en panneau. Cartes harmonisées. Recette gestes, rendu et logos sur téléphone attendue.
+

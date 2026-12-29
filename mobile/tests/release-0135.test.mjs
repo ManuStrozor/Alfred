@@ -22,7 +22,7 @@ test('anneau du compte, total portefeuille distinct, détails et météo sans ch
  assert.match(page,/prefs.hideAmounts\?<Text style=\{s.note\}>Montants masqués/);assert.ok(page.indexOf('{weather}')<page.indexOf('<ChartRing'));
  assert.match(src,/dailyRow=budgetRows.find\(x=>x.account.id===data\?\.salary\?\.accountId\)\?\?budgetRows\[0\]/);
  assert.match(src,/accountDailyBudget\(data,id,day/);assert.match(src,/isPay&&/);
- assert.match(src,/accessibilityLabel="Compte précédent"/);assert.match(src,/accessibilityLabel="Compte suivant"/);assert.match(src,/s.carouselDots/);assert.match(src,/horizontal pagingEnabled/);
+ const carousel=read("src/design/AccountCarousel.tsx");assert.match(carousel,/accessibilityLabel="Compte précédent"/);assert.match(carousel,/accessibilityLabel="Compte suivant"/);assert.match(carousel,/scopes.map\(\(p,j\)/);assert.match(carousel,/horizontal pagingEnabled/);
  const arcs=ringSegments([{id:'a',amount:2,color:'red'},{id:'b',amount:98,color:'blue'}],100,87,9,5);
  assert.equal(arcs.reduce((n,r)=>n+r.amount,0),100);assert.ok(arcs.every(a=>a.length+a.width<=a.span+1e-8));
 });
@@ -32,5 +32,5 @@ test('Les actions d’origine et la limite de récentes sont conservées sous la
  assert.match(src,/pocketSubtitle\(x.view.pockets\)/);assert.match(src,/prefs.transLimit\?\?5/);assert.match(src,/label="Tout afficher" run=\{\(\)=>navigate\('operations',null\)\}/);
  assert.match(src,/compact\?<View style=\{s.homeRowIcon\}/);assert.match(src,/markCustomMovement\(t.id,!ignored\)/);
  assert.match(src,/prefs.hideNavLabels/);
- const app=JSON.parse(read('app.json'));assert.equal(app.expo.version,'0.13.6');assert.equal(app.expo.android.versionCode,58);
+ const app=JSON.parse(read('app.json'));assert.equal(app.expo.version,'0.13.7');assert.equal(app.expo.android.versionCode,59);
 });

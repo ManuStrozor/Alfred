@@ -1,5 +1,6 @@
 import React,{useEffect,useRef,useState,type ReactNode} from 'react';
-import {ActivityIndicator,Animated,Modal,PanResponder,ScrollView,Easing} from 'react-native';
+import {ActivityIndicator,Animated,Modal,PanResponder,Easing} from 'react-native';
+import {KeyboardScroll} from './KeyboardScroll';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {Text,View,Pressable,usePresentation} from './nativeTheme';
 
@@ -31,7 +32,7 @@ export function BottomSheet({title,children,close,dismissible=true}:{title?:stri
      <View accessibilityViewIsModal style={{backgroundColor:'#242435',borderTopLeftRadius:28,borderTopRightRadius:28,borderWidth:1,borderColor:'#3e3d50',maxHeight:'100%',paddingHorizontal:20,paddingBottom:Math.max(20,insets.bottom+12),gap:12}}>
       <View {...pan.panHandlers} style={{height:32,alignItems:'center',justifyContent:'center'}}><View style={{width:36,height:4,borderRadius:3,backgroundColor:'#64647d'}}/></View>
       {!!title&&<Text accessibilityRole="header" style={{fontWeight:'700',fontSize:21,textAlign:'center'}}>{title}</Text>}
-      <ScrollView keyboardShouldPersistTaps="handled" style={{flexGrow:0,flexShrink:1}} contentContainerStyle={{gap:12,paddingBottom:4}}>{children}</ScrollView>
+      <KeyboardScroll keyboardShouldPersistTaps="handled" style={{flexGrow:0,flexShrink:1}} contentContainerStyle={{gap:12,paddingBottom:4}}>{children}</KeyboardScroll>
      </View>
     </Animated.View>
   </View>

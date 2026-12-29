@@ -23,7 +23,7 @@ test('Budget and full statement share the same operation action strip, no isolat
  const source=read('JalonDeux.tsx');
  const rows=source.slice(source.indexOf('function OperationRows'),source.indexOf('function History(props'));
  const history=source.slice(source.indexOf('function History(props'),source.indexOf('function PayPeriod'));
- const home=source.slice(source.indexOf("b.id==='recent'?"),source.indexOf("{section==='accounts'&&data"));
+ const home=source.slice(source.indexOf("b.id==='recent'?"),source.indexOf("{/* Keep the same banking component"));
  assert.match(rows,/<SwipeRow tapToReveal/);
  assert.match(rows,/markCustomMovement\(t.id,!ignored\)/);
  assert.match(rows,/<HistoryRow/);assert.match(rows,/<SalaryCredit/);

@@ -49,7 +49,7 @@ for(const sqlite of [false,true])test('0.13.1 extra reservations, linked actual 
 });
 test('0.13.1 fixed interface preserves theme and amount privacy, ignores custom layout',()=>{
  const old={...uiPreset('analytic'),theme:'system',hideAmounts:true,start:'operations'};
- const v=stableUi({uiProfile:old});assert.equal(v.theme,'system');assert.equal(v.hideAmounts,true);assert.equal(v.start,'home');assert.deepEqual(v.nav,['home','estimate','forecast']);assert.deepEqual(v.blocks.filter(x=>x.visible).map(x=>x.id),['budget','donut','accounts','savings','recent']);
+ const v=stableUi({uiProfile:old});assert.equal(v.theme,'system');assert.equal(v.hideAmounts,true);assert.equal(v.start,'home');assert.deepEqual(v.nav,['home','pockets','forecast']);assert.deepEqual(v.blocks.filter(x=>x.visible).map(x=>x.id),['budget','donut','accounts','savings','recent']);
 });
 
 test('0.13.1 a salary received early closes the previous historical pay cycle immediately',async()=>{

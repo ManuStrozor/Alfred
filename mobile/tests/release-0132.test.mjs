@@ -14,7 +14,7 @@ test('simple display preferences survive old profiles, saving and reading, witho
  await r.setPreferencesJson(JSON.stringify({uiProfile:previous,dailyGoalEuros:18,unknown:{x:1}}));
  let p=stableUi(budgetPrefs(await r.getPreferencesJson()));
  assert.equal(p.hideNavLabels,true);assert.equal(p.recent,8);assert.equal(p.theme,'system');assert.equal(p.hideAmounts,true);
- assert.deepEqual(p.nav,['home','estimate','forecast']);assert.equal(p.start,'home');
+ assert.deepEqual(p.nav,['home','pockets','forecast']);assert.equal(p.start,'home');
  assert.deepEqual(p.blocks.filter(b=>b.visible).map(b=>b.id),['budget','donut','accounts','savings','recent']);
  await saveBudgetPrefs(r,{uiProfile:{...p,hideNavLabels:false,recent:10}});
  p=stableUi(budgetPrefs(await r.getPreferencesJson()));

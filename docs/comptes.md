@@ -20,3 +20,6 @@
 
 ### 0.12.4 : compte principal d’affichage
 `mainAccountId` est une préférence locale indépendante de la paie, de l’inclusion au budget et de la visibilité. Le choix du compte courant dans les réglages Comptes démarre les sélecteurs sur ce compte ; une sélection volontaire, dont Tous les comptes, reste pendant la navigation. Compte absent ou supprimé : repli vers un compte valide, et la suppression efface la préférence obsolète. Estimer ne simule qu’un compte budgétaire. La carte Mes comptes affiche le nombre de pochettes actives, le nom si une seule, rien si aucune.
+
+### 0.13.7
+Mes comptes sur Budget est l’unique entrée pour consulter et modifier les comptes, y compris les comptes masqués ou doublons exclus via le volet repliable. Ouverture directe du panneau inférieur avec détails, réglages, nom, confirmation de suppression ; Connexions bancaires reste indépendant. Plus de création manuelle dans l’APK active : les comptes manuels et livrets existants, leurs écritures, taux et actions restent utilisables. Les helpers historiques/tests restent nécessaires aux fixtures. Logo issu de l’institution exacte du compte importé, conservé dans cache local des marques provenant du service ; aucun rapprochement par nom, aucune lecture de solde pour le logo. [Interface](interface.md).

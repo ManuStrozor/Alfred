@@ -1,5 +1,6 @@
 # Pochettes, estimation, analyse et prévisions
 
+> **Delta 0.13.7** — Pochettes deuxième onglet, carrousel natif par compte courant (principal ou contexte), gestes réservés aux lignes, aucun sélecteur redondant ; Estimer déplacé dans Outils du menu.
 > **Delta 0.13.0** — POC-01 : le même choix de règle est accessible dans éditeur pochette/objectif ; sauvegarde atomique avec la règle. POC/ANA : liens et comptes ciblés, actions explicites, option d’afficher une synthèse ou projection courte en lecture seule sur accueil. Graphique synthèse masqué si confidentialité. Pas de changement des réserves/prévisions.
 > La description d’audit ci-dessous demeure un état de référence historique.
 
