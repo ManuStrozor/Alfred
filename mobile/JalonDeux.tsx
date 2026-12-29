@@ -50,7 +50,7 @@ import { charges, matchCharge } from './src/data/reconciliation';
 import type { BudgetFrequency, Pocket, Transaction, RecurringForecast, ForecastOccurrence } from './src/domain/types';
 import { rhythm, suggestions, envelopeFigures, saveEnvelope, resolveEnvelope, recordMatched, reassign } from './src/data/envelopes';
 import type { Choice } from './src/data/envelopes';
-import { goalProgress,saveGoal } from './src/data/goals';
+import { goalProgress,saveTransferGoal } from './src/data/goals';
 import { inferFundsMonth } from './src/domain/period';
 import { monthKeyOf, addMonths, monthEnd,addDays,dateInMonth } from './src/domain/dates';
 import { annualRule, nextBoundary, frenchDate, ruleLabel, weekNames, validRule } from './src/domain/calendar';
@@ -67,12 +67,12 @@ function NavIcon({id,color}:{id:string;color:string}){
  return <Svg width={23} height={23} viewBox="0 0 24 24">{id==='home'?<><Path {...props} d="M20 12V8H6a2 2 0 0 1 0-4h12v4"/><Path {...props} d="M4 6v12a2 2 0 0 0 2 2h14v-4"/><Path {...props} d="M18 12a2 2 0 0 0 0 4h4v-4Z"/></>:id==='estimate'?<><Rect {...props} x={2} y={3} width={20} height={18} rx={2}/>{[8,12,16].map(y=><Line key={y} stroke={color} strokeWidth={1} x1={3} x2={21} y1={y} y2={y}/>)}{[[7,8],[12,8],[16,12],[11,12],[7,16],[18,16]].map(([x,y])=><Circle key={x+':'+y} cx={x} cy={y} r={1.9} fill={color}/>)}</>:id==='forecast'?<><Rect {...props} x={3} y={4} width={18} height={18} rx={2}/><Path {...props} d="M16 2v4 M8 2v4 M4 10h16"/></>:<Path {...props} d="M3 6h18 M3 12h18 M3 18h18"/>}</Svg>;
 }
 function today(){return parisBudgetDay();}
-function Field({ label, value, set, numeric }: { label: string; value: string; set: (s: string) => void; numeric?: boolean }) {
+function Field({ label, value, set, numeric, placeholder }: { label: string; value: string; set: (s: string) => void; numeric?: boolean; placeholder?:string }) {
   return <View style={s.field}><Text style={s.label}>{label}</Text><TextInput style={s.input} accessibilityLabel={label}
-    keyboardType={numeric ? 'decimal-pad' : 'default'} value={value} onChangeText={set} /></View>;
+    placeholder={placeholder} keyboardType={numeric ? 'decimal-pad' : 'default'} value={value} onChangeText={set} /></View>;
 }
-function Button({ label, onPress, disabled }: { label: string; onPress: () => void; disabled: boolean }) {
-  return <Pressable accessibilityRole="button" disabled={disabled} onPress={onPress} style={[s.button, disabled && { opacity: 0.45 }]}>
+function Button({ label, onPress, disabled, destructive=false }: { label: string; onPress: () => void; disabled: boolean; destructive?:boolean }) {
+  return <Pressable accessibilityRole="button" disabled={disabled} onPress={onPress} style={[s.button, destructive&&{backgroundColor:'#b91c1c'}, disabled && { opacity: 0.45 }]}>
     <Text style={{ color: 'white', fontWeight: '700' }}>{label}</Text></Pressable>;
 }
 type Row = ReturnType<typeof euroPortfolio>['rows'][number];
@@ -102,8 +102,8 @@ function IconAction({icon,label,run,selected=false,disabled=false,color='#a5b4fc
  return <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{selected,disabled}} onPress={run} disabled={disabled} style={[s.iconButton,selected&&s.iconSelected,disabled&&{opacity:.5}]}><Icon name={icon} color={color}/></Pressable>;
 }
 function PocketBadge({p}:{p:Pocket}){return <View style={[s.iconButton,{borderColor:pocketColor(p),borderWidth:1}]}><Icon name={pocketSymbol(p)} color={pocketColor(p)}/></View>;}
-function FormPanel({title,close,saving,children}:{title:string;close:()=>void;saving:boolean;children:React.ReactNode}){
- return <BottomSheet title={title} close={close} dismissible={!saving}>{children}</BottomSheet>;
+function FormPanel({title,close,saving,children,editableTitle}:{title:string;close:()=>void;saving:boolean;children:React.ReactNode;editableTitle?:{value:string;set:(v:string)=>void;placeholder:string}}){
+ return <BottomSheet title={title} editableTitle={editableTitle} close={close} dismissible={!saving}>{children}</BottomSheet>;
 }
 function CategoryPicker({data,prefs,value,set,saving}:{data:AlfredData;prefs?:BudgetPrefs;value:string;set:(v:string)=>void;saving:boolean}){
  const [expanded,setExpanded]=useState(false),[query,setQuery]=useState(''),choices=groupedCategories(data,prefs?.operationCategories,query);
@@ -128,10 +128,10 @@ function PocketGrid({pockets,choice,set,saving,emptyLabel='Sans pochette'}:{pock
 function PocketSelect({row,choice,set,saving,includeAuto=false}:{row:Row;choice:Choice;set:(v:Choice)=>void;saving:boolean;includeAuto?:boolean}){
  return <View style={s.field}>{includeAuto&&<Radio label="Choix automatique" selected={choice==='auto'} disabled={saving} run={()=>set('auto')}/>}<PocketGrid pockets={row.view.pockets} choice={choice} set={set} saving={saving}/></View>;
 }
-function PocketForm({row,data,day,save,saving,pocket,close,prefs,remove}:{pocket?:Pocket;close:()=>void;prefs:BudgetPrefs;remove?:()=>void}&Shared){
+function PocketForm({row,data,day,save,saving,pocket,close,prefs,remove,name}:{pocket?:Pocket;close:()=>void;prefs:BudgetPrefs;remove?:()=>void;name:string}&Shared){
   const key=useRef(pocket?.id??newId('pocket'));const [budgetRule,setBudgetRule]=useState<BudgetRule|undefined>(pocket?prefs.pocketRules?.[pocket.id]:undefined);
   const previous=pocket?envelopeFigures(data,pocket,day):{funded:0,spent:0,left:0};
-  const [name,setName]=useState(pocket?.name??''),[budget,setBudget]=useState(pocket?euroInput(previous.funded):'');
+  const [budget,setBudget]=useState(pocket?euroInput(previous.funded):'');
   const [icon,setIcon]=useState<PocketSymbol>(pocket?pocketSymbol(pocket):'wallet'),[color,setColor]=useState(pocket?pocketColor(pocket):pocketPalette[0]);
   const [frequency,setFrequency]=useState<BudgetFrequency>(pocket?.budgetFrequency??(pocket?'once':'monthly'));
   const [weekly,setWeekly]=useState(pocket?.schedule?.rule.startsWith('W')?pocket.schedule.rule:'');
@@ -146,11 +146,11 @@ function PocketForm({row,data,day,save,saving,pocket,close,prefs,remove}:{pocket
   const proposedFuture=protectedFuture(data,proposed,day),oldFuture=pocket?protectedFuture(data,pocket,day):0;
   const free=amount===null?null:row.view.unallocatedCents+Math.max(0,previous.left)+oldFuture-Math.max(0,frequency==='yearly'?previous.left:amount-previous.spent)-proposedFuture;
   return <View style={{gap:12}}>
-    <Field label="Nom de la pochette" value={name} set={setName}/><Appearance icon={icon} color={color} setIcon={setIcon} setColor={setColor} saving={saving}/>
-    <RulePicker value={budgetRule} set={setBudgetRule} saving={saving}/><Field label="Budget de la pochette (€)" numeric value={budget} set={setBudget}/>
+    <View style={s.entry}><InlineAmount label="Budget de la pochette (€)" value={budget} set={setBudget} saving={saving}/>{pocket&&<PocketDetails pocket={pocket} {...{row,data,day,save,saving,prefs}}/>}</View><Appearance icon={icon} color={color} setIcon={setIcon} setColor={setColor} saving={saving}/>
+    <RulePicker value={budgetRule} set={setBudgetRule} saving={saving}/>
     <Text style={s.label}>Fréquence du budget</Text><View style={s.chips}>{(Object.keys(rhythm) as BudgetFrequency[]).filter(k=>k!=='goal'&&k!=='once').map(k=>
       <Radio key={k} label={rhythm[k]} selected={frequency===k} disabled={saving} run={()=>setFrequency(k)}/>)}</View>
-    {frequency==='once'&&<Text style={s.note}>Ancienne pochette ponctuelle conservée si tu ne changes pas la fréquence.</Text>}{frequency==='monthly'&&<Text style={s.note}>Renouvellement à la paie confirmée sur le compte de paie.</Text>}
+    {frequency==='once'&&<Text style={s.note}>Ancienne pochette ponctuelle conservée si tu ne changes pas la fréquence.</Text>}
     {frequency==='weekly'&&<><Text style={s.label}>Quel jour renouveler cette pochette ?</Text><View style={s.chips}>{[1,2,3,4,5,6,0].map(n=><Radio key={n} label={weekNames[n]!} selected={weekly==='W'+n} disabled={saving} run={()=>setWeekly('W'+n)}/>)}</View></>}
     {frequency==='yearly'&&<><Text style={s.label}>Date anniversaire annuelle</Text>
       <DateSelector label="Anniversaire" mode="annual" value={rule?'2000-'+rule.slice(1):''} set={v=>{setAnnMonth(v.slice(5,7));setAnnDay(v.slice(8,10))}} disabled={saving}/>
@@ -158,35 +158,30 @@ function PocketForm({row,data,day,save,saving,pocket,close,prefs,remove}:{pocket
       {rule==='A02-29'&&<Text>Le 29 février devient le 28 février les années non bissextiles.</Text>}</>}
     {dated&&<Text style={s.note}>{ready?'Prochain renouvellement : '+frenchDate(nextBoundary({rule,since:day},day))+'. Le reste ne change pas aujourd’hui si le budget est inchangé.':'Choisis la date pour activer le renouvellement.'}</Text>}
     {frequency==='yearly'&&<Text style={s.note}>Objectif annuel, pas une réserve immédiate : une part sur douze à chaque paie, utilisable à l’échéance.</Text>}
-    <Field label="Mots à reconnaître (séparés par des virgules)" value={rules} set={setWords}/>
-    <Text style={s.note}>Ex. Free, Freebox.</Text>
+    <Field label="Mots à reconnaître (séparés par des virgules)" placeholder="Ex. Free, Freebox" value={rules} set={setWords}/>
     {free!==null&&free<0&&<Text accessibilityRole="alert" style={s.warn}>Disponible après : {formatEUR(free)}. </Text>}
     <Button label="Enregistrer la pochette" disabled={saving||amount===null||!name.trim()||!ready} onPress={async()=>{
       if(amount!==null&&await save(async r=>saveEnvelope(r,row.account.id,{id:key.current,name,budget:amount,frequency,calendarRule:dated?rule:undefined,words:rules.split(','),icon,color},day,!pocket,pocketRulePreferences(await r.getPreferencesJson(),key.current,budgetRule)),'Pochette enregistrée. Aucun débit.'))close();
-    }}/>{remove&&<Link label="Supprimer la pochette" disabled={saving} run={remove}/>}<Link label="Annuler" disabled={saving} run={close}/></View>;
+    }}/>{remove&&<Button label="Supprimer la pochette" destructive disabled={saving} onPress={remove}/>}</View>;
 }
-function GoalForm({row,data,day,save,saving,pocket,close,prefs,remove}:{pocket?:Pocket;close:()=>void;prefs:BudgetPrefs;remove?:()=>void}&Shared){
-  const [budgetRule,setBudgetRule]=useState<BudgetRule|undefined>(pocket?prefs.pocketRules?.[pocket.id]:undefined);const key=useRef(pocket?.id??newId('goal')),prev=pocket?goalProgress(data,pocket,day).saved:0;
-  const auto=row.account.id===data.salary?.accountId;
-  const [name,setName]=useState(pocket?.name??''),[target,setTarget]=useState(pocket?euroInput(pocket.targetCents!):'');
-  const [icon,setIcon]=useState<PocketSymbol>(pocket?pocketSymbol(pocket):'pig'),[color,setColor]=useState(pocket?pocketColor(pocket):pocketPalette[0]);
-  const [saved,setSaved]=useState(euroInput(prev)),[step,setStep]=useState(euroInput(auto?pocket?.paydayFundingCents??0:0));
-  const [words,setWords]=useState((pocket?.merchantPatterns??[]).join(', '));
-  const t=readCents(target),v=readCents(saved),m=auto?readCents(step):0;
-  const free=v===null?null:row.view.unallocatedCents+prev-v;
-  return <View style={{gap:12}}>
-    <Field label="Nom de l’objectif" value={name} set={setName}/><Appearance icon={icon} color={color} setIcon={setIcon} setColor={setColor} saving={saving}/>
-    <RulePicker value={budgetRule} set={setBudgetRule} saving={saving}/><Field label="Somme à atteindre (€)" numeric value={target} set={setTarget}/>
-    <Field label="Total à garder de côté aujourd’hui (€)" numeric value={saved} set={setSaved}/>
-    <Text style={s.note}>Indique le total, pas le montant à ajouter. Le diminuer libère la différence, sans virement.</Text>
-    {auto?<><Field label="À ajouter par paie confirmée (€)" numeric value={step} set={setStep}/>
-      <Text style={s.note}>0 pour alimenter à la main. Les réservations s’accumulent jusqu’à la cible.</Text></>:<Text style={s.note}>Alimentation manuelle : ce compte ne reçoit pas la paie configurée.</Text>}
-    <Field label="Mots à reconnaître (facultatif)" value={words} set={setWords}/>
-    {free!==null&&free<0&&<Text accessibilityRole="alert" style={s.warn}>Disponible après : {formatEUR(free)}. Tu peux enregistrer quand même.</Text>}
-    {t!==null&&v!==null&&v>t&&v!==prev&&<Text style={s.warn}>Le total réservé dépasse la cible.</Text>}
-    <Button label="Enregistrer l’objectif" disabled={saving||!name.trim()||!t||v===null||m===null||(v>t&&v!==prev)} onPress={async()=>{
-      if(t&&v!==null&&m!==null&&await save(async r=>saveGoal(r,row.account.id,{id:key.current,name,target:t,saved:v,step:m,words:words.split(','),icon,color},day,!pocket,pocketRulePreferences(await r.getPreferencesJson(),key.current,budgetRule)),'Objectif enregistré. Aucun mouvement bancaire.'))close();
-    }}/>{remove&&<Link label="Supprimer l’objectif" disabled={saving} run={remove}/>}<Link label="Annuler" disabled={saving} run={close}/></View>;
+function InlineAmount({label,value,set,saving}:{label:string;value:string;set:(v:string)=>void;saving:boolean}){
+ const input=useRef<React.ElementRef<typeof import('react-native').TextInput>>(null);
+ return <View style={[s.row,{alignItems:'center',flexWrap:'nowrap'}]}><TextInput ref={input} accessibilityLabel={label} editable={!saving} placeholder={label} keyboardType="decimal-pad" style={[s.input,{flex:1,fontSize:21,fontWeight:'700'}]} value={value} onChangeText={set}/><IconAction icon="edit" label={'Modifier : '+label} disabled={saving} run={()=>input.current?.focus()}/></View>;
+}
+function GoalForm({row,data,day,save,saving,pocket,close,prefs,remove,name}:{pocket?:Pocket;close:()=>void;prefs:BudgetPrefs;remove?:()=>void;name:string}&Shared){
+ const key=useRef(pocket?.id??newId('goal'));
+ const [target,setTarget]=useState(pocket?euroInput(pocket.targetCents!):'');
+ const [icon,setIcon]=useState<PocketSymbol>(pocket?pocketSymbol(pocket):'pig'),[color,setColor]=useState(pocket?pocketColor(pocket):pocketPalette[0]);
+ const [words,setWords]=useState((pocket?.merchantPatterns??[]).join(', '));
+ const t=readCents(target);
+ return <View style={{gap:12}}>
+  <View style={s.entry}><InlineAmount label="Somme à atteindre (€)" value={target} set={setTarget} saving={saving}/>{pocket&&<PocketDetails pocket={pocket} {...{row,data,day,save,saving,prefs}}/>}</View>
+  <Appearance icon={icon} color={color} setIcon={setIcon} setColor={setColor} saving={saving}/>
+  <Field label="Mots à reconnaître (facultatif)" placeholder="Ex. Virement épargne" value={words} set={setWords}/>
+  <Button label="Enregistrer l’objectif" disabled={saving||!name.trim()||!t} onPress={async()=>{
+   if(t&&await save(async r=>saveTransferGoal(r,row.account.id,{id:key.current,name,target:t,words:words.split(','),icon,color},day,!pocket,pocketRulePreferences(await r.getPreferencesJson(),key.current,'Épargne')),'Objectif enregistré. Aucun mouvement bancaire.'))close();
+  }}/>{remove&&<Button label="Supprimer la pochette" destructive disabled={saving} onPress={remove}/>}
+ </View>;
 }
 function RulePicker({value,set,saving}:{value:BudgetRule|undefined;set:(v:BudgetRule|undefined)=>void;saving:boolean}){return <><Text style={s.label}>Règle budgétaire</Text><View style={s.chips}>{[undefined,...budgetRules].map(rule=><Radio key={rule??'none'} label={rule??'Aucune'} selected={rule===value} disabled={saving} run={()=>set(rule)}/>)}</View></>;}
 function PocketDetails({pocket:p,row,data,day,prefs}:{pocket:Pocket;prefs:BudgetPrefs}&Shared){
@@ -197,7 +192,7 @@ function PocketDetails({pocket:p,row,data,day,prefs}:{pocket:Pocket;prefs:Budget
   const g=goalProgress(data,p,day,projectedPay,configured?.dayOfMonth);
   return <View style={s.entry}><Text style={s.label}>Déjà de côté : {formatEUR(g.saved)} · Reste à constituer : {formatEUR(g.remaining)}</Text>
    <Progress amount={g.saved} total={g.target} color={pocketColor(p)} hidden={prefs.hideAmounts}/>
-   <Text>{g.step?formatEUR(g.step)+' par paie confirmée.':'Alimentation manuelle.'} {g.periods===0?'Objectif atteint.':g.periods!==null?g.periods+' paie(s) restante(s).':'Pas de date estimée.'}</Text>
+   <Text>{g.remaining===0?'Objectif atteint.':'Progression par transferts d’épargne confirmés et associés.'}</Text>
    {g.estimate&&<Text style={s.note}>Atteinte estimée le {frenchDate(g.estimate)}, si les prochaines paies suivent le calendrier prévu.</Text>}</View>;
  }
  return <View style={s.entry}>
@@ -212,14 +207,14 @@ function PocketDetails({pocket:p,row,data,day,prefs}:{pocket:Pocket;prefs:Budget
  </View>;
 }
 function PocketEditor({pocket,close,remove,startConfirm=false,...props}:{pocket?:Pocket;close:()=>void;remove?:()=>Promise<void>;startConfirm?:boolean;prefs:BudgetPrefs}&Shared){
+ const [name,setName]=useState(pocket?.name??'');
  const [kind,setKind]=useState<'budget'|'goal'>(pocket?.budgetFrequency==='goal'?'goal':'budget'),[confirm,setConfirm]=useState(startConfirm);
- return <FormPanel title={confirm?'Supprimer '+pocket?.name+' ?':pocket?pocket.name:'Nouvelle pochette'} close={confirm?()=>setConfirm(false):close} saving={props.saving}>
+ return <FormPanel title={confirm?'Supprimer '+pocket?.name+' ?':pocket?pocket.name:'Nouvelle pochette'} close={confirm?()=>setConfirm(false):close} saving={props.saving} editableTitle={confirm?undefined:{value:name,set:setName,placeholder:kind==='goal'?'Nom de l’objectif':'Nom de la pochette'}}>
    <View style={{display:confirm?'none':'flex',gap:12}}>
    {!pocket&&<View style={s.chips}><Radio label="Budget" selected={kind==='budget'} disabled={props.saving} run={()=>setKind('budget')}/><Radio label="Objectif d’épargne" selected={kind==='goal'} disabled={props.saving} run={()=>setKind('goal')}/></View>}
-   {pocket&&<PocketDetails pocket={pocket} {...props}/>}
-   {kind==='goal'?<GoalForm {...props} pocket={pocket} close={close} remove={remove?()=>setConfirm(true):undefined}/>:<PocketForm {...props} pocket={pocket} close={close} remove={remove?()=>setConfirm(true):undefined}/>}
+   {kind==='goal'?<GoalForm {...props} name={name} pocket={pocket} close={close} remove={remove?()=>setConfirm(true):undefined}/>:<PocketForm {...props} name={name} pocket={pocket} close={close} remove={remove?()=>setConfirm(true):undefined}/>}
    </View>
-   {confirm&&remove&&<><Text>Les opérations réelles resteront.</Text><Button label="Confirmer la suppression" disabled={props.saving} onPress={()=>{void remove()}}/><Link label="Annuler" disabled={props.saving} run={()=>setConfirm(false)}/></>}
+   {confirm&&remove&&<><Text>Les opérations réelles resteront.</Text><Button label="Confirmer la suppression" disabled={props.saving} onPress={()=>{void remove()}}/></>}
  </FormPanel>;
 }
 function PocketList(props:Shared&{prefs:BudgetPrefs;allAccounts?:boolean}){
@@ -233,13 +228,14 @@ function PocketList(props:Shared&{prefs:BudgetPrefs;allAccounts?:boolean}){
   const close=()=>{setEditor(null);setDeleting(false)};
   const remove=(p:Pocket)=>{open(p.id);setDeleting(true)};
   const deleteSelected=async()=>{if(selected&&await props.save(r=>r.removeCreated('pocket',row.account.id,selected.id),'Pochette supprimée, opérations conservées.'))close()};
-  return <View style={s.card}><View style={s.row}><Text style={[s.heading,{flex:1}]}>{props.allAccounts?row.account.name:'Mes pochettes'}</Text><Pressable accessibilityRole="button" accessibilityLabel="Ajouter une pochette" disabled={saving} onPress={()=>open('new')} style={s.iconButton}><Text style={[s.heading,{fontSize:24}]}>＋</Text></Pressable></View>
+  return <View style={s.card}>{props.allAccounts&&<Text style={s.heading}>{row.account.name}</Text>}
     {!row.view.pockets.length&&<Text>Exemples : Courses pour l’alimentation, Internet pour la box.</Text>}
     {row.view.pockets.map(p=>{const f=envelopeFigures(data,p,day),annual=p.budgetFrequency==='yearly'?annualOutlook(data,p,day,legacyAvailable(data,p,day),projectedPay,configured?.dayOfMonth):null;
       const goal=p.budgetFrequency==='goal'?goalProgress(data,p,day,projectedPay,configured?.dayOfMonth):null;
       return <View key={p.id} style={s.entry}><SwipeRow open={swiped===p.id} setOpen={v=>setSwiped(v?p.id:null)} edit={()=>open(p.id)} remove={()=>remove(p)} disabled={saving}>
         <Pressable accessibilityRole="button" accessibilityLabel={'Détails et modification de '+p.name} onPress={()=>open(p.id)} disabled={saving} style={s.txLine}><PocketBadge p={p}/><View style={{flex:1}}><Text style={s.heading}>{p.name}</Text><Text style={s.muted}>{goal?'Objectif · '+formatEUR(goal.target):p.budgetFrequency==='yearly'?'Annuel · '+formatEUR(annual?.reserved??legacyAvailable(data,p,day))+' / '+formatEUR(p.budgetCents??0)+' mis de côté':(p.budgetFrequency?rhythm[p.budgetFrequency]:'Ponctuel')+' · '+formatEUR(f.funded)}</Text><Progress amount={goal?goal.saved:annual?annual.reserved:f.spent} total={goal?goal.target:p.budgetFrequency==='yearly'?p.budgetCents??0:f.funded} color={pocketColor(p)} hidden={props.prefs.hideAmounts}/></View></Pressable>
       </SwipeRow></View>})}
+    <Button label="＋ Ajouter" disabled={saving} onPress={()=>open('new')}/>
     {editor&&(selected||editor==='new')&&<PocketEditor key={editor} {...props} pocket={selected} close={close} startConfirm={deleting} remove={selected?deleteSelected:undefined}/>}
   </View>;
 }
@@ -261,13 +257,13 @@ function Expense(props:Shared){
     {picked&&amount!==null&&amount>Math.max(0,envelopeFigures(props.data,picked,day).left)&&<Text style={s.warn}>Cette dépense dépasse le montant utilisable. Tu peux la noter : le surplus réduit le budget disponible, pas les provisions à venir.</Text>}
     <Button label="Enregistrer la dépense" disabled={saving||!amount||!label.trim()||result.ambiguous} onPress={async()=>{
       if(amount&&await save(r=>recordMatched(r,row.account.id,label,category,amount,day,id.current,choice),'Dépense enregistrée.'))setOpen(false)
-    }}/><Link label="Annuler" disabled={saving} run={()=>setOpen(false)}/></View></FormPanel>;
+    }}/></View></FormPanel>;
 }
 function ConfirmMovementAction({label,detail,saving,act}:{label:string;detail:string;saving:boolean;act:()=>Promise<boolean>}){
   const [confirm,setConfirm]=useState(false);
   return confirm?<BottomSheet title={label} dismissible={!saving} close={()=>setConfirm(false)}><Text>{detail}</Text>
     <Button label="Confirmer" disabled={saving} onPress={async()=>{if(await act())setConfirm(false)}}/>
-    <Link label="Annuler" disabled={saving} run={()=>setConfirm(false)}/></BottomSheet>:
+    </BottomSheet>:
     <Link label={label} disabled={saving} run={()=>setConfirm(true)}/>;
 }
 function MetadataFilter({tx,data,save,saving}: {tx:Transaction}&Shared){
@@ -333,7 +329,7 @@ function HistoryRow({tx,row,day,save,saving,data,done,prefs}:{tx:Transaction;don
  <Text style={s.label}>Règle budgétaire</Text>{!rule&&linkedPlanRule(data,tx)&&<Text style={s.muted}>Automatique : {linkedPlanRule(data,tx)} (prévision)</Text>}<View style={s.chips}>{[undefined,...budgetRules].map(r=><Radio key={r??'none'} label={r??'Automatique'} selected={r===rule} disabled={saving} run={()=>setRule(r)}/>)}</View>
  <CategoryPicker data={data} prefs={prefs} value={category} set={setCategory} saving={saving}/>
  {boundary&&<><Text style={s.label}>{(boundary.event.until??'')>day?'Compter dans la période en cours ?':'Compter dans la période ouverte le '+frenchDate(boundary.day)+' ?'}</Text><Text style={s.muted}>Même jour que la paie, heure inconnue.</Text><View style={s.chips}><Radio label="Oui" selected={inCurrent===true} disabled={saving} run={()=>setInCurrent(true)}/><Radio label="Non · période précédente" selected={inCurrent===false} disabled={saving} run={()=>setInCurrent(false)}/></View></>}
- <Button label="Appliquer le classement" disabled={saving||!!category.trim()&&!validCategory(category.trim())} onPress={async()=>{if(await save(async r=>{await r.saveOperationClassification(tx.id,tx.accountId,day,mayAssign&&which!=='auto'?which:undefined,rule??null,category.trim()||null);if(boundary&&inCurrent!==undefined&&inCurrent!==boundary.inCurrent)await setPaydayExpensePeriod(r,tx.id,tx.accountId,boundary.day,boundary.event.month,day,inCurrent);},'Classement corrigé, aucun nouveau débit.'))done()}}/><Link label="Annuler" run={done}/>
+ <Button label="Appliquer le classement" disabled={saving||!!category.trim()&&!validCategory(category.trim())} onPress={async()=>{if(await save(async r=>{await r.saveOperationClassification(tx.id,tx.accountId,day,mayAssign&&which!=='auto'?which:undefined,rule??null,category.trim()||null);if(boundary&&inCurrent!==undefined&&inCurrent!==boundary.inCurrent)await setPaydayExpensePeriod(r,tx.id,tx.accountId,boundary.day,boundary.event.month,day,inCurrent);},'Classement corrigé, aucun nouveau débit.'))done()}}/>
  {tx.source==='manual'&&<ManualEdit key={tx.id} tx={tx} row={row} data={data} day={day} save={save} saving={saving} initialOpen done={done}/>}
  </View></FormPanel>;
 }
@@ -353,7 +349,7 @@ function SalaryCredit({tx,data,day,save,saving,prefs,initialOpen=false,done}:{tx
  {preview.kind==='historical'?<Text style={s.note}>Association historique uniquement. La paie actuelle, les soldes et les provisions restent inchangés.</Text>:preview.kind==='already'?<Text style={s.note}>Période déjà provisionnée, pas de double réservation.</Text>:preview.kind==='repair'?<><Text style={s.note}>Corrige la date de départ à celle du crédit. Les provisions déjà effectuées sont conservées et les dépenses de la période recalculées.</Text><Text style={s.label}>Disponible après : {formatEUR(preview.available)}</Text></>:<><Text style={s.note}>Renouvelle les pochettes mensuelles sur cette période. Les dépenses après la paie restent comptées ; les débits déjà importés le même jour restent dans la période précédente.</Text>{preview.event?.annual?.map(a=><Text key={a.id}>{data.pockets.find(p=>p.id===a.id)?.name??'Annuel'} : +{formatEUR(a.amount)} mis de côté</Text>)}<Text style={s.label}>Disponible après : {formatEUR(preview.available)}</Text></>}
  </>}{err&&<Text style={s.warn}>{err}</Text>}
  <Button label={preview?.kind==='historical'?'Associer la paie passée':preview?.kind==='repair'?'Confirmer la correction':'Confirmer la paie et les provisions'} disabled={saving||!valid||!preview} onPress={async()=>{if(await save(r=>confirmLinkedSalary(r,tx.id,tx.accountId,day,v),preview?.kind==='historical'?'Paie historique associée.':'Paie associée ; provisions actualisées.'))close()}}/>
- <Link label="Annuler" run={close}/></BottomSheet>:<Link label={linked?'Gérer ma paie et les provisions':'Associer à ma paie'} run={()=>{setAnchor(String(prefs.paydaySchedule?.accountId===tx.accountId?prefs.paydaySchedule.dayOfMonth:Number(tx.date.slice(8))));setOpen(true)}}/>}
+ </BottomSheet>:<Link label={linked?'Gérer ma paie et les provisions':'Associer à ma paie'} run={()=>{setAnchor(String(prefs.paydaySchedule?.accountId===tx.accountId?prefs.paydaySchedule.dayOfMonth:Number(tx.date.slice(8))));setOpen(true)}}/>}
  </View>;
 }
 function LegacyPlans({data,rows,save,saving}:{data:AlfredData;rows:Row[];save:Save;saving:boolean}){
@@ -361,7 +357,7 @@ function LegacyPlans({data,rows,save,saving}:{data:AlfredData;rows:Row[];save:Sa
  if(!old.length)return null;
  return <View style={s.card}><Link label="Anciennes prévisions" run={()=>setOpen(!open)}/>{open&&old.map(({f,paid,choices})=><View key={f.id} style={s.entry}>
  <SwipeRow open={swiped===f.id} setOpen={v=>setSwiped(v?f.id:null)} edit={paid?undefined:()=>{setExpanded(f.id);setEditing(f.id);setLabel(f.label);setAmount(euroInput(-f.amountCents));setDate(f.startDate)}} remove={paid?undefined:()=>confirmAction('Supprimer la prévision ?','Aucun paiement ne sera effacé.',()=>save(r=>r.removeCreated('plan',f.accountId!,f.id),'Prévision supprimée.'))} disabled={saving}><Pressable accessibilityRole="button" accessibilityState={{expanded:expanded===f.id}} onPress={()=>{setSwiped(null);setEditing(null);setExpanded(x=>x===f.id?null:f.id)}} style={s.txLine}><Text style={{flex:1}}>{f.label} · {paid?'Payée':'À payer'}</Text><Text>{formatEUR(-f.amountCents)}</Text></Pressable></SwipeRow>
- {expanded===f.id&&<>{editing===f.id&&!paid?<BottomSheet title="Modifier la prévision" dismissible={!saving} close={()=>setEditing(null)}><Field label="Libellé" value={label} set={setLabel}/><Field label="Montant (€)" value={amount} numeric set={setAmount}/><DateSelector label="Date" value={date} set={setDate} disabled={saving}/><Button label="Enregistrer" disabled={saving||!label.trim()||!readCents(amount)||!isCivilDate(date)} onPress={async()=>{const v=readCents(amount);if(v&&await save(async r=>{const fresh=await r.loadAll(),current=charges(fresh,f.accountId!).find(x=>x.f.id===f.id),a=fresh.accounts.find(x=>x.id===f.accountId);if(!current||current.paid||!a||date<a.openingDate)throw Error('Échéance déjà rapprochée ou date invalide.');await r.updateRecurring({...current.f,label:label.trim(),amountCents:-v,startDate:date,endDate:date})},'Prévision modifiée.'))setEditing(null)}}/><Link label="Annuler" run={()=>setEditing(null)}/></BottomSheet>:paid?<Link label="Dissocier sans supprimer le paiement" disabled={saving} run={()=>confirmAction('Dissocier cette prévision ?','Le paiement réel est conservé.',()=>save(r=>matchCharge(r,f.accountId!,f.id,paid.id,true),'Lien retiré, paiement conservé.'),false)}/>:choices.map(t=><Link key={t.id} disabled={saving} label={'Associer : '+t.label+' · '+t.date} run={()=>confirmAction('Associer cette opération ?',t.label,()=>save(r=>matchCharge(r,f.accountId!,f.id,t.id),'Associé, aucun nouveau débit.'),false)}/>)}</>}
+ {expanded===f.id&&<>{editing===f.id&&!paid?<BottomSheet title="Modifier la prévision" dismissible={!saving} close={()=>setEditing(null)}><Field label="Libellé" value={label} set={setLabel}/><Field label="Montant (€)" value={amount} numeric set={setAmount}/><DateSelector label="Date" value={date} set={setDate} disabled={saving}/><Button label="Enregistrer" disabled={saving||!label.trim()||!readCents(amount)||!isCivilDate(date)} onPress={async()=>{const v=readCents(amount);if(v&&await save(async r=>{const fresh=await r.loadAll(),current=charges(fresh,f.accountId!).find(x=>x.f.id===f.id),a=fresh.accounts.find(x=>x.id===f.accountId);if(!current||current.paid||!a||date<a.openingDate)throw Error('Échéance déjà rapprochée ou date invalide.');await r.updateRecurring({...current.f,label:label.trim(),amountCents:-v,startDate:date,endDate:date})},'Prévision modifiée.'))setEditing(null)}}/></BottomSheet>:paid?<Link label="Dissocier sans supprimer le paiement" disabled={saving} run={()=>confirmAction('Dissocier cette prévision ?','Le paiement réel est conservé.',()=>save(r=>matchCharge(r,f.accountId!,f.id,paid.id,true),'Lien retiré, paiement conservé.'),false)}/>:choices.map(t=><Link key={t.id} disabled={saving} label={'Associer : '+t.label+' · '+t.date} run={()=>confirmAction('Associer cette opération ?',t.label,()=>save(r=>matchCharge(r,f.accountId!,f.id,t.id),'Associé, aucun nouveau débit.'),false)}/>)}</>}
  </View>)}</View>;
 }
 function BankReviews({data,scope,save,saving}:{data:AlfredData;scope:string|null;save:Save;saving:boolean}){
@@ -403,7 +399,7 @@ function MatcherEditor({example,existing,row,data,day,prefs,save,saving,close}:{
  <Link label={test?'Masquer le test':'Tester sur l’historique ('+matching.length+')'} disabled={saving||!draft} run={()=>setTest(!test)}/>
  {test&&<>{matching.slice(0,15).map(t=><View key={t.id} style={s.row}><Text style={{flex:1}}>{frenchDate(t.date)} · {t.label}</Text><Text style={s.amount}>{formatEUR(t.amountCents)}</Text></View>)}{matching.length>15&&<Text style={s.muted}>… et {matching.length-15} autres.</Text>}</>}
  <Button label="Enregistrer" disabled={saving||!draft||!!category.trim()&&!validCategory(category.trim())} onPress={async()=>{if(draft&&await save(r=>r.saveOperationMatcher(draft!,day,apply),'Rapprochement enregistré.'))close()}}/>
- <Link label="Annuler" disabled={saving} run={close}/>
+ 
  </View></FormPanel>;
 }
 function MatchingPage({data,rows,day,prefs,save,saving,scope}:{data:AlfredData;rows:Row[];day:string;prefs:BudgetPrefs;save:Save;saving:boolean;scope:string|null}){
@@ -421,7 +417,7 @@ function MatchingPage({data,rows,day,prefs,save,saving,scope}:{data:AlfredData;r
  {rules.filter(r=>allowed.has(r.accountId)).map(r=><View key={r.id} style={s.entry}><View style={s.row}><View style={{flex:1}}><Text style={s.label}>{r.label}</Text><Text style={s.muted}>{rows.find(x=>x.account.id===r.accountId)?.account.name} · {data.pockets.find(p=>p.id===r.pocketId)?.name??'Sans pochette'}{r.category?' · '+r.category:''}</Text></View><IconAction icon="edit" label={'Modifier '+r.label} disabled={saving} run={()=>setEditing(r)}/><IconAction icon="close" label={'Supprimer '+r.label} color="#f87171" disabled={saving} run={()=>confirmAction('Supprimer ce rapprochement ?','Les opérations déjà classées restent inchangées.',()=>persist(rules.filter(x=>x.id!==r.id)))}/></View><Link label={r.enabled?"Actif · désactiver":"Inactif · activer"} disabled={saving} run={()=>confirmAction(r.enabled?"Désactiver ce rapprochement ?":"Activer ce rapprochement ?",r.label,()=>persist(rules.map(x=>x.id===r.id?{...x,enabled:!x.enabled}:x)),false)}/></View>)}
  </View>
  {suggestions.length>0&&<View style={s.card}><Text style={s.cardTitle}>Récurrences repérées · {suggestions.length}</Text>{suggestions.slice(0,suggestionLimit).map(({example:t,count})=><Pressable key={t.id} accessibilityRole="button" onPress={()=>setExample(t)} style={s.txLine}><View style={{flex:1}}><Text style={s.label}>{t.label}</Text><Text style={s.muted}>{rows.find(x=>x.account.id===t.accountId)?.account.name} · {count} opérations</Text></View><Icon name="plus"/></Pressable>)}{suggestions.length>suggestionLimit&&<Link label="Afficher plus" run={()=>setSuggestionLimit(n=>n+12)}/>}</View>}
- {(prefs.matchingReviewIds??[]).some(id=>data.transactions.some(t=>t.id===id&&allowed.has(t.accountId)))&&<View style={s.card}><Text style={s.cardTitle}>À vérifier</Text>{(prefs.matchingReviewIds??[]).map(id=>{const t=data.transactions.find(x=>x.id===id&&allowed.has(x.accountId));if(!t)return null;return <View key={id} style={s.entry}><Text style={s.label}>{t.label} · {formatEUR(t.amountCents)}</Text>{matchingCandidates(data,t,rules).filter(r=>matcherApplicable(data,t,r)).map(r=><Button key={r.id} label={'Appliquer : '+(data.pockets.find(p=>p.id===r.pocketId)?.name??'Sans pochette')+(r.budgetRule?' · '+r.budgetRule:'')+(r.category?' · '+r.category:'')} disabled={saving} onPress={()=>confirmAction('Confirmer le classement ?',r.label,()=>save(repo=>repo.resolveOperationMatching(id,r.id,day),'Rapprochement confirmé.'),false)}/>)}<Link label="Conserver le classement actuel" disabled={saving} run={()=>confirmAction('Conserver le classement actuel ?',t.label,()=>save(repo=>repo.resolveOperationMatching(id,null,day),'Vérification terminée.'),false)}/></View>})}</View>}
+ {(prefs.matchingReviewIds??[]).some(id=>data.transactions.some(t=>t.id===id&&allowed.has(t.accountId)))&&<View style={s.card}><Text style={s.cardTitle}>À vérifier</Text>{(prefs.matchingReviewIds??[]).map(id=>{const t=data.transactions.find(x=>x.id===id&&allowed.has(x.accountId));if(!t)return null;return <View key={id} style={s.entry}><Text style={s.label}>{t.label} · {formatEUR(t.amountCents)}</Text>{data.pockets.filter(p=>p.accountId===t.accountId&&p.budgetFrequency==='goal'&&!p.archivedAt&&isMatchable(data,t)).map(p=><Button key={'goal:'+p.id} label={'Associer le transfert à '+p.name} disabled={saving} onPress={()=>confirmAction('Confirmer le transfert d’épargne ?',t.label,()=>save(repo=>repo.saveOperationClassification(id,t.accountId,day,p.id,'Épargne',undefined),'Transfert associé.'),false)}/>)}{matchingCandidates(data,t,rules).filter(r=>matcherApplicable(data,t,r)).map(r=><Button key={r.id} label={'Appliquer : '+(data.pockets.find(p=>p.id===r.pocketId)?.name??'Sans pochette')+(r.budgetRule?' · '+r.budgetRule:'')+(r.category?' · '+r.category:'')} disabled={saving} onPress={()=>confirmAction('Confirmer le classement ?',r.label,()=>save(repo=>repo.resolveOperationMatching(id,r.id,day),'Rapprochement confirmé.'),false)}/>)}<Link label="Conserver le classement actuel" disabled={saving} run={()=>confirmAction('Conserver le classement actuel ?',t.label,()=>save(repo=>repo.resolveOperationMatching(id,null,day),'Vérification terminée.'),false)}/></View>})}</View>}
  {choose&&!example&&!editing&&<FormPanel title="Choisir une opération" close={close} saving={saving}><View style={s.card}><TextInput accessibilityLabel="Rechercher un débit" placeholder="Netflix, abonnement…" style={s.input} value={query} onChangeText={v=>{setQuery(v);setLimit(30)}}/>{debits.slice(0,limit).map(t=><Pressable key={t.id} accessibilityRole="button" style={s.txLine} onPress={()=>setExample(t)}><View style={{flex:1}}><Text style={s.label}>{t.label}</Text><Text style={s.muted}>{frenchDate(t.date)} · {rows.find(x=>x.account.id===t.accountId)?.account.name}</Text></View><Text style={s.amount}>{formatEUR(t.amountCents)}</Text></Pressable>)}{!debits.length&&<Text>Aucun débit correspondant.</Text>}{debits.length>limit&&<Link label="Afficher plus" run={()=>setLimit(limit+30)}/>}</View></FormPanel>}
  {currentRow&&(example||editing)&&<MatcherEditor key={editing?.id??example!.id} example={example??undefined} existing={editing??undefined} row={currentRow} data={data} day={day} prefs={prefs} save={save} saving={saving} close={close}/>}
  </>;
@@ -507,7 +503,7 @@ function PayPeriod({row,data,day,save,saving,prefs}:Shared&{prefs:BudgetPrefs}) 
       <Text>{linkedPreview.kind==='repair'?'Corrige la date de départ sur le crédit associé, sans renouveler les provisions.':'Renouvelle les pochettes à la date du crédit associé à ta paie.'}</Text>
       <Text style={s.label}>Disponible après : {formatEUR(linkedPreview.available)}</Text>
       <Button label={linkedPreview.kind==='repair'?'Confirmer la correction':'Confirmer le renouvellement'} disabled={saving||linkedPreview.kind==='already'} onPress={async()=>{if(configured&&linkedCredit&&await save(r=>confirmLinkedSalary(r,linkedCredit.id,accountId,day,configured),'Paie actualisée, solde bancaire inchangé.'))setMode('closed');}}/>
-      <Link label="Annuler" disabled={saving} run={()=>setMode('closed')}/>
+      
     </>:mode==='preview'?<>
       {linkedError&&<Text style={s.note}>Le crédit précédemment associé ne peut pas ouvrir cette période. Associe la nouvelle opération de paie ou confirme une période manuelle.</Text>}
       <Text style={s.label}>Quel mois cette paie finance-t-elle ?</Text>
@@ -525,7 +521,7 @@ function PayPeriod({row,data,day,save,saving,prefs}:Shared&{prefs:BudgetPrefs}) 
       {blocked&&<Text>Cette période ou une plus récente a déjà été confirmée.</Text>}
       <Button label="Confirmer le renouvellement" disabled={saving||blocked||!!err||!(lines.length+dated.length+goals.length)} onPress={async()=>{
         if(await save(r=>r.confirmSalaryPeriod(accountId,day,month,until),'Paie confirmée, provisions mises à jour. Solde bancaire inchangé.'))setMode('closed');
-      }}/><Link label="Annuler" disabled={saving} run={()=>setMode('closed')}/>
+      }}/>
     </>:latest?<>
       <Text>Annuler le renouvellement de {monthLabel(latest.month)} ? Les dépenses restent dans ton historique.</Text>
       <Button label="Oui, annuler le renouvellement" disabled={saving} onPress={async()=>{
@@ -633,7 +629,7 @@ function WeatherSettings({prefs,save,saving,rows}:{prefs:BudgetPrefs;save:Save;s
  {edit&&<BottomSheet title="Paliers de rythme" close={()=>setEdit(false)} dismissible={!saving}>{RHYTHM_LEVELS.map((w,i)=><View key={w.label} style={s.entry}><View style={s.row}><RhythmGauge level={w}/><Text style={{flex:1,fontWeight:'700'}}>{w.label}</Text></View>{i<2?<Text style={s.muted}>{i===0?'Moins de 0 %':'À partir de 0 %'}</Text>:<Field label="À partir de (%)" value={values[i-2]!} set={v=>setValues(old=>old.map((x,j)=>j===i-2?v:x))} numeric/>}</View>)}
  {!valid&&<Text style={s.warn}>Entre quatre seuils strictement croissants, supérieurs à 0 et au plus 1000 %.</Text>}
  <Button label="Enregistrer les paliers" disabled={saving||!valid} onPress={async()=>{if(valid&&await save(r=>saveBudgetPrefs(r,{weatherThresholds:parsed}),'Paliers enregistrés.'))setEdit(false)}}/>
- <Link label="Rétablir les paliers par défaut" disabled={saving} run={()=>setValues(DEFAULT_WEATHER_THRESHOLDS.map(String))}/><Link label="Annuler" run={()=>setEdit(false)} disabled={saving}/></BottomSheet>}
+ <Link label="Rétablir les paliers par défaut" disabled={saving} run={()=>setValues(DEFAULT_WEATHER_THRESHOLDS.map(String))}/></BottomSheet>}
  </View><View style={s.card}><Text style={s.heading}>Confort budgétaire</Text>
  <Text>Le fond de la carte exprime le montant restant par jour, indépendamment du rythme relatif. Le confort peut être connu même sans référence initiale. En mode semaine, le montant et les seuils affichés sont multipliés par sept.</Text>
  <Text style={s.note}>Choisis les seuils adaptés à chaque compte. Ils sont enregistrés en euros par jour et ne changent aucun montant ni aucune réservation.</Text>
@@ -642,13 +638,13 @@ function WeatherSettings({prefs,save,saving,rows}:{prefs:BudgetPrefs;save:Save;s
  {comfortRow&&<BottomSheet title="Paliers de confort" close={()=>setComfortId(null)} dismissible={!saving}><Text style={s.label}>{comfortRow.account.name}</Text>{COMFORT_LEVELS.map((w,i)=><View key={w} style={s.entry}><Text style={s.label}>{w}</Text>{i<2?<Text style={s.muted}>{comfortRange(DEFAULT_COMFORT_THRESHOLDS,'day',i)}</Text>:<Field label="À partir de (€/jour)" value={comfortValues[i-2]!} set={v=>setComfortValues(old=>old.map((x,j)=>j===i-2?v:x))} numeric/>}{i>=2&&comfortUnit==='week'&&comfortValid&&<Text style={s.muted}>{formatEUR(rhythmRate(comfortParsed[i-2]!,'week'))} / sem.</Text>}</View>)}
  {!comfortValid&&<Text style={s.warn}>Entre quatre seuils en euros strictement croissants et positifs (deux décimales au plus, maximum 1 000 000 € par jour).</Text>}
  <Button label="Enregistrer les paliers" disabled={saving||!comfortValid} onPress={async()=>{if(comfortValid&&await save(r=>saveAccountComfortThresholds(r,comfortRow.account.id,comfortParsed),'Paliers de confort enregistrés.'))setComfortId(null)}}/>
- <Link label="Rétablir les paliers par défaut" disabled={saving} run={()=>setComfortValues(DEFAULT_COMFORT_THRESHOLDS.map(euroInput))}/><Link label="Annuler" run={()=>setComfortId(null)} disabled={saving}/></BottomSheet>}
+ <Link label="Rétablir les paliers par défaut" disabled={saving} run={()=>setComfortValues(DEFAULT_COMFORT_THRESHOLDS.map(euroInput))}/></BottomSheet>}
  </View></>;
 }
 function DailyGoalSettings({prefs,save,saving}:{prefs:BudgetPrefs;save:Save;saving:boolean}){
  const [edit,setEdit]=useState(false),[goal,setGoal]=useState(String(prefs.dailyGoalEuros));
  const value=Number(goal),valid=/^\d+$/.test(goal.trim())&&Number.isSafeInteger(value)&&value>=0&&Number.isSafeInteger(value*100);
- return <View style={s.card}><Text style={s.cardTitle}>Objectif quotidien</Text><Text style={s.amount}>{prefs.dailyGoalEuros?prefs.dailyGoalEuros+' €/j':'Non défini'}</Text>{edit?<BottomSheet title="Objectif quotidien" close={()=>setEdit(false)} dismissible={!saving}><Field label="Montant en euros (0 = désactivé)" numeric value={goal} set={setGoal}/><Button label="Enregistrer" disabled={saving||!valid} onPress={async()=>{if(await save(r=>saveBudgetPrefs(r,{dailyGoalEuros:value}),'Objectif enregistré.'))setEdit(false)}}/><Link label="Annuler" run={()=>setEdit(false)}/></BottomSheet>:<IconAction icon="edit" label="Modifier l’objectif" run={()=>{setGoal(String(prefs.dailyGoalEuros));setEdit(true)}}/>}</View>;
+ return <View style={s.card}><Text style={s.cardTitle}>Objectif quotidien</Text><Text style={s.amount}>{prefs.dailyGoalEuros?prefs.dailyGoalEuros+' €/j':'Non défini'}</Text>{edit?<BottomSheet title="Objectif quotidien" close={()=>setEdit(false)} dismissible={!saving}><Field label="Montant en euros (0 = désactivé)" numeric value={goal} set={setGoal}/><Button label="Enregistrer" disabled={saving||!valid} onPress={async()=>{if(await save(r=>saveBudgetPrefs(r,{dailyGoalEuros:value}),'Objectif enregistré.'))setEdit(false)}}/></BottomSheet>:<IconAction icon="edit" label="Modifier l’objectif" run={()=>{setGoal(String(prefs.dailyGoalEuros));setEdit(true)}}/>}</View>;
 }
 function SalaryPanel({data,rows,day,save,saving,prefs}:{data:AlfredData;rows:Row[];day:string;save:Save;saving:boolean;prefs:BudgetPrefs}){
   const salary=data.salary,[edit,setEdit]=useState(false),[id,setId]=useState(''),[amount,setAmount]=useState(''),[payDay,setPayDay]=useState('');
@@ -659,7 +655,7 @@ function SalaryPanel({data,rows,day,save,saving,prefs}:{data:AlfredData;rows:Row
       <Field label="Salaire net mensuel moyen (€)" value={amount} numeric set={setAmount}/><DateSelector label="Jour habituel de paie (1–31)" mode="day" value={payDay} set={setPayDay} disabled={saving}/><Text style={s.note}>31 = dernier jour du mois. Associe la paie réelle dans Opérations.</Text>
       <Text style={s.note}>Estimation uniquement.</Text>
       <Button label="Enregistrer ma paie" disabled={saving||v===null||!rows.some(r=>r.account.id===id)||!dayValid} onPress={async()=>{if(v!==null&&await save(async r=>{const current=budgetPrefs(await r.getPreferencesJson()).paydaySchedule;await r.setSalary({accountId:id,monthlyCents:v});await saveBudgetPrefs(r,{paydaySchedule:{accountId:id,dayOfMonth:nDay,...(current?.accountId===id&&current.linkedCreditId?{linkedCreditId:current.linkedCreditId}:{})}})},'Réglages de paie enregistrés.'))setEdit(false)}}/>
-      <Link label="Annuler" disabled={saving} run={()=>setEdit(false)}/></BottomSheet>:
+      </BottomSheet>:
       <Link label={salary?'Modifier les réglages de paie':'Configurer ma paie'} disabled={saving} run={()=>{setId(receiver?.account.id??(rows.length===1?rows[0]!.account.id:''));setAmount(salary?euroInput(salary.monthlyCents):'');setPayDay(prefs.paydaySchedule&&prefs.paydaySchedule.accountId===salary?.accountId?String(prefs.paydaySchedule.dayOfMonth):'');setEdit(true)}}/>}
     {receiver&&salary&&!edit&&<>
       <PayPeriod key={receiver.account.id} row={receiver} data={data} day={day} save={save} saving={saving} prefs={prefs}/>
@@ -688,7 +684,7 @@ function Transfers({row,data,day,save,saving,rows}:Shared&{rows:Row[]}) {
         {preview.sourceFree<0&&<Text accessibilityRole="alert" style={s.warn}>Le budget disponible deviendra négatif : {formatEUR(preview.sourceFree)}. Tu peux enregistrer quand même.</Text>}</>}
       {!!problem&&<Text accessibilityRole="alert" style={s.warn}>{problem}</Text>}
       <Button label="Enregistrer un virement déjà effectué" disabled={saving||!preview} onPress={async()=>{if(preview&&await save(r=>bookTransfer(r,t,day),'Virement noté sur les deux comptes. Aucun ordre bancaire envoyé.'))setForm(false);}}/>
-      <Link label="Annuler" disabled={saving} run={()=>setForm(false)}/></BottomSheet>:options.length?
+      </BottomSheet>:options.length?
       <Link label="Noter un virement depuis ce compte" disabled={saving} run={()=>{key.current=newId('transfer');setDest('');setLabel('');setAmount('');setForm(true);}}/>:
       <Text style={s.note}>Ajoute un deuxième compte en euros pour noter un virement.</Text>}
     {history.map(x=><View key={x.id} style={s.entry}><Text style={s.label}>{x.label} · {formatEUR(x.fromAccountId===source.id?-x.amountCents:x.amountCents)}</Text>
@@ -712,7 +708,7 @@ function SavingsBook({row,data,day,save,saving}:Shared){
      <DateSelector label="Date d’effet du taux" value={from} set={setFrom} disabled={saving}/>
      <Text style={s.note}>Le 1er ou le 16. Une date déjà enregistrée est corrigée ; les autres restent inchangées.</Text>
      <Button label="Enregistrer le taux" disabled={saving||bps===null||bps>10000||!dateOK} onPress={async()=>{if(bps!==null&&await save(r=>saveBookRate(r,a.id,from,bps),'Taux enregistré.'))setEdit(false)}}/>
-     <Link label="Annuler" disabled={saving} run={()=>setEdit(false)}/></BottomSheet>:<Link label="Ajouter ou corriger un taux" disabled={saving} run={()=>{setRate('');setFrom(quinzaineStart(day));setEdit(true)}}/>}
+     </BottomSheet>:<Link label="Ajouter ou corriger un taux" disabled={saving} run={()=>{setRate('');setFrom(quinzaineStart(day));setEdit(true)}}/>}
    {a.savingsRules.length===0?<Text>Renseigne un taux pour obtenir une estimation.</Text>:<>
      <Text style={s.heading}>Simuler l’année prochaine</Text>
      <Field label="Versement mensuel simulé (€)" numeric value={amount} set={setAmount}/>
@@ -727,7 +723,7 @@ function SavingsBook({row,data,day,save,saving}:Shared){
 function ManualCredit({row,day,save,saving}:Shared){
  const [open,setOpen]=useState(false),[name,setName]=useState(''),[amount,setAmount]=useState(''),[date,setDate]=useState(day),id=useRef(''),v=readCents(amount);
  return open?<FormPanel title="Revenu reçu" close={()=>setOpen(false)} saving={saving}><View style={s.card}><Field label="Libellé" value={name} set={setName}/><Field label="Montant (€)" numeric value={amount} set={setAmount}/><DateSelector label="Date" value={date} set={setDate} disabled={saving}/>
- <Button label="Enregistrer" disabled={saving||!v||!name.trim()||!isCivilDate(date)||date<row.account.openingDate||date>day} onPress={async()=>{if(v&&await save(r=>recordManualCredit(r,row.account.id,name,v,date,day,id.current),'Revenu enregistré.'))setOpen(false)}}/><Link label="Annuler" run={()=>setOpen(false)}/></View></FormPanel>:
+ <Button label="Enregistrer" disabled={saving||!v||!name.trim()||!isCivilDate(date)||date<row.account.openingDate||date>day} onPress={async()=>{if(v&&await save(r=>recordManualCredit(r,row.account.id,name,v,date,day,id.current),'Revenu enregistré.'))setOpen(false)}}/></View></FormPanel>:
  <Button label="Noter un revenu" disabled={saving} onPress={()=>{id.current=newId('credit');setName('');setAmount('');setDate(day);setOpen(true)}}/>;
 }
 function ManualEdit({tx,day,save,saving,initialOpen=false,done}:Shared&{tx:Transaction;initialOpen?:boolean;done?:()=>void}){
@@ -738,7 +734,7 @@ function ManualEdit({tx,day,save,saving,initialOpen=false,done}:Shared&{tx:Trans
  {!locked&&<><Field label="Montant (€)" numeric value={amount} set={setAmount}/><DateSelector label="Date" value={date} set={setDate} disabled={saving}/></>}
  {locked&&<Text style={s.note}>Dissocie la pochette/prévision pour modifier date ou montant.</Text>}
  <Button label="Enregistrer" disabled={saving||v===null||!v||!name.trim()||!isCivilDate(date)||date>day} onPress={async()=>{if(v!==null&&await save(r=>editManualOperation(r,tx.id,name,category,v,date,day),'Opération modifiée.')){setOpen(false);done?.()}}}/>
- <Link label="Annuler" run={()=>{setOpen(false);done?.()}}/></View>:initialOpen?null:<Link label="Modifier l’opération" run={()=>{setName(tx.label);setCategory(tx.categoryId??'');setAmount(euroInput(Math.abs(tx.amountCents)));setDate(tx.date);setOpen(true)}}/>;
+ </View>:initialOpen?null:<Link label="Modifier l’opération" run={()=>{setName(tx.label);setCategory(tx.categoryId??'');setAmount(euroInput(Math.abs(tx.amountCents)));setDate(tx.date);setOpen(true)}}/>;
 }
 const signedInputCents=(x:string,sign:number)=>{const a=readCents(x);return a===null?null:a*Math.sign(sign)};
 function FlowEditor({data,rows,day,save,saving,existing,close}:{data:AlfredData;rows:Row[];day:string;save:Save;saving:boolean;existing?:RecurringForecast;close:()=>void}){
@@ -753,13 +749,13 @@ function FlowEditor({data,rows,day,save,saving,existing,close}:{data:AlfredData;
  <Field label="Libellé" value={name} set={setName}/><Field label="Montant (€)" numeric value={value} set={setValue}/><DateSelector label="Date" value={start} set={setStart} disabled={saving}/>
  <View style={s.chips}><Radio label="Ponctuel" selected={!repeat} disabled={saving} run={()=>setRepeat(false)}/><Radio label="Mensuel / mois choisis" selected={repeat} disabled={saving} run={()=>setRepeat(true)}/></View>
  {repeat&&<><DateSelector label="Fin (facultative)" value={end} set={setEnd} min={isCivilDate(start)?start:undefined} optional disabled={saving}/><Text style={s.muted}>Mois actifs · aucun choix = tous</Text><View style={s.chips}>{['Jan','Fév','Mar','Avr','Mai','Juin','Juil','Août','Sep','Oct','Nov','Déc'].map((m,i)=><Radio key={m} label={m} selected={months.includes(i+1)} disabled={saving} run={()=>setMonths(x=>x.includes(i+1)?x.filter(n=>n!==i+1):[...x,i+1])}/>)}</View></>}
- <Button label="Enregistrer" disabled={saving||!ok} onPress={async()=>{if(ok&&await save(r=>saveCashflow(r,f,!!existing),'Prévision enregistrée.'))close()}}/><Link label="Annuler" run={close}/></BottomSheet>;
+ <Button label="Enregistrer" disabled={saving||!ok} onPress={async()=>{if(ok&&await save(r=>saveCashflow(r,f,!!existing),'Prévision enregistrée.'))close()}}/></BottomSheet>;
 }
 function FlowOccurrence({o,data,day,save,saving,prefs}:{o:ForecastOccurrence;data:AlfredData;day:string;save:Save;saving:boolean;prefs:BudgetPrefs}){
  const [open,setOpen]=useState(false),[selected,setSelected]=useState(''),linked=linkedFlow(data,o),choices=matchingCashflowCredits(data,o,day,prefs.paydaySchedule?.linkedCreditId);
  return <View style={s.entry}><View style={s.row}><Text>{frenchDate(o.date)} · {linked?'Rapprochée':o.date<day?'En retard':'Prévue'}</Text><Text style={s.amount}>{formatEUR(o.amountCents)}</Text></View>
  {linked?<><Text style={s.muted}>{linked.label} · {frenchDate(linked.date)}</Text><ConfirmMovementAction label="Dissocier" detail="Conserver l’opération réelle, rétablir la prévision ?" saving={saving} act={()=>save(r=>linkCashflow(r,o.id,linked.id,day,prefs.paydaySchedule?.linkedCreditId,true),'Rapprochement retiré.')}/></>:
- choices.length?<>{open?<BottomSheet title="Rapprocher la prévision" close={()=>setOpen(false)} dismissible={!saving}><Text style={s.muted}>Même montant et compte, sans pochette. Choisis l’opération réelle.</Text>{choices.map(t=><Radio key={t.id} label={t.label+' · '+frenchDate(t.date)} selected={selected===t.id} disabled={saving} run={()=>setSelected(t.id)}/>)}<Button label="Confirmer le rapprochement" disabled={saving||!selected} onPress={async()=>{if(await save(r=>linkCashflow(r,o.id,selected,day,prefs.paydaySchedule?.linkedCreditId),'Rapprochée, aucun mouvement ajouté.'))setOpen(false)}}/><Link label="Annuler" run={()=>setOpen(false)}/></BottomSheet>:<Link label="Rapprocher" run={()=>setOpen(true)}/>}</>:null}
+ choices.length?<>{open?<BottomSheet title="Rapprocher la prévision" close={()=>setOpen(false)} dismissible={!saving}><Text style={s.muted}>Même montant et compte, sans pochette. Choisis l’opération réelle.</Text>{choices.map(t=><Radio key={t.id} label={t.label+' · '+frenchDate(t.date)} selected={selected===t.id} disabled={saving} run={()=>setSelected(t.id)}/>)}<Button label="Confirmer le rapprochement" disabled={saving||!selected} onPress={async()=>{if(await save(r=>linkCashflow(r,o.id,selected,day,prefs.paydaySchedule?.linkedCreditId),'Rapprochée, aucun mouvement ajouté.'))setOpen(false)}}/></BottomSheet>:<Link label="Rapprocher" run={()=>setOpen(true)}/>}</>:null}
  </View>;
 }
 function PlannedFlows({data,rows,day,save,saving,prefs}:{data:AlfredData;rows:Row[];day:string;save:Save;saving:boolean;prefs:BudgetPrefs}){
@@ -792,7 +788,7 @@ function Outlook({data,day,save,saving,prefs,onPlans,account}:{data:AlfredData;d
  let projected:ReturnType<typeof portfolioOutlook>=[],err='';try{projected=portfolioOutlook(data,day,prefs.forecastHorizonMonths,prefs.paydaySchedule).map(m=>{const rows=account?m.rows.filter(r=>r.id===account):m.rows;return {...m,rows,available:rows.reduce((n,r)=>n+r.available,0)}})}catch{err='Prévision indisponible.'}
  return <View style={s.card}><Text style={s.cardTitle}>Prévisionnel · disponible estimé</Text>{account&&!data.accounts.some(a=>a.id===account&&!a.excludedFromBudget&&!isSavingsAccount(a))&&<Text style={s.muted}>Ce compte est hors budget mensuel.</Text>}
  <Link label={'Horizon : '+prefs.forecastHorizonMonths+' mois'} disabled={saving} run={()=>{setHorizon(String(prefs.forecastHorizonMonths));setCustom(true)}}/>{custom&&<BottomSheet title="Horizon du prévisionnel" close={()=>setCustom(false)} dismissible={!saving}><View style={s.chips}>{[3,6,12,24].map(x=><Radio key={x} label={x+' m'} selected={x===n} disabled={saving} run={()=>setHorizon(String(x))}/>)}</View>
- <Field label="Nombre de mois (1–24)" numeric value={horizon} set={setHorizon}/><Button label="Appliquer" disabled={saving||!valid} onPress={async()=>{if(await save(r=>saveBudgetPrefs(r,{forecastHorizonMonths:n}),'Horizon enregistré.'))setCustom(false)}}/><Link label="Annuler" disabled={saving} run={()=>setCustom(false)}/></BottomSheet>}
+ <Field label="Nombre de mois (1–24)" numeric value={horizon} set={setHorizon}/><Button label="Appliquer" disabled={saving||!valid} onPress={async()=>{if(await save(r=>saveBudgetPrefs(r,{forecastHorizonMonths:n}),'Horizon enregistré.'))setCustom(false)}}/></BottomSheet>}
  {!prefs.hideAmounts&&!!projected.length&&<ForecastChart values={projected.map(m=>m.available)} light={!!prefs.lightTheme}/>}
  {projected.map(m=><View key={m.month} style={s.listItem}><Pressable accessibilityRole="button" accessibilityState={{expanded:open===m.month}} onPress={()=>setOpen(x=>x===m.month?'':m.month)} style={s.txLine}><Text style={{flex:1}}>{budgetMonthLabel(m.month+'-01',null)}</Text><Text style={[s.amount,m.available<0&&{color:'#f87171'}]}>{formatEUR(m.available)}</Text><Text>›</Text></Pressable>{open===m.month&&m.rows.map(r=><View key={r.id} style={s.row}><Text>{r.name}</Text><Text style={s.amount}>{formatEUR(r.available)}{r.extra?' · prév. '+formatEUR(r.extra):''}</Text></View>)}</View>)}
  {!!err&&<Text style={s.warn}>{err}</Text>}
@@ -812,7 +808,7 @@ function MonthlyAnalysis({data,day,prefs,account}:{data:AlfredData;day:string;pr
 function DisplaySettings({profile,save,saving}:{profile:UiProfile;save:Save;saving:boolean}){
  const [edit,setEdit]=useState(false),[draft,setDraft]=useState(profile);
  const set=(patch:Partial<Pick<UiProfile,'theme'|'hideAmounts'|'hideNavLabels'|'recent'>>)=>setDraft(old=>({...old,...patch}));
- return <View style={s.card}><Text style={s.cardTitle}>Affichage</Text><Text style={s.muted}>{profile.theme==="dark"?"Sombre":profile.theme==="light"?"Clair":"Système"} · {profile.recent} transactions récentes</Text><Link label="Modifier l’affichage" run={()=>{setDraft(profile);setEdit(true)}} disabled={saving}/>{edit&&<BottomSheet title="Affichage" close={()=>setEdit(false)} dismissible={!saving}><View style={s.chips}>{([['dark','Sombre'],['light','Clair'],['system','Système']] as const).map(([x,label])=><Radio key={x} label={label} selected={draft.theme===x} disabled={saving} run={()=>set({theme:x})}/>)}</View><Toggle label="Masquer les montants" selected={draft.hideAmounts} disabled={saving} run={()=>set({hideAmounts:!draft.hideAmounts})}/><Toggle label="Masquer les libellés de navigation" selected={draft.hideNavLabels} disabled={saving} run={()=>set({hideNavLabels:!draft.hideNavLabels})}/><Text style={s.label}>Nombre de transactions récentes</Text><View style={s.chips}>{Array.from({length:10},(_,i)=>i+1).map(n=><Radio key={n} label={String(n)} selected={draft.recent===n} disabled={saving} run={()=>set({recent:n})}/>)}</View><Button label="Appliquer" disabled={saving} onPress={async()=>{if(await save(r=>saveBudgetPrefs(r,{uiProfile:draft}),'Affichage enregistré.'))setEdit(false)}}/><Link label="Annuler" run={()=>setEdit(false)} disabled={saving}/></BottomSheet>}</View>;
+ return <View style={s.card}><Text style={s.cardTitle}>Affichage</Text><Text style={s.muted}>{profile.theme==="dark"?"Sombre":profile.theme==="light"?"Clair":"Système"} · {profile.recent} transactions récentes</Text><Link label="Modifier l’affichage" run={()=>{setDraft(profile);setEdit(true)}} disabled={saving}/>{edit&&<BottomSheet title="Affichage" close={()=>setEdit(false)} dismissible={!saving}><View style={s.chips}>{([['dark','Sombre'],['light','Clair'],['system','Système']] as const).map(([x,label])=><Radio key={x} label={label} selected={draft.theme===x} disabled={saving} run={()=>set({theme:x})}/>)}</View><Toggle label="Masquer les montants" selected={draft.hideAmounts} disabled={saving} run={()=>set({hideAmounts:!draft.hideAmounts})}/><Toggle label="Masquer les libellés de navigation" selected={draft.hideNavLabels} disabled={saving} run={()=>set({hideNavLabels:!draft.hideNavLabels})}/><Text style={s.label}>Nombre de transactions récentes</Text><View style={s.chips}>{Array.from({length:10},(_,i)=>i+1).map(n=><Radio key={n} label={String(n)} selected={draft.recent===n} disabled={saving} run={()=>set({recent:n})}/>)}</View><Button label="Appliquer" disabled={saving} onPress={async()=>{if(await save(r=>saveBudgetPrefs(r,{uiProfile:draft}),'Affichage enregistré.'))setEdit(false)}}/></BottomSheet>}</View>;
 }
 async function patchCurrentAccount(r:LiveRepository,id:string,patch:Partial<AlfredData['accounts'][number]>){const fresh=(await r.loadAll()).accounts.find(a=>a.id===id);if(!fresh)throw Error('Compte introuvable.');await r.updateAccount({...fresh,...patch});}
 function AccountDisplay({row,data,save,saving,prefs}:Shared&{prefs:BudgetPrefs}){

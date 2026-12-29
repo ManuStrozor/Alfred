@@ -292,10 +292,17 @@ export function savingsRhythmAdjustment(data:AlfredData,accountId:string,day:str
  let extra=0;
  const explicitDebits=new Set<string>(),explicitCredits=new Set<string>();
  for(const t of data.transactions){
-  if(!eligible(t)||operationRules[t.id]!=='Épargne'||t.id===schedule?.linkedCreditId||t.payConfirmed||t.forecastOccurrenceId)continue;
+  if(!eligible(t)||(operationRules[t.id]!=='Épargne'&&!t.pocketAssignments.some(a=>a.goalTransfer))||t.id===schedule?.linkedCreditId||t.payConfirmed||t.forecastOccurrenceId)continue;
   if(t.amountCents<0){
    // Assigned cents can already have released a pocket reserve; never add them twice.
-   const assigned=t.pocketAssignments.reduce((n,a)=>assertCents(n+Math.max(0,a.amountCents)),0);
+   const assigned=t.pocketAssignments.reduce((n,a)=>{
+    if(!a.goalTransfer)return assertCents(n+Math.max(0,a.amountCents));
+    const p=data.pockets.find(p=>p.id===a.pocketId);if(!p)return n;
+    // Compare the remaining virtual reserve before/after this linked transfer; its unreserved part is extra saving, not consumption.
+    const before=data.transactions.filter(x=>x.date<t.date||x.date===t.date&&x.id<t.id||!x.pocketAssignments.some(z=>z.goalTransfer&&z.pocketId===p.id));
+    const left=envelopeFigures({...data,transactions:before},p,t.date).left,after=envelopeFigures({...data,transactions:[...before,t]},p,t.date).left;
+    return assertCents(n+Math.min(a.amountCents,Math.max(0,left-after)));
+   },0);
    const free=Math.max(0,-t.amountCents-assigned);
    extra=assertCents(extra+free);
    explicitDebits.add(t.date+':'+(-t.amountCents));

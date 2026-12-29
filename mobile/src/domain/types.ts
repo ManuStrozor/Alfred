@@ -126,6 +126,7 @@ export type TransactionStatus = 'pending' | 'booked';
 export interface PocketAssignment {
   pocketId: string;
   amountCents: Cents; // positif, part de la dépense imputée à la pochette
+  goalTransfer?: boolean; // transfert d’épargne confirmé et associé, distinct des anciennes dépenses
 }
 
 export interface Transaction {

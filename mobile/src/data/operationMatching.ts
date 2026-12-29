@@ -60,8 +60,8 @@ export function classifyMatched(d:AlfredData,t:Transaction,r:OperationMatcher,da
  if(!isMatchable(d,t)||!matcherApplicable(d,t,r)||t.pocketAssignments.length>1)throw Error('Rapprochement incompatible.');
  const pocket=d.pockets.find(p=>p.id===r.pocketId);
  const already=t.pocketAssignments[0]?.pocketId===r.pocketId?(t.pocketAssignments[0]?.amountCents??0):0;
- const part=pocket?.budgetFrequency==='goal'?Math.min(-t.amountCents,Math.max(0,envelopeFigures(d,pocket,day).left+already)):-t.amountCents;
- return {...t,categoryId:r.category??t.categoryId,pocketAssignments:pocket&&part>0?[{pocketId:pocket.id,amountCents:part}]:[]};
+ const part=-t.amountCents;
+ return {...t,categoryId:r.category??t.categoryId,pocketAssignments:pocket&&part>0?[{pocketId:pocket.id,amountCents:part,...(pocket.budgetFrequency==='goal'?{goalTransfer:true}:{})}]:[]};
 }
 export function suggestedMatches(d:AlfredData,rules:OperationMatcher[]){
  const groups=new Map<string,Transaction[]>();

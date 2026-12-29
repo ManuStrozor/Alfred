@@ -3,7 +3,7 @@ import {ActivityIndicator,Animated,Modal,PanResponder,Easing} from 'react-native
 import {createSheetStack} from './sheetStack';
 import {KeyboardScroll} from './KeyboardScroll';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
-import {Text,View,Pressable,usePresentation} from './nativeTheme';
+import {Text,View,Pressable,TextInput,usePresentation} from './nativeTheme';
 
 export type AlertKind='notice'|'error'|'progress';
 type Choice={text:string;style?:'default'|'cancel'|'destructive';onPress?:()=>void;selected?:boolean};
@@ -14,7 +14,7 @@ let present:((message:Message)=>void)|undefined;
 export function showAlfredMessage(title:string,message:string,choices:Choice[]=[{text:'Fermer',style:'cancel'}]){
  present?.({title,message,choices});
 }
-type SheetProps={title?:string;children:ReactNode;close:()=>void;dismissible?:boolean};
+type SheetProps={title?:string;editableTitle?:{value:string;set:(v:string)=>void;placeholder:string};children:ReactNode;close:()=>void;dismissible?:boolean};
 type SheetEntry=SheetProps&{id:number};
 let nextSheetId=0;
 const sheetStore=()=>createSheetStack<SheetEntry>();
@@ -39,17 +39,20 @@ function SheetOutlet({store}:{store:ReturnType<typeof sheetStore>}){
   <View style={{flex:1}}>{entries.map(e=><SheetLayer key={e.id} {...e} active={e.id===top.id} dismiss={dismiss}/>)}</View>
  </Modal>;
 }
-function SheetLayer({title,children,close,dismissible=true,active,dismiss}:SheetProps&{active:boolean;dismiss:React.RefObject<(()=>void)|null>}){
+function SheetLayer({title,editableTitle,children,close,dismissible=true,active,dismiss}:SheetProps&{active:boolean;dismiss:React.RefObject<(()=>void)|null>}){
  const {reduceMotion}=usePresentation(),insets=useSafeAreaInsets(),offset=useRef(new Animated.Value(400)).current;
+ const titleRef=useRef<React.ElementRef<typeof import('react-native').TextInput>>(null);
  const closing=useRef(false),latest=useRef({close,dismissible,reduceMotion});latest.current={close,dismissible,reduceMotion};
  const finish=()=>{if(!latest.current.dismissible||closing.current)return;closing.current=true;
-  Animated.timing(offset,{toValue:700,duration:latest.current.reduceMotion?0:170,easing:Easing.in(Easing.quad),useNativeDriver:true}).start(({finished})=>{if(finished)latest.current.close();else closing.current=false});};
+  Animated.timing(offset,{toValue:700,duration:latest.current.reduceMotion?0:170,easing:Easing.in(Easing.quad),useNativeDriver:false}).start(({finished})=>{if(finished)latest.current.close();else closing.current=false});};
  useEffect(()=>{if(!active)return;dismiss.current=finish;closing.current=false;
   Animated.timing(offset,{toValue:0,duration:reduceMotion?0:230,easing:Easing.out(Easing.cubic),useNativeDriver:true}).start();
   return ()=>{if(dismiss.current===finish)dismiss.current=null;};
  },[active,reduceMotion]);
  const pan=useRef(PanResponder.create({
-  onMoveShouldSetPanResponder:(_,g)=>latest.current.dismissible&&g.dy>8&&Math.abs(g.dy)>Math.abs(g.dx),
+  onMoveShouldSetPanResponderCapture:(_,g)=>latest.current.dismissible&&g.dy>8&&Math.abs(g.dy)>Math.abs(g.dx),
+  onPanResponderGrant:()=>{offset.stopAnimation();},
+  onPanResponderTerminationRequest:()=>false,
   onPanResponderMove:(_,g)=>offset.setValue(Math.max(0,g.dy)),
   onPanResponderRelease:(_,g)=>{if(g.dy>80||g.dy>25&&g.vy>.9)finish();else Animated.spring(offset,{toValue:0,useNativeDriver:true}).start();},
   onPanResponderTerminate:()=>Animated.spring(offset,{toValue:0,useNativeDriver:true}).start(),
@@ -58,8 +61,7 @@ function SheetLayer({title,children,close,dismissible=true,active,dismiss}:Sheet
     <Pressable accessibilityRole="button" accessibilityLabel="Fermer le panneau" disabled={!dismissible} onPress={finish} style={{position:'absolute',top:0,left:0,right:0,bottom:0,backgroundColor:'rgba(0,0,0,0.58)'}}/>
     <Animated.View style={{transform:[{translateY:offset}],maxHeight:'88%'}}>
      <View accessibilityViewIsModal style={{backgroundColor:'#242435',borderTopLeftRadius:28,borderTopRightRadius:28,borderWidth:1,borderColor:'#3e3d50',maxHeight:'100%',paddingHorizontal:20,paddingBottom:Math.max(20,insets.bottom+12),gap:12}}>
-      <View {...pan.panHandlers} style={{height:32,alignItems:'center',justifyContent:'center'}}><View style={{width:36,height:4,borderRadius:3,backgroundColor:'#64647d'}}/></View>
-      {!!title&&<Text accessibilityRole="header" style={{fontWeight:'700',fontSize:21,textAlign:'center'}}>{title}</Text>}
+      <View {...pan.panHandlers} style={{gap:4}}><View style={{height:24,alignItems:'center',justifyContent:'center'}}><View style={{width:36,height:4,borderRadius:3,backgroundColor:'#64647d'}}/></View><View style={{flexDirection:'row',alignItems:'center',gap:10,minHeight:44}}>{dismissible&&<Pressable accessibilityRole="button" accessibilityLabel="Fermer le panneau" onPress={finish} style={{width:44,height:44,borderRadius:22,alignItems:'center',justifyContent:'center',backgroundColor:'#222238'}}><Text style={{fontSize:27}}>×</Text></Pressable>}{editableTitle?<><TextInput ref={titleRef} accessibilityLabel={editableTitle.placeholder} placeholder={editableTitle.placeholder} value={editableTitle.value} onChangeText={editableTitle.set} editable={dismissible} style={{flex:1,fontWeight:'700',fontSize:21,minHeight:44}}/><Pressable accessibilityRole="button" accessibilityLabel="Modifier le nom" onPress={()=>titleRef.current?.focus()} style={{minWidth:44,minHeight:44,justifyContent:'center',alignItems:'center'}}><Text style={{fontSize:20}}>✎</Text></Pressable></>:!!title&&<Text accessibilityRole="header" style={{flex:1,fontWeight:'700',fontSize:21}}>{title}</Text>}</View></View>
       <KeyboardScroll keyboardShouldPersistTaps="handled" style={{flexGrow:0,flexShrink:1}} contentContainerStyle={{gap:12,paddingBottom:4}}>{children}</KeyboardScroll>
      </View>
     </Animated.View>
@@ -86,6 +88,6 @@ export function AlfredMessageHost({feedback}:{feedback?:ReactNode}){
  const close=()=>{if(latch.current)return;latch.current=true;setDialog(null);};
  return <BottomSheet key={dialog.title} title={dialog.title} close={close}>
   {!!dialog.message&&<Text style={{textAlign:'center',lineHeight:22}}>{dialog.message}</Text>}
-  {dialog.choices.map((choice,i)=><SheetButton key={i} text={choice.text} destructive={choice.style==='destructive'} selected={choice.selected} run={()=>{if(latch.current)return;close();choice.onPress?.();}}/>)}
+  {dialog.choices.filter(choice=>choice.style!=='cancel'||!!choice.onPress).map((choice,i)=><SheetButton key={i} text={choice.text} destructive={choice.style==='destructive'} selected={choice.selected} run={()=>{if(latch.current)return;close();choice.onPress?.();}}/>)}
  </BottomSheet>;
 }

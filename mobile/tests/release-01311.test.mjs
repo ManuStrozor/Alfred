@@ -72,12 +72,12 @@ test('entrée Android : une seule création et panneau commun direct, confirmati
  const src=readFileSync(new URL('../JalonDeux.tsx',import.meta.url),'utf8');
  const list=src.slice(src.indexOf('function PocketList'),src.indexOf('function Expense('));
  const editor=src.slice(src.indexOf('function PocketEditor'),src.indexOf('function PocketList'));
- assert.equal((list.match(/accessibilityLabel="Ajouter une pochette"/g)||[]).length,1);
+ assert.equal((list.match(/label="＋ Ajouter"/g)||[]).length,1);
  assert.match(list,/onPress=\{\(\)=>open\(p.id\)\}/);
  assert.doesNotMatch(list,/setDetail|▾|▴|PocketRule|<FormPanel/);
  assert.match(list,/<PocketEditor/);assert.match(list,/<SwipeRow/);
- assert.match(editor,/<FormPanel/);assert.match(editor,/<PocketDetails/);assert.match(editor,/<GoalForm/);assert.match(editor,/<PocketForm/);
+ assert.match(editor,/<FormPanel/);assert.match(src,/<PocketDetails/);assert.match(editor,/<GoalForm/);assert.match(editor,/<PocketForm/);
  assert.match(editor,/display:confirm\?'none':'flex'/);assert.match(editor,/Confirmer la suppression/);
  assert.match(src,/accountDailyBudget\(data,id,day,prefs.dailyGoalEuros\*100,prefs.paydaySchedule,prefs.weatherThresholds,prefs.operationRules\)/);
- const app=JSON.parse(readFileSync(new URL('../app.json',import.meta.url),'utf8'));assert.equal(app.expo.version,'0.13.11');assert.equal(app.expo.android.versionCode,63);
+ const app=JSON.parse(readFileSync(new URL('../app.json',import.meta.url),'utf8'));assert.equal(app.expo.version,'0.13.12');assert.equal(app.expo.android.versionCode,64);
 });

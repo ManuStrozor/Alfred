@@ -37,7 +37,7 @@ export function budgetDistribution(data:AlfredData,day:string,rules:Record<strin
  for(const {view} of portfolio.rows){
   for(const p of view.pockets){
    const b=view.balances.find(v=>v.pocketId===p.id)!;
-   const amount=assertCents(Math.max(0,b.balanceCents)+protectedFuture(data,p,day));const rule=category(rules[p.id]);plus(rule,'reserved',amount);partition(rule,'reserved',amount,p.id);
+   const amount=assertCents(Math.max(0,b.balanceCents)+protectedFuture(data,p,day));const rule=category(p.budgetFrequency==='goal'?'Épargne':rules[p.id]);plus(rule,'reserved',amount);partition(rule,'reserved',amount,p.id);
   }
   for(const item of view.planned){const rule=category(item.rule);plus(rule,'reserved',item.amount);partition(rule,'reserved',item.amount,undefined,item.label,item.id);}
  }
@@ -50,7 +50,7 @@ export function budgetDistribution(data:AlfredData,day:string,rules:Record<strin
   // An operation rule overrides the whole debit. Otherwise inherit the rule
   // of each assigned part; the unassigned remainder is shown as unclassified.
   for(const a of t.pocketAssignments){
-   const part=Math.min(left,Math.max(0,a.amountCents));const rule=category(explicit??rules[a.pocketId]);plus(rule,'spent',part,t.categoryId||'Sans catégorie · '+t.label);partition(rule,'spent',part,a.pocketId,t.categoryId,undefined,t);left-=part;
+   const part=Math.min(left,Math.max(0,a.amountCents));const rule=category(data.pockets.some(p=>p.id===a.pocketId&&p.budgetFrequency==='goal')?'Épargne':explicit??rules[a.pocketId]);plus(rule,'spent',part,t.categoryId||'Sans catégorie · '+t.label);partition(rule,'spent',part,a.pocketId,t.categoryId,undefined,t);left-=part;
   }
   const rule=category(explicit);plus(rule,'spent',left,t.categoryId||'Sans catégorie · '+t.label);partition(rule,'spent',left,undefined,t.categoryId,undefined,t);
  }

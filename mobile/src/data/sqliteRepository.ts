@@ -86,10 +86,10 @@ export class SqliteAlfredRepository implements AlfredRepository {
       rulesByAccount.set(rule.accountId, list);
     }
 
-    const assignmentsByTx = new Map<string, { pocketId: string; amountCents: number }[]>();
+    const assignmentsByTx = new Map<string, { pocketId: string; amountCents: number; goalTransfer?:boolean }[]>();
     for (const a of assignments) {
       const list = assignmentsByTx.get(String(a.transaction_id)) ?? [];
-      list.push({ pocketId: String(a.pocket_id), amountCents: Number(a.amount_cents) });
+      list.push({ pocketId: String(a.pocket_id), amountCents: Number(a.amount_cents), ...(Number(a.goal_transfer)===1?{goalTransfer:true}:{}) });
       assignmentsByTx.set(String(a.transaction_id), list);
     }
 
@@ -255,8 +255,8 @@ export class SqliteAlfredRepository implements AlfredRepository {
     );
     for (const a of tx.pocketAssignments) {
       await this.db.runAsync(
-        'INSERT INTO pocket_assignments (transaction_id,pocket_id,amount_cents) VALUES (?,?,?)',
-        [tx.id, a.pocketId, a.amountCents],
+        'INSERT INTO pocket_assignments (transaction_id,pocket_id,amount_cents,goal_transfer) VALUES (?,?,?,?)',
+        [tx.id, a.pocketId, a.amountCents,a.goalTransfer?1:0],
       );
     }
   }
@@ -484,8 +484,8 @@ export class SqliteAlfredRepository implements AlfredRepository {
       );
       for (const a of tx.pocketAssignments) {
         await this.db.runAsync(
-          'INSERT INTO pocket_assignments (transaction_id,pocket_id,amount_cents) VALUES (?,?,?)',
-          [tx.id, a.pocketId, a.amountCents],
+          'INSERT INTO pocket_assignments (transaction_id,pocket_id,amount_cents,goal_transfer) VALUES (?,?,?,?)',
+          [tx.id, a.pocketId, a.amountCents,a.goalTransfer?1:0],
         );
       }
     });

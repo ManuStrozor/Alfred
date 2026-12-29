@@ -75,3 +75,7 @@ La seule décoration de confort de la carte Budget est remplacée par six illust
 La carte Pochettes conserve la pagination par compte et les lignes compactes (icône/couleur, nom, fréquence, montant/provision annuelle et progression). Une seule action « + » ouvre le panneau de création (budget ou objectif), et un toucher sur la ligne ouvre le même panneau avec détails et formulaire directement éditable. Le geste latéral Modifier/Supprimer reste un raccourci facultatif. Plus de chevron, de mini-ligne de détail ni de bouton de réglage indépendant. La suppression est confirmée dans le même panneau ; l’annulation de cette confirmation conserve les champs en cours, la fermeture sans enregistrer n’écrit rien. Les calculs de provisions et les paiements réels restent inchangés ; les choix visuels, la règle, les dates, les mots et le financement d’objectif sont conservés.
 
 Le panneau Rythme informe de la référence et de l’épargne neutralisée dans le seul compteur ; ni la météo de confort, ni le montant réel affiché ne sont modifiés. Voir [budget](budget.md).
+
+
+### 0.13.12 — Pochettes et objectifs
+Ajout après la liste, nom et montant modifiables dans l’en-tête du panneau, bouton rouge de suppression confirmé. Fermeture par croix supérieure gauche, retour Android, dehors ou glissement de l’en-tête. Le brouillon n’est jamais enregistré à la fermeture.

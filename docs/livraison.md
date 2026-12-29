@@ -31,3 +31,7 @@ Une compilation Android ne déploie pas le Worker. Demander accord explicite pou
 
 ## Reprise
 Dernier run signé, source et tests dans [Décisions](decisions.md). Pour une nouvelle release préciser « en développement », « compilation », « signature à approuver », « publiée vérifiée », « à valider sur téléphone » ; les statuts ne sont pas interchangeables.
+
+
+### 0.13.12 — Pochettes et objectifs
+Version Android 0.13.12 (code64). Worker inchangé. Migration SQLite additive 12 ; tests de progression, migration et panneau.

@@ -32,5 +32,5 @@ test('Les actions d’origine et la limite de récentes sont conservées sous la
  assert.match(src,/pocketSubtitle\(x.view.pockets\)/);assert.match(src,/prefs.transLimit\?\?5/);assert.match(src,/label="Tout afficher" run=\{\(\)=>navigate\('operations',null\)\}/);
  assert.match(src,/<View style=\{s.homeRowIcon\}/);assert.match(src,/markCustomMovement\(t.id,!ignored\)/);
  assert.match(src,/prefs.hideNavLabels/);
- const app=JSON.parse(read('app.json'));assert.equal(app.expo.version,'0.13.11');assert.equal(app.expo.android.versionCode,63);
+ const app=JSON.parse(read('app.json'));assert.equal(app.expo.version,'0.13.12');assert.equal(app.expo.android.versionCode,64);
 });

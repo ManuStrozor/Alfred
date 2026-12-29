@@ -237,9 +237,10 @@ export class LiveRepository extends SqliteAlfredRepository{
   if(t.categoryId!==next.categoryId)await this.io.runAsync('UPDATE transactions SET category_id=? WHERE id=?',[next.categoryId??null,t.id]);
   if(JSON.stringify(t.pocketAssignments)!==JSON.stringify(next.pocketAssignments)){
    await this.io.runAsync('DELETE FROM pocket_assignments WHERE transaction_id=?',[t.id]);
-   for(const a of next.pocketAssignments)await this.io.runAsync('INSERT INTO pocket_assignments(transaction_id,pocket_id,amount_cents) VALUES(?,?,?)',[t.id,a.pocketId,a.amountCents]);
+   for(const a of next.pocketAssignments)await this.io.runAsync('INSERT INTO pocket_assignments(transaction_id,pocket_id,amount_cents,goal_transfer) VALUES(?,?,?,?)',[t.id,a.pocketId,a.amountCents,a.goalTransfer?1:0]);
   }
   const prefs=budgetPrefs(await this.getPreferencesJson()),patch:Parameters<typeof saveBudgetPrefs>[1]={};
+  if(next.pocketAssignments.some(a=>d.pockets.some(p=>p.id===a.pocketId&&p.budgetFrequency==='goal')))rule='Épargne';
   if(rule!==undefined){const operationRules={...prefs.operationRules};if(rule)operationRules[t.id]=rule;else delete operationRules[t.id];patch.operationRules=operationRules;}
   if(next.categoryId&&validCategory(next.categoryId)&&!prefs.operationCategories?.includes(next.categoryId))patch.operationCategories=[...(prefs.operationCategories??[]),next.categoryId];
   const ids=new Set(prefs.matchingReviewIds??[]);if(review)ids.add(t.id);else ids.delete(t.id);
@@ -249,10 +250,10 @@ export class LiveRepository extends SqliteAlfredRepository{
  }
  private async applyFreshMatcher(d:AlfredData,t:Transaction,day:string,legacyAmbiguous=false){
   const prefs=budgetPrefs(await this.getPreferencesJson());
-  if(!prefs.operationMatchers?.length)return t;
-  const result=automaticMatcher(d,t,prefs.operationMatchers,legacyAmbiguous);
-  if(result.review){await this.writeClassification(d,t,t,undefined,true);return t;}
-  if(!result.rule)return t;
+  if(!prefs.operationMatchers?.length&&!legacyAmbiguous&&!t.pocketAssignments.some(a=>a.goalTransfer))return t;
+  const result=automaticMatcher(d,t,prefs.operationMatchers??[],legacyAmbiguous);
+  if(result.review||legacyAmbiguous){const next={...t,pocketAssignments:t.pocketAssignments.filter(a=>!a.goalTransfer)};await this.writeClassification(d,t,next,undefined,true);return next;}
+  if(!result.rule){if(t.pocketAssignments.some(a=>a.goalTransfer))await this.writeClassification(d,t,t,'Épargne');return t;}
   const next=classifyMatched(d,t,result.rule,day);
   await this.writeClassification(d,t,next,result.rule.budgetRule);return next;
  }
@@ -265,8 +266,9 @@ export class LiveRepository extends SqliteAlfredRepository{
    if(pocketId!==undefined&&(t.pocketAssignments[0]?.pocketId??null)!==pocketId){
     const p=d.pockets.find(p=>p.id===pocketId&&!p.archivedAt&&p.accountId===accountId);
     if(isSavingsAccount(a)||t.amountCents>=0||t.pocketAssignments.length>1||d.bankHistoryOnlyIds?.includes(id)||t.date<a.openingDate||pocketId!==null&&!p)throw Error('Pochette incompatible.');
-    const part=p?.budgetFrequency==='goal'?Math.min(-t.amountCents,Math.max(0,envelopeFigures(d,p,day).left)):-t.amountCents;
-    next.pocketAssignments=p&&part>0?[{pocketId:p.id,amountCents:part}]:[];
+    const part=-t.amountCents;
+    if(p?.budgetFrequency==='goal'&&t.source!=='bank')throw Error('Associe uniquement un transfert bancaire confirmé.');
+    next.pocketAssignments=p&&part>0?[{pocketId:p.id,amountCents:part,...(p.budgetFrequency==='goal'?{goalTransfer:true}:{})}]:[];
    }
    reservationView({...d,transactions:d.transactions.map(x=>x.id===id?next:x)},accountId,day);
    await this.writeClassification(d,t,next,budgetRule);
@@ -336,7 +338,7 @@ export class LiveRepository extends SqliteAlfredRepository{
     if(!slot.historical&&!currentSnapshot){slot.status='accepted';slot.externalId=external;slot.explicit=true;await this.persistReconcile(accountId,state);return;}
     const historical=slot.historical||o.date<account.openingDate;
     const pocket=o.cents<0&&!historical?resolveEnvelope(d.pockets,accountId,o.label,'','auto').id:null;
-    const t:Transaction={id:accountId+':'+external,accountId,date:o.date,label:o.label,amountCents:o.cents,status:'booked',source:'bank',externalId:external,pocketAssignments:pocket?[{pocketId:pocket,amountCents:-o.cents}]:[]};
+    const t:Transaction={id:accountId+':'+external,accountId,date:o.date,label:o.label,amountCents:o.cents,status:'booked',source:'bank',externalId:external,pocketAssignments:pocket?[{pocketId:pocket,amountCents:-o.cents,...(d.pockets.some(p=>p.id===pocket&&p.budgetFrequency==='goal')?{goalTransfer:true}:{})}]:[]};
     await this.insertTransaction(t);if(historical)await this.io.runAsync('INSERT INTO mb_history_only(transaction_id) VALUES(?)',[t.id]);
     if(o.metadata!==undefined)await this.storeMetadata(d,t.id,o.metadata);
     const rule=matchingMovementRule(d,t),custom=d.customMovementRules?.find(r=>customRuleMatches(d,t,r));
@@ -428,8 +430,8 @@ export class LiveRepository extends SqliteAlfredRepository{
         if(d.bankHistoryOnlyIds?.includes(prior.id)){
           const historical=!!existing&&prior.date<existing.openingDate;
           const pocket=prior.amountCents<0&&!historical?resolveEnvelope(d.pockets,id,prior.label,'','auto').id:null;
-          if(pocket)await this.io.runAsync('INSERT INTO pocket_assignments(transaction_id,pocket_id,amount_cents) VALUES(?,?,?)',[prior.id,pocket,-prior.amountCents]);
-          const t={...prior,pocketAssignments:pocket?[{pocketId:pocket,amountCents:-prior.amountCents}]:[]};
+          if(pocket)await this.io.runAsync('INSERT INTO pocket_assignments(transaction_id,pocket_id,amount_cents,goal_transfer) VALUES(?,?,?,?)',[prior.id,pocket,-prior.amountCents,d.pockets.some(p=>p.id===pocket&&p.budgetFrequency==='goal')?1:0]);
+          const t={...prior,pocketAssignments:pocket?[{pocketId:pocket,amountCents:-prior.amountCents,...(d.pockets.some(p=>p.id===pocket&&p.budgetFrequency==='goal')?{goalTransfer:true}:{})}]:[]};
           d.transactions=d.transactions.map(v=>v.id===t.id?t:v);
           if(d.bankInternalMovements)d.bankInternalMovements=d.bankInternalMovements.map(v=>v.id===t.id?t:v);
           await this.io.runAsync('DELETE FROM mb_history_only WHERE transaction_id=?',[prior.id]);
@@ -439,7 +441,7 @@ export class LiveRepository extends SqliteAlfredRepository{
       if(known.some(t=>t.source!=='bank' && t.date===entry.date && t.amountCents===entry.cents))throw Error('Dépense manuelle potentiellement identique : vérifier avant import.');
       const historical=!!existing&&entry.date<existing.openingDate;
       const pocket=entry.cents<0&&!historical?resolveEnvelope(d.pockets,id,entry.label,'','auto').id:null;
-      const t={id:'eb:'+x.key+':'+entry.id,accountId:id,date:entry.date,label:entry.label,amountCents:entry.cents,status:'booked' as const,source:'bank' as const,externalId:entry.id,pocketAssignments:pocket?[{pocketId:pocket,amountCents:-entry.cents}]:[]};
+      const t={id:'eb:'+x.key+':'+entry.id,accountId:id,date:entry.date,label:entry.label,amountCents:entry.cents,status:'booked' as const,source:'bank' as const,externalId:entry.id,pocketAssignments:pocket?[{pocketId:pocket,amountCents:-entry.cents,...(d.pockets.some(p=>p.id===pocket&&p.budgetFrequency==='goal')?{goalTransfer:true}:{})}]:[]};
       await this.insertTransaction(t);
       if(x.metadataVersion===1&&entry.metadata!==undefined)await this.storeMetadata(d,t.id,entry.metadata);
       const rule=matchingMovementRule(d,t),custom=d.customMovementRules?.find(r=>customRuleMatches(d,t,r));

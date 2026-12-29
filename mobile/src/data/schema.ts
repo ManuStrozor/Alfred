@@ -208,4 +208,6 @@ CREATE TABLE calendar_openings (
     CREATE INDEX IF NOT EXISTS transfers_to_date ON transfers(to_account_id,date);`},
   {version:10,sql:'ALTER TABLE accounts ADD COLUMN excluded_from_budget INTEGER NOT NULL DEFAULT 0;'},
   {version:11,sql:'ALTER TABLE recurring_forecasts ADD COLUMN budget_rule TEXT;'},
+  {version:12,sql:`ALTER TABLE pocket_assignments ADD COLUMN goal_transfer INTEGER NOT NULL DEFAULT 0;
+UPDATE pockets SET payday_funding_cents=0 WHERE budget_frequency='goal';`},
 ];
