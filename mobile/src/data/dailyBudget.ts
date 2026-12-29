@@ -3,7 +3,7 @@ import {assertCents} from '../domain/money.ts';
 import {assertCivilDate,inclusiveDays,addDays,monthKeyOf,monthStart,addMonths,dateInMonth} from '../domain/dates.ts';
 import {reservationView} from './reservation.ts';
 import {lastPay,annualInstalment} from './provisions.ts';
-import {weatherForRatio} from '../domain/budget.ts';
+import {weatherForRatio,validWeatherThresholds,type WeatherThresholds} from '../domain/budget.ts';
 import {nextBoundary} from '../domain/calendar.ts';
 import {inferFundsMonth} from '../domain/period.ts';
 import {generateOccurrences} from '../domain/forecast.ts';
@@ -18,7 +18,7 @@ export const rhythmDays=(unit:BudgetRhythm|undefined)=>unit==='week'?7:1;
 /** Rate for display only; never used in balance, weather or goal arithmetic. */
 export const rhythmRate=(daily:number,unit:BudgetRhythm|undefined)=>Math.floor(daily*rhythmDays(unit));
 import {validUiProfile,type UiProfile} from '../design/uiProfile.ts';
-export type BudgetPrefs=Partial<MatchingPrefs>&{uiProfile?:UiProfile;mainAccountId?:string;budgetRhythm?:BudgetRhythm;dailyGoalEuros:number;forecastHorizonMonths:number;lightTheme?:boolean;hideAmounts?:boolean;hideNavLabels?:boolean;transLimit?:number;pocketRules?:Record<string,BudgetRule>;operationRules?:Record<string,BudgetRule>;hiddenAccountIds?:string[];duplicateSavingsIds?:string[];paydaySchedule?:PaydaySchedule};
+export type BudgetPrefs=Partial<MatchingPrefs>&{uiProfile?:UiProfile;mainAccountId?:string;budgetRhythm?:BudgetRhythm;accountRhythms?:Record<string,BudgetRhythm>;weatherThresholds?:WeatherThresholds;dailyGoalEuros:number;forecastHorizonMonths:number;lightTheme?:boolean;hideAmounts?:boolean;hideNavLabels?:boolean;transLimit?:number;pocketRules?:Record<string,BudgetRule>;operationRules?:Record<string,BudgetRule>;hiddenAccountIds?:string[];duplicateSavingsIds?:string[];paydaySchedule?:PaydaySchedule};
 export function validPaydaySchedule(s:unknown):s is PaydaySchedule {
  const v=s as PaydaySchedule|null;return !!v&&typeof v.accountId==="string"&&!!v.accountId&&Number.isInteger(v.dayOfMonth)&&v.dayOfMonth>=1&&v.dayOfMonth<=31&&(v.linkedCreditId===undefined||typeof v.linkedCreditId==="string");
 }
@@ -31,6 +31,8 @@ export function budgetPrefs(json:string|null):BudgetPrefs{
  if(typeof x.dailyGoalEuros==='number'&&Number.isSafeInteger(x.dailyGoalEuros)&&x.dailyGoalEuros>=0&&Number.isSafeInteger(x.dailyGoalEuros*100))v.dailyGoalEuros=x.dailyGoalEuros;
  if(typeof x.forecastHorizonMonths==='number'&&Number.isInteger(x.forecastHorizonMonths)&&x.forecastHorizonMonths>=1&&x.forecastHorizonMonths<=24)v.forecastHorizonMonths=x.forecastHorizonMonths;
  if(x.budgetRhythm==='day'||x.budgetRhythm==='week')v.budgetRhythm=x.budgetRhythm;
+ if(x.accountRhythms&&typeof x.accountRhythms==='object'&&!Array.isArray(x.accountRhythms))v.accountRhythms=Object.fromEntries(Object.entries(x.accountRhythms).filter(([id,r])=>id.length>0&&id.length<200&&(r==='day'||r==='week'))) as Record<string,BudgetRhythm>;
+ if(validWeatherThresholds(x.weatherThresholds))v.weatherThresholds=x.weatherThresholds;
  if(typeof x.mainAccountId==='string'&&x.mainAccountId.length>0&&x.mainAccountId.length<200)v.mainAccountId=x.mainAccountId;
  if(validUiProfile(x.uiProfile))v.uiProfile=x.uiProfile;
  if(typeof x.lightTheme==="boolean")v.lightTheme=x.lightTheme;
@@ -47,6 +49,8 @@ export function budgetPrefs(json:string|null):BudgetPrefs{
 export async function saveBudgetPrefs(r:AlfredRepository,patch:Partial<BudgetPrefs>){
  if(patch.uiProfile!==undefined&&!validUiProfile(patch.uiProfile))throw Error('Profil de présentation invalide.');
  if(patch.budgetRhythm!==undefined&&patch.budgetRhythm!=='day'&&patch.budgetRhythm!=='week')throw Error('Rythme budgétaire invalide.');
+ if(patch.accountRhythms!==undefined&&(!patch.accountRhythms||Array.isArray(patch.accountRhythms)||Object.entries(patch.accountRhythms).some(([id,r])=>!id||id.length>=200||r!=='day'&&r!=='week')))throw Error('Rythme par compte invalide.');
+ if(patch.weatherThresholds!==undefined&&!validWeatherThresholds(patch.weatherThresholds))throw Error('Les paliers doivent être strictement croissants entre 0 et 1000 %.'); 
  if(patch.mainAccountId!==undefined&&(typeof patch.mainAccountId!=='string'||!patch.mainAccountId||patch.mainAccountId.length>=200||!(await r.loadAll()).accounts.some(a=>a.id===patch.mainAccountId&&!a.archivedAt&&a.currency==='EUR'&&a.type==='checking')))throw Error('Compte principal invalide.');
  if(patch.dailyGoalEuros!==undefined&&(!Number.isSafeInteger(patch.dailyGoalEuros)||patch.dailyGoalEuros<0||!Number.isSafeInteger(patch.dailyGoalEuros*100)))throw Error('Objectif journalier invalide.');
  if(patch.forecastHorizonMonths!==undefined&&(!Number.isInteger(patch.forecastHorizonMonths)||patch.forecastHorizonMonths<1||patch.forecastHorizonMonths>24))throw Error('Choisis entre 1 et 24 mois.');
@@ -273,7 +277,7 @@ function initialCycleBudget(data:AlfredData,accountId:string,day:string,cycle:No
   .flatMap(f=>generateOccurrences(f,cycle.start,addDays(cycle.end,-1))).filter(o=>o.amountCents<0||matched.has(o.id)).reduce((n,o)=>assertCents(n+o.amountCents),0);
  return {initial:income>0?assertCents(income-planned+extra):null,income,planned,extra,source:received!==undefined?'linked' as const:'estimated' as const};
 }
-export function dailyBudget(data:AlfredData,accountId:string,day:string,goalCents:number,schedule?:PaydaySchedule){
+export function dailyBudget(data:AlfredData,accountId:string,day:string,goalCents:number,schedule?:PaydaySchedule,thresholds?:WeatherThresholds){
  assertCivilDate(day);assertCents(goalCents);if(goalCents<0)throw Error('Objectif négatif.');
  const v=reservationView(data,accountId,day,schedule),cycle=budgetCycle(data,accountId,day,schedule);
  const days=cycle?inclusiveDays(day,addDays(cycle.end,-1)):null;
@@ -285,7 +289,7 @@ export function dailyBudget(data:AlfredData,accountId:string,day:string,goalCent
  const ratio=pace!==null&&margin!==null&&days?v.unallocatedCents/days/pace:null;
  // Goal is independent (runway only). Without a valid initial budget, don't
  // present arbitrary positive weather levels as ratio-based evidence.
- const weather=margin!==null?weatherForRatio(ratio,margin):null;
+ const weather=margin!==null?weatherForRatio(ratio,margin,thresholds):null;
  return {available:v.unallocatedCents,days,payday:cycle?.payday??null,estimated:cycle?.estimated??false,cycleKind:cycle?.kind??null,cycleStart:cycle?.start??null,cycleEnd:cycle?.end??null,cycleDays,margin,runway,goalCents,goalMet:days!==null&&runway!==null?runway>=days:null,
   initial:base?.initial??null,initialPace:pace,initialSource:base?.source??null,planned:base?.planned??null,extra:base?.extra??null,suggestedCreditId:cycle?.suggested?.id??null,weather};
 }
@@ -294,4 +298,26 @@ export function budgetMonthLabel(day:string,payday:string|null):string{
  const month=monthKeyOf(payday??day);
  const names=['Janvier','Février','Mars','Avril','Mai','Juin','Juillet','Août','Septembre','Octobre','Novembre','Décembre'];
  return names[Number(month.slice(5))-1]+' '+month.slice(0,4);
+}
+
+/** Each eligible account has its own available amount, on the same budget
+ * horizon. An account without a documented salary baseline has indicative
+ * weather only; never use the salary of a different account. */
+export function accountDailyBudget(data:AlfredData,accountId:string,day:string,goalCents:number,schedule?:PaydaySchedule,thresholds?:WeatherThresholds){
+ const own=dailyBudget(data,accountId,day,goalCents,schedule,thresholds);
+ if(data.salary?.accountId===accountId)return own;
+ const account=data.accounts.find(a=>a.id===accountId);
+ if(!account||account.archivedAt||account.currency!=='EUR'||account.excludedFromBudget||account.type==='bank_savings'||account.type==='regulated_savings')return own;
+ const period=budgetPeriod(data,day,schedule),days=inclusiveDays(day,addDays(period.end,-1)),margin=Math.floor(own.available/days);
+ // No genuine opening salary/reference for this account: only sign-based
+ // indicative levels. The configured shared horizon isn't a promised payday.
+ return {...own,days,cycleDays:inclusiveDays(period.from,addDays(period.end,-1)),cycleStart:period.from,cycleEnd:period.end,margin,goalMet:own.runway!==null?own.runway>=days:null,weather:weatherForRatio(null,margin,thresholds)};
+}
+export function accountRhythm(prefs:BudgetPrefs,id:string):BudgetRhythm{
+ return Object.prototype.hasOwnProperty.call(prefs.accountRhythms??{},id)?prefs.accountRhythms![id]!:prefs.budgetRhythm??'day';
+}
+export async function saveAccountRhythm(r:AlfredRepository,id:string,unit:BudgetRhythm){
+ if(!id||id.length>=200||unit!=='day'&&unit!=='week'||!(await r.loadAll()).accounts.some(a=>a.id===id&&!a.archivedAt&&a.currency==='EUR'&&!a.excludedFromBudget&&a.type==='checking'))throw Error('Compte ou rythme invalide.');
+ const prefs=budgetPrefs(await r.getPreferencesJson());
+ await saveBudgetPrefs(r,{accountRhythms:{...prefs.accountRhythms,[id]:unit}});
 }

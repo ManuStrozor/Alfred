@@ -126,6 +126,7 @@ export class LiveRepository extends SqliteAlfredRepository{
    await this.io.runAsync('DELETE FROM accounts WHERE id=?',[id]);
    const prefs=JSON.parse(await this.getPreferencesJson()??'{}');
    if(prefs.mainAccountId===id)delete prefs.mainAccountId;
+   if(prefs.accountRhythms)delete prefs.accountRhythms[id];
    for(const k of ['hiddenAccountIds','duplicateSavingsIds'])if(Array.isArray(prefs[k]))prefs[k]=prefs[k].filter((x:string)=>x!==id);
    for(const p of ids)if(prefs.pocketRules)delete prefs.pocketRules[p];
    for(const t of txs)if(prefs.operationRules)delete prefs.operationRules[t];

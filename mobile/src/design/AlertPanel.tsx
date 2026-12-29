@@ -1,13 +1,63 @@
-import React from 'react';
-import {ActivityIndicator,ScrollView} from 'react-native';
+import React,{useEffect,useRef,useState,type ReactNode} from 'react';
+import {ActivityIndicator,Animated,Modal,PanResponder,ScrollView,Easing} from 'react-native';
+import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {Text,View,Pressable,usePresentation} from './nativeTheme';
+
 export type AlertKind='notice'|'error'|'progress';
-export function AlertPanel({kind,message,bottom=12,close}:{kind:AlertKind;message:string;bottom?:number;close:()=>void}){
+type Choice={text:string;style?:'default'|'cancel'|'destructive';onPress?:()=>void;selected?:boolean};
+type Message={title:string;message:string;choices:Choice[];kind?:AlertKind};
+let present:((message:Message)=>void)|undefined;
+/** Active Android app's single choice/confirmation channel. Closing never
+ * invokes a choice. Native permission/OS dialogs are unaffected. */
+export function showAlfredMessage(title:string,message:string,choices:Choice[]=[{text:'Fermer',style:'cancel'}]){
+ present?.({title,message,choices});
+}
+export function BottomSheet({title,children,close,dismissible=true}:{title?:string;children:ReactNode;close:()=>void;dismissible?:boolean}){
+ const {reduceMotion}=usePresentation(),insets=useSafeAreaInsets(),offset=useRef(new Animated.Value(400)).current;
+ const closing=useRef(false),latest=useRef({close,dismissible,reduceMotion});latest.current={close,dismissible,reduceMotion};
+ const finish=()=>{if(!latest.current.dismissible||closing.current)return;closing.current=true;
+  Animated.timing(offset,{toValue:700,duration:latest.current.reduceMotion?0:170,easing:Easing.in(Easing.quad),useNativeDriver:true}).start(()=>latest.current.close());};
+ const pan=useRef(PanResponder.create({
+  onMoveShouldSetPanResponder:(_,g)=>latest.current.dismissible&&g.dy>8&&Math.abs(g.dy)>Math.abs(g.dx),
+  onPanResponderMove:(_,g)=>offset.setValue(Math.max(0,g.dy)),
+  onPanResponderRelease:(_,g)=>{if(g.dy>80||g.dy>25&&g.vy>.9)finish();else Animated.spring(offset,{toValue:0,useNativeDriver:true}).start();},
+  onPanResponderTerminate:()=>Animated.spring(offset,{toValue:0,useNativeDriver:true}).start(),
+ })).current;
+ return <Modal transparent visible animationType="none" statusBarTranslucent navigationBarTranslucent onRequestClose={finish}
+  onShow={()=>Animated.timing(offset,{toValue:0,duration:reduceMotion?0:230,easing:Easing.out(Easing.cubic),useNativeDriver:true}).start()}>
+  <View style={{flex:1,justifyContent:'flex-end'}}>
+    <Pressable accessibilityRole="button" accessibilityLabel="Fermer le panneau" disabled={!dismissible} onPress={finish} style={{position:'absolute',top:0,left:0,right:0,bottom:0,backgroundColor:'rgba(0,0,0,0.58)'}}/>
+    <Animated.View style={{transform:[{translateY:offset}],maxHeight:'88%'}}>
+     <View accessibilityViewIsModal style={{backgroundColor:'#242435',borderTopLeftRadius:28,borderTopRightRadius:28,borderWidth:1,borderColor:'#3e3d50',maxHeight:'100%',paddingHorizontal:20,paddingBottom:Math.max(20,insets.bottom+12),gap:12}}>
+      <View {...pan.panHandlers} style={{height:32,alignItems:'center',justifyContent:'center'}}><View style={{width:36,height:4,borderRadius:3,backgroundColor:'#64647d'}}/></View>
+      {!!title&&<Text accessibilityRole="header" style={{fontWeight:'700',fontSize:21,textAlign:'center'}}>{title}</Text>}
+      <ScrollView keyboardShouldPersistTaps="handled" style={{flexGrow:0,flexShrink:1}} contentContainerStyle={{gap:12,paddingBottom:4}}>{children}</ScrollView>
+     </View>
+    </Animated.View>
+  </View>
+ </Modal>;
+}
+function SheetButton({text,run,destructive=false,selected=false}:{text:string;run:()=>void;destructive?:boolean;selected?:boolean}){
+ return <Pressable accessibilityRole="button" accessibilityState={{selected}} onPress={run} style={{alignSelf:'stretch',alignItems:'center',justifyContent:'center',minHeight:48,borderRadius:24,backgroundColor:selected?'#292843':'#222238',borderColor:selected?'#818cf8':'#3e3d50',borderWidth:1}}><Text style={{color:destructive?'#f87171':'#a5b4fc',fontWeight:'700'}}>{text}</Text></Pressable>;
+}
+export function AlertPanel({kind,message,close}:{kind:AlertKind;message:string;close:()=>void}){
  const {light}=usePresentation(),error=kind==='error',progress=kind==='progress',color=error?(light?'#b91c1c':'#f87171'):light?'#047857':'#34d399';
- return <View pointerEvents="box-none" style={{position:'absolute',left:14,right:14,bottom,zIndex:50}}><View accessibilityLiveRegion={error?'assertive':'polite'} style={{backgroundColor:'#242435',borderRadius:26,borderWidth:1,borderColor:'#3e3d50',paddingHorizontal:18,paddingTop:6,paddingBottom:16,alignItems:'center',gap:10,elevation:12}}>
- <View style={{width:32,height:4,borderRadius:3,backgroundColor:'#64647d'}}/>
+ return <BottomSheet close={close} dismissible={!progress}>
+ <View accessibilityLiveRegion={error?'assertive':'polite'} style={{alignItems:'center',gap:12}}>
  {progress?<ActivityIndicator color={light?'#4338ca':'#818cf8'} size="small"/>:<Text accessibilityLabel={error?'Alerte':'Confirmation'} style={{color,fontSize:32,fontWeight:'700',lineHeight:42}}>{error?'×':'✓'}</Text>}
- <ScrollView style={{width:'100%',maxHeight:160,flexGrow:0}} keyboardShouldPersistTaps="handled"><Text accessibilityRole={error?'alert':undefined} style={{textAlign:'center',fontWeight:'600',lineHeight:21}}>{message}</Text></ScrollView>
- {!progress&&<Pressable accessibilityRole="button" accessibilityLabel="Fermer le message" onPress={close} style={{alignSelf:'stretch',alignItems:'center',justifyContent:'center',minHeight:44,borderRadius:25,backgroundColor:'#292843'}}><Text style={{color:'#a5b4fc',fontWeight:'700'}}>Fermer</Text></Pressable>}
- </View></View>;
+ <Text accessibilityRole={error?'alert':undefined} style={{textAlign:'center',fontWeight:'600',lineHeight:21}}>{message}</Text>
+ </View>
+ {!progress&&<SheetButton text="Fermer le message" run={close}/>}
+ </BottomSheet>;
+}
+/** A single host arbitrates interactive choices over transient feedback. */
+export function AlfredMessageHost({feedback}:{feedback?:ReactNode}){
+ const [dialog,setDialog]=useState<Message|null>(null),latch=useRef(false);
+ useEffect(()=>{present=m=>{latch.current=false;setDialog(m);};return ()=>{present=undefined;};},[]);
+ if(!dialog)return <>{feedback}</>;
+ const close=()=>{if(latch.current)return;latch.current=true;setDialog(null);};
+ return <BottomSheet key={dialog.title} title={dialog.title} close={close}>
+  {!!dialog.message&&<Text style={{textAlign:'center',lineHeight:22}}>{dialog.message}</Text>}
+  {dialog.choices.map((choice,i)=><SheetButton key={i} text={choice.text} destructive={choice.style==='destructive'} selected={choice.selected} run={()=>{if(latch.current)return;close();choice.onPress?.();}}/>)}
+ </BottomSheet>;
 }

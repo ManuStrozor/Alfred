@@ -12,3 +12,15 @@ export function ringSegments(slices:readonly {id:string;amount:number;color:stri
   return {...x,span,start,length,offset,width,circumference,full};
  }).filter(x=>x.span>0&&x.width>0&&x.length>0);
 }
+
+/** Hit test the entire angular band, including visual spacing. No overlap
+ * or full dashed-circle hit target; actual arc allocation wins. */
+export function ringHit(segments:ReturnType<typeof ringSegments>,x:number,y:number,size:number){
+ if(size<=0||!Number.isFinite(size))return null;
+ const dx=(x-size/2)*200/size,dy=(y-size/2)*200/size,r=Math.hypot(dx,dy);
+ if(r<65)return 'centre';
+ if(r>104)return null;
+ const angle=(Math.atan2(dy,dx)+Math.PI/2+2*Math.PI)%(2*Math.PI);
+ const at=angle/(2*Math.PI)*(segments[0]?.circumference??0);
+ return segments.find(s=>at>=s.start&&at<s.start+s.span)?.id??null;
+}

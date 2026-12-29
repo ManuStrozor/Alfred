@@ -10,8 +10,8 @@ import {protectedFuture} from './provisions.ts';
  * are evaluated separately. No writes, no bank calls, no fictitious copies.
  * In particular an authoritative available-bank snapshot is never debited twice. */
 import {dailyBudget,type PaydaySchedule} from './dailyBudget.ts';
-import {weatherForRatio} from '../domain/budget.ts';
-export function estimatePurchase(data:AlfredData,accountId:string,pocketId:string|null,amount:number,day:string,schedule?:PaydaySchedule){
+import {weatherForRatio,type WeatherThresholds} from '../domain/budget.ts';
+export function estimatePurchase(data:AlfredData,accountId:string,pocketId:string|null,amount:number,day:string,schedule?:PaydaySchedule,thresholds?:WeatherThresholds){
  assertCivilDate(day);assertCents(amount);if(amount<=0)throw Error('Indique un montant positif.');
  const before=reservationView(data,accountId,day,schedule);
  const account=data.accounts.find(a=>a.id===accountId)!;
@@ -32,10 +32,10 @@ export function estimatePurchase(data:AlfredData,accountId:string,pocketId:strin
  const reservedAfter=provisional.totalReservedCents;
  const availableAfter=assertCents(realAfter-reservedAfter);
  const pocketAfter=pocket?envelopeFigures(scenario,pocket,day).left:null;
- const current=dailyBudget(data,accountId,day,0,schedule),remainingDays=current.days;
+ const current=dailyBudget(data,accountId,day,0,schedule,thresholds),remainingDays=current.days;
  const daily=remainingDays?{days:remainingDays,payday:current.payday,before:Math.floor(before.unallocatedCents/remainingDays),after:Math.floor(availableAfter/remainingDays)}:null;
- const afterWeather=daily?weatherForRatio(current.initialPace!==null?availableAfter/daily.days/current.initialPace:null,daily.after):null;
- const tomorrowWeather=daily&&daily.days>1?weatherForRatio(current.initialPace!==null?availableAfter/(daily.days-1)/current.initialPace:null,Math.floor(availableAfter/(daily.days-1))):null;
+ const afterWeather=daily?weatherForRatio(current.initialPace!==null?availableAfter/daily.days/current.initialPace:null,daily.after,thresholds):null;
+ const tomorrowWeather=daily&&daily.days>1?weatherForRatio(current.initialPace!==null?availableAfter/(daily.days-1)/current.initialPace:null,Math.floor(availableAfter/(daily.days-1)),thresholds):null;
  return {
   before:{real:before.real,reserved:before.totalReservedCents,available:before.unallocatedCents},
   after:{real:realAfter,reserved:reservedAfter,available:availableAfter},

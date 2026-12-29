@@ -7,7 +7,8 @@ import {assertCents} from '../domain/money.ts';
 
 export type BudgetSliceLabel=BudgetRule|'À classer'|'Reste';
 export type BudgetSlice={label:BudgetSliceLabel;amount:number;percent:number|null;reserved:number;spent:number};
-export type RuleDetailSlice={id:string;label:string;kind:'pocket'|'category'|'plan';color?:string;amount:number;reserved:number;spent:number};
+export type DetailPart={id:string;label:string;kind:'reserve'|'operation';amount:number};
+export type RuleDetailSlice={id:string;label:string;kind:'pocket'|'category'|'plan';color?:string;amount:number;reserved:number;spent:number;parts:DetailPart[]};
 
 /** Cycle view, not a balance partition: booked expenses already realized in
  * the current cycle + remaining reserves + current spendable funds. Adding a
@@ -27,7 +28,11 @@ export function budgetDistribution(data:AlfredData,day:string,rules:Record<strin
  const category=(rule:BudgetRule|undefined):BudgetSliceLabel=>budgetRules.includes(rule!)?rule!:'À classer';
  const details=new Map<BudgetSliceLabel,Map<string,number>>();
  const partitions=new Map<BudgetSliceLabel,Map<string,RuleDetailSlice>>();
- const partition=(label:BudgetSliceLabel,field:'reserved'|'spent',amount:number,pocketId?:string,operationCategory?:string,planId?:string)=>{if(amount<=0)return;const pocket=pocketId?data.pockets.find(p=>p.id===pocketId):undefined;const kind=planId?'plan':pocketId?'pocket':'category',name=pocketId?(pocket?.name??'Pochette archivée'):(operationCategory?.trim()||'Non catégorisé');const id=kind+':'+(planId??pocketId??name),map=partitions.get(label)??new Map<string,RuleDetailSlice>();const slice=map.get(id)??{id,label:name,kind,...(pocket?.color?{color:pocket.color}:{}),amount:0,reserved:0,spent:0};slice[field]=assertCents(slice[field]+amount);slice.amount=assertCents(slice.reserved+slice.spent);map.set(id,slice);partitions.set(label,map);};
+ const partition=(label:BudgetSliceLabel,field:'reserved'|'spent',amount:number,pocketId?:string,operationCategory?:string,planId?:string,operation?:{id:string;label:string})=>{if(amount<=0)return;const pocket=pocketId?data.pockets.find(p=>p.id===pocketId):undefined;const kind=planId?'plan':pocketId?'pocket':'category',name=pocketId?(pocket?.name??'Pochette archivée'):(operationCategory?.trim()||'Non catégorisé');const id=kind+':'+(planId??pocketId??name),map=partitions.get(label)??new Map<string,RuleDetailSlice>();const slice:RuleDetailSlice=map.get(id)??{id,label:name,kind,...(pocket?.color?{color:pocket.color}:{}),amount:0,reserved:0,spent:0,parts:[]};slice[field]=assertCents(slice[field]+amount);slice.amount=assertCents(slice.reserved+slice.spent);
+ const partId=field==='reserved'?'reserve':'operation:'+operation!.id;
+ const part=slice.parts.find(x=>x.id===partId);
+ if(part)part.amount=assertCents(part.amount+amount);else slice.parts.push({id:partId,label:field==='reserved'?'Réserve restante':operation!.label,kind:field==='reserved'?'reserve':'operation',amount});
+ map.set(id,slice);partitions.set(label,map);};
  const plus=(label:BudgetSliceLabel,field:'reserved'|'spent',amount:number,operationCategory?:string)=>{if(amount<=0)return;const v=values.get(label)??{reserved:0,spent:0};v[field]=assertCents(v[field]+amount);values.set(label,v);if(field==='spent'){const m=details.get(label)??new Map<string,number>();const k=operationCategory?.trim()||'Non catégorisé';m.set(k,assertCents((m.get(k)??0)+amount));details.set(label,m);}};
  for(const {view} of portfolio.rows){
   for(const p of view.pockets){
@@ -45,9 +50,9 @@ export function budgetDistribution(data:AlfredData,day:string,rules:Record<strin
   // An operation rule overrides the whole debit. Otherwise inherit the rule
   // of each assigned part; the unassigned remainder is shown as unclassified.
   for(const a of t.pocketAssignments){
-   const part=Math.min(left,Math.max(0,a.amountCents));const rule=category(explicit??rules[a.pocketId]);plus(rule,'spent',part,t.categoryId||'Sans catégorie · '+t.label);partition(rule,'spent',part,a.pocketId,t.categoryId);left-=part;
+   const part=Math.min(left,Math.max(0,a.amountCents));const rule=category(explicit??rules[a.pocketId]);plus(rule,'spent',part,t.categoryId||'Sans catégorie · '+t.label);partition(rule,'spent',part,a.pocketId,t.categoryId,undefined,t);left-=part;
   }
-  const rule=category(explicit);plus(rule,'spent',left,t.categoryId||'Sans catégorie · '+t.label);partition(rule,'spent',left,undefined,t.categoryId);
+  const rule=category(explicit);plus(rule,'spent',left,t.categoryId||'Sans catégorie · '+t.label);partition(rule,'spent',left,undefined,t.categoryId,undefined,t);
  }
  const unclassified=values.get('À classer');
  const uncategorized=assertCents((unclassified?.reserved??0)+(unclassified?.spent??0));

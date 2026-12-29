@@ -59,8 +59,13 @@ export interface WeatherLevel {
   ratio: number | null;
 }
 
+export type WeatherThresholds=[number,number,number,number];
+export const DEFAULT_WEATHER_THRESHOLDS:WeatherThresholds=[20,50,80,110];
+export function validWeatherThresholds(value:unknown):value is WeatherThresholds{
+ return Array.isArray(value)&&value.length===4&&value.every((n,i)=>typeof n==='number'&&Number.isFinite(n)&&n>0&&n<=1000&&(i===0||n>value[i-1]));
+}
 /** Seuils et couleurs repris de l'Apps Script (Constantes.html), audit §3.7. */
-export function weatherForRatio(ratio: number | null, margeCents: Cents): WeatherLevel {
+export function weatherForRatio(ratio: number | null, margeCents: Cents, thresholds:WeatherThresholds=DEFAULT_WEATHER_THRESHOLDS): WeatherLevel {
   if (margeCents < 0 || (ratio !== null && ratio < 0)) {
     return { label: 'Tempête', icon: '⛈️', color: '#f87171', ratio };
   }
@@ -71,10 +76,10 @@ export function weatherForRatio(ratio: number | null, margeCents: Cents): Weathe
       ? { label: 'Pluie', icon: '🌦️', color: '#ffb300', ratio }
       : { label: 'Éclaircie', icon: '⛅', color: '#00d4ff', ratio };
   }
-  if (ratio < 0.2) return { label: 'Orage', icon: '🌧️', color: '#ff7043', ratio };
-  if (ratio < 0.5) return { label: 'Pluie', icon: '🌦️', color: '#ffb300', ratio };
-  if (ratio < 0.8) return { label: 'Éclaircie', icon: '⛅', color: '#00d4ff', ratio };
-  if (ratio < 1.1) return { label: 'Soleil', icon: '🌤️', color: '#00ff88', ratio };
+  if (ratio < thresholds[0]/100) return { label: 'Orage', icon: '🌧️', color: '#ff7043', ratio };
+  if (ratio < thresholds[1]/100) return { label: 'Pluie', icon: '🌦️', color: '#ffb300', ratio };
+  if (ratio < thresholds[2]/100) return { label: 'Éclaircie', icon: '⛅', color: '#00d4ff', ratio };
+  if (ratio < thresholds[3]/100) return { label: 'Soleil', icon: '🌤️', color: '#00ff88', ratio };
   return { label: 'Grand soleil', icon: '☀️', color: '#e5b13d', ratio };
 }
 

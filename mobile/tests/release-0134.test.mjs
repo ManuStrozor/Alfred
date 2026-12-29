@@ -25,7 +25,7 @@ test('calendrier civil : lundi, leap year, limites de plage et navigation annuel
 test('Budget visuel : total portefeuille et données du compte distincts, pas de calcul nouveau',()=>{
  const src=read('JalonDeux.tsx'),home=src.slice(src.indexOf("{b.id==='budget'?"),src.indexOf(":b.id==='accounts'?"));
  assert.match(home,/portfolio.available/);assert.match(home,/portfolio.real/);assert.match(home,/portfolio.reserved/);assert.match(home,/<BudgetDonut data=\{data\}/);assert.match(home,/:b.id==='donut'\?null/);
- assert.match(src,/budgetDistribution\(data,day,prefs.pocketRules,prefs.operationRules,prefs.paydaySchedule,scope\)/);assert.match(src,/<ChartRing slices=\{details\}/);assert.match(src,/strokeLinecap="round"/);assert.match(src,/maxWidth:300,aspectRatio:1/);assert.match(src,/prefs.hideAmounts\?<Text style=\{s.note\}>Montants masqués/);
+ assert.match(src,/budgetDistribution\(data,day,prefs.pocketRules,prefs.operationRules,prefs.paydaySchedule,scope\)/);assert.match(src,/<ChartRing slices=\{segments\}/);assert.match(src,/strokeLinecap="round"/);assert.match(src,/maxWidth:300,aspectRatio:1/);assert.match(src,/prefs.hideAmounts\?<Text style=\{s.note\}>Montants masqués/);
 });
 test('pas de double hauteur après resize Android, compensation edge-to-edge seulement',()=>{
  assert.equal(imeOverlap(24,480,504),0);assert.equal(imeOverlap(24,800,540),284);assert.equal(imeOverlap(24,800,900),0);assert.equal(imeOverlap(24,800,0),800);
@@ -34,7 +34,7 @@ test('alertes contextuelles, erreurs importantes persistantes, clavier et sélec
  const app=JSON.parse(read('app.json')),src=read('JalonDeux.tsx'),bank=read('LiveBankPanel.tsx'),panel=read('src/design/AlertPanel.tsx');
  assert.equal(app.expo.android.softwareKeyboardLayoutMode,'resize');assert.match(read('plugins/withTransparentBars.js'),/SOFT_INPUT_ADJUST_RESIZE/);
  assert.match(src,/<KeyboardScroll ref=\{scroll\}/);assert.match(src,/<KeyboardScroll style=\{\{flex:1\}\}/);assert.match(read('src/design/KeyboardScroll.tsx'),/scrollResponderScrollNativeHandleToKeyboard/);assert.match(read('src/design/nativeTheme.tsx'),/reveal\(e.nativeEvent.target\)/);
- assert.match(src,/bottom=\{keyboardOpen\?10:navHeight\+insets.bottom\+22\}/);assert.match(panel,/position:'absolute'/);assert.match(panel,/Fermer le message/);
+ assert.match(src,/<AlfredMessageHost feedback=/);assert.match(panel,/navigationBarTranslucent/);assert.match(panel,/position:'absolute'/);assert.match(panel,/Fermer le message/);
  assert.equal(toastTimeout('notice'),3500);assert.equal(toastTimeout('error',importantAlert('Service indisponible')),null);assert.equal(toastTimeout('error'),7000);
  assert.doesNotMatch(src,/<Field label="[^"]*AAAA-MM-JJ/);assert.match(src,/mode="annual"/);assert.match(src,/mode="day"/);assert.match(src,/mode="month"/);assert.match(bank,/<DateSelector label="Date de début"/);assert.match(bank,/<DateSelector label="Date de fin"/);
 });
