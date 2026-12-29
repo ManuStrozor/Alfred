@@ -1,0 +1,36 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {ringSegments} from '../src/design/chartRing.ts';
+const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
+
+test('Accueil sans titre, mois du cycle dans la carte et autres pages avec titre seulement',()=>{
+ const src=read('JalonDeux.tsx'),home=src.slice(src.indexOf("{b.id==='budget'?"),src.indexOf(":b.id==='accounts'?"));
+ assert.doesNotMatch(src,/>ALFRED<|section==='home'&&<View style=\{s.header\}/);
+ assert.match(src,/section!=='home'&&<View style=\{s.header\}/);
+ assert.match(home,/s\.budgetCard/);assert.match(home,/s\.budgetMonth\}>\{monthLabel\}/);
+ assert.match(src,/budgetMonthLabel\(day,dailyBudget\(data,dailyRow.account.id,day,0,prefs.paydaySchedule\).payday\)/);
+ assert.match(home,/:b.id==='donut'\?null/);
+});
+
+test('anneau du compte, total portefeuille distinct, détails et météo sans changer les chiffres',()=>{
+ const src=read('JalonDeux.tsx'),home=src.slice(src.indexOf("{b.id==='budget'?"),src.indexOf(":b.id==='accounts'?")),page=src.slice(src.indexOf('function BudgetDonutPage'),src.indexOf('function BudgetDonut(props'));
+ assert.match(home,/budgetRows.length!==1\|\|prefs.hideAmounts/);assert.match(home,/Budget disponible · Tous les comptes/);
+ for(const figure of ['available','real','reserved'])assert.ok(home.includes('portfolio.'+figure));
+ assert.match(page,/amount=\{v.remaining\}/);assert.match(page,/label="Reste disponible"/);assert.match(page,/Sur ce compte/);
+ assert.match(page,/<ChartRing slices=\{details\}/);assert.match(page,/Reste de ce compte/);assert.match(page,/\{weather\}/);
+ assert.match(page,/prefs.hideAmounts\?<Text style=\{s.note\}>Montants masqués/);assert.match(page,/prefs.hideAmounts&&weather/);
+ assert.match(src,/dailyRow=budgetRows.find\(x=>x.account.id===data\?\.salary\?\.accountId\)\?\?budgetRows\[0\]/);
+ assert.match(src,/Météo · \{row.account.name\}/);assert.match(src,/v.estimated\?'Paie estimée':'Prochaine paie'/);
+ assert.match(src,/accessibilityLabel="Compte précédent"/);assert.match(src,/accessibilityLabel="Compte suivant"/);assert.match(src,/s.carouselDots/);assert.match(src,/horizontal pagingEnabled/);
+ const arcs=ringSegments([{id:'a',amount:2,color:'red'},{id:'b',amount:98,color:'blue'}],100,87,9,5);
+ assert.equal(arcs.reduce((n,r)=>n+r.amount,0),100);assert.ok(arcs.every(a=>a.length+a.width<=a.span+1e-8));
+});
+
+test('Les actions d’origine et la limite de récentes sont conservées sous la présentation compacte',()=>{
+ const src=read('JalonDeux.tsx');assert.match(src,/s.homeSectionTitle\}>Mes comptes/);assert.match(src,/s.homeSectionTitle\}>Transactions récentes/);
+ assert.match(src,/pocketSubtitle\(x.view.pockets\)/);assert.match(src,/prefs.transLimit\?\?5/);assert.match(src,/label="Tout afficher" run=\{\(\)=>navigate\('operations',null\)\}/);
+ assert.match(src,/compact\?<View style=\{s.homeRowIcon\}/);assert.match(src,/markCustomMovement\(t.id,!ignored\)/);
+ assert.match(src,/prefs.hideNavLabels/);
+ const app=JSON.parse(read('app.json'));assert.equal(app.expo.version,'0.13.5');assert.equal(app.expo.android.versionCode,57);
+});

@@ -1,6 +1,7 @@
 # Budget, paie, météo et répartition
 
 > **Delta 0.13.0** — BUD-01/04 : Budget disponible reste portefeuille, météo nomme son compte ; accueil modulable sans effet sur calcul. BUD-05 : donut par compte, lien vers pochettes du compte affiché. Masquage graphique et ratio sensible. Prévisions réservées hors lot.
+> **Delta 0.13.5** — BUD-01/04/05 : mois dans la carte unique ; reste du compte centré dans son donut, total global distinct si plusieurs comptes, solde/réservé conservés ; météo et date de paie en deux colonnes, avec compte de météo explicite. Aucun changement de calcul.
 > La description d’audit ci-dessous demeure un état de référence historique.
 
 Références : [Budget et provisions](../budget.md), [Comptes](../comptes.md), [Actualisation locale](../actualisation-locale.md). UI [JalonDeux.tsx](../../mobile/JalonDeux.tsx) : Screen (860–879), DailyBudgetCard (572), SalaryPanel/PayPeriod (438, 589), BudgetDonut (538). Moteur [reservation.ts](../../mobile/src/data/reservation.ts), [dailyBudget.ts](../../mobile/src/data/dailyBudget.ts), [budgetDistribution.ts](../../mobile/src/data/budgetDistribution.ts), [monthly.ts](../../mobile/src/data/monthly.ts).
