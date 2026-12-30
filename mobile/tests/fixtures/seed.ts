@@ -1,7 +1,7 @@
-import type { CivilDate } from '../domain/dates.ts';
-import { addMonths, dateInMonth, monthKeyOf } from '../domain/dates.ts';
-import { ACCOUNT_TEMPLATES, defaultPockets } from '../domain/templates.ts';
-import type { AlfredData } from './repositories.ts';
+import type { CivilDate } from '../../src/domain/dates.ts';
+import { addMonths, dateInMonth, monthKeyOf } from '../../src/domain/dates.ts';
+import { ACCOUNT_TEMPLATES, defaultPockets } from './templates.ts';
+import type { AlfredData } from '../../src/data/repositories.ts';
 
 /**
  * Seed de DÉMONSTRATION, 100 % fictif, appliqué une seule fois si la base

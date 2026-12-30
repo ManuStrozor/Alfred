@@ -57,8 +57,8 @@ test('météo : budgets hebdomadaire/annuel/objectif et flux ponctuels font part
 });
 test('refresh local n’appelle que les lectures locales et échéances, même si le solde provient de la banque',async()=>{
  const calls=[],snapshot={accounts:[],transactions:[],pockets:[],allocations:[],transfers:[],recurring:[]};
- const repo={refreshCalendar:async date=>calls.push('calendar '+date),loadAll:async()=>{calls.push('load');return snapshot},listTestCopies:async()=>{calls.push('copies');return []},getPreferencesJson:async()=>{calls.push('prefs');return '{"dailyGoalEuros":20}'},rpc:()=>{throw Error('appel banque')},importStatement:()=>{throw Error('import')},confirmSalaryPeriod:()=>{throw Error('paie')}};
- const v=await refreshLocalBudget(repo,day);assert.deepEqual(calls,['calendar '+day,'load','copies','prefs']);assert.equal(v.data,snapshot);assert.equal(v.prefs.dailyGoalEuros,20);
+ const repo={refreshCalendar:async date=>calls.push('calendar '+date),loadAll:async()=>{calls.push('load');return snapshot},listTestCopies:async()=>{throw Error('lecture historique inutile')},getPreferencesJson:async()=>{calls.push('prefs');return '{"dailyGoalEuros":20}'},rpc:()=>{throw Error('appel banque')},importStatement:()=>{throw Error('import')},confirmSalaryPeriod:()=>{throw Error('paie')}};
+ const v=await refreshLocalBudget(repo,day);assert.deepEqual(calls,['calendar '+day,'load','prefs']);assert.equal(v.data,snapshot);assert.equal(v.prefs.dailyGoalEuros,20);
 });
 test('SQLite : refresh répété, métadonnées et préférences conservées, paie et donut sans replafonnement',async()=>{
  const {DatabaseSync}=await import('node:sqlite');const {LiveRepository}=await import('../src/data/liveBank.ts');

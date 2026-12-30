@@ -119,7 +119,7 @@ test('payday configuration updates future calendar estimates and confirmed reser
  }finally{x.db.close()}
 });
 test('failed snapshot after a successful write is retried without repeating the mutation; access serialized with writes',async()=>{
- let prefs='{}',fail=true,calls=[],published=[];const fake={refreshCalendar:async()=>{calls.push('calendar');if(fail)throw Error('temporary SQLite error')},loadAll:async()=>({}),listTestCopies:async()=>[],getPreferencesJson:async()=>prefs};
+ let prefs='{}',fail=true,calls=[],published=[];const fake={refreshCalendar:async()=>{calls.push('calendar');if(fail)throw Error('temporary SQLite error')},loadAll:async()=>({}),listTestCopies:async()=>{throw Error('lecture historique inutile')},getPreferencesJson:async()=>prefs};
  const l=new LocalBudgetLifecycle(fake,()=>d0,s=>published.push(s));const mutation=l.mutate(async()=>{calls.push('write');prefs='{"dailyGoalEuros":50}';}),access=l.access(async()=>calls.push('access'));
  const result=await mutation;assert.equal(result.applied,true);assert.match(result.refreshError.message,/SQLite/);await access;assert.deepEqual(calls,['write','calendar','access']);assert.equal(published.length,0);fail=false;await l.refresh();assert.equal(published[0].prefs.dailyGoalEuros,50);assert.equal(calls.filter(x=>x==='write').length,1);
 });

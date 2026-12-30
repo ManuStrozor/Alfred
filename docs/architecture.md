@@ -1,5 +1,8 @@
 # Architecture — exécution et limites
 
+> **0.13.16** : [assainissement et inventaire historique](audit-01316.md). Les écrans prototypes sont retirés de la branche courante ; les fixtures fictives strictement nécessaires aux tests sont isolées dans `mobile/tests/fixtures/`. Le point d'entrée actif et GAS restent distincts.
+
+
 **Secteur :** composition du projet. Pour la logique métier voir [Budget](budget.md) ; pour les connexions [Banques](banques.md).
 
 ## Architecture effective Android
@@ -16,7 +19,7 @@ UI JalonDeux ──→ calculs métier purs (src/data et src/domain)
 - [mobile/src/domain/types.ts](../mobile/src/domain/types.ts) définit les entités ; [money.ts](../mobile/src/domain/money.ts) et [dates.ts](../mobile/src/domain/dates.ts) les primitives. Montants en centimes signés sûrs, dates civiles ISO, règles calendaires sans flottants monétaires.
 - [repositories.ts](../mobile/src/data/repositories.ts) définit le contrat `AlfredRepository`, la forme `AlfredData` et `MemoryAlfredRepository` ; [sqliteRepository.ts](../mobile/src/data/sqliteRepository.ts) est l'adaptateur natif. [liveBank.ts](../mobile/src/data/liveBank.ts) étend SQLite pour la banque. L'interface exploite des snapshots locaux recalculés plutôt que le serveur comme base de données.
 - [LiveBankPanel.tsx](../mobile/LiveBankPanel.tsx) reste monté même lorsqu'il est masqué, pour le retour navigateur et le rafraîchissement partagé. [privateBank.ts](../mobile/src/data/privateBank.ts) est la frontière RPC et SecureStore. [worker.mjs](../bank-worker/worker.mjs) est le service privé, non un serveur central de budget.
-- Les modules historiques [store.tsx](../mobile/src/data/store.tsx), `mobile/app/`, [DemoBankPanel.tsx](../mobile/DemoBankPanel.tsx), [seed.ts](../mobile/src/data/seed.ts) servent aux anciens parcours/prototypes/tests ; ne pas les supprimer arbitrairement : tests et références peuvent les utiliser. Le vrai parcours part de `openLiveRepository`, pas d'une démo.
+- Les modules de prototype sont conservés dans le [commit historique et inventaire de l’audit](audit-01316.md) ; les fixtures fictives utiles aux tests sont hors graphe de l’APK. Le vrai parcours part de `openLiveRepository`, pas d’une démo.
 - `sandbox/enable-banking/` contient adaptateur et essais de contrat historiques. Aucun besoin de sandbox externe ni d'autorisation réelle pour tester.
 
 ## Génération GAS historique

@@ -1,5 +1,8 @@
 # Données — stockage, migrations, intégrité
 
+> **0.13.16** : seules cinq préférences d'affichage sont lues dans l’ancien `uiProfile`, les anciens choix de mise en page sont ignorés et ne sont plus réécrits. Données bancaires, table des copies anciennes, comptes manuels existants, clés inconnues et migrations conservés. [Audit](audit-01316.md).
+
+
 **Sources canoniques :** [schema.ts](../mobile/src/data/schema.ts), [repositories.ts](../mobile/src/data/repositories.ts), [sqliteRepository.ts](../mobile/src/data/sqliteRepository.ts), [liveBank.ts](../mobile/src/data/liveBank.ts).
 
 Les mutations UI et accès bancaires locaux passent par `LocalBudgetLifecycle` ; publication atomique d’un instantané cohérent (données, préférences et jour) après chaque action, voir [matrice](actualisation-locale.md). En cas d’échec de relecture après écriture, seule la relecture est retentée.

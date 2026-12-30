@@ -23,7 +23,7 @@ test('Budget and full statement share the same operation action strip, no isolat
  const source=read('JalonDeux.tsx');
  const rows=source.slice(source.indexOf('function OperationRows'),source.indexOf('function History(props'));
  const history=source.slice(source.indexOf('function History(props'),source.indexOf('function PayPeriod'));
- const home=source.slice(source.indexOf("b.id==='recent'?"),source.indexOf("{/* Keep the same banking component"));
+ const home=source.slice(source.indexOf('>Transactions récentes</Text>'),source.indexOf("{/* Keep the same banking component"));
  assert.match(rows,/<SwipeRow tapToReveal/);
  assert.match(rows,/markCustomMovement\(t.id,!ignored\)/);
  assert.match(rows,/<HistoryRow/);assert.match(rows,/<SalaryCredit/);
@@ -42,7 +42,7 @@ test('Analyse keeps projection and the plans link; Budget removes redundant sync
  const outlook=source.slice(source.indexOf('function Outlook'),source.indexOf('function DisplaySettings'));
  assert.match(outlook,/portfolioOutlook\(data,day/);assert.match(outlook,/Gérer les revenus et dépenses prévus/);
  assert.doesNotMatch(outlook,/Hypothèses|setHelp/);
- const card=source.slice(source.indexOf("b.id==='budget'?"),source.indexOf("b.id==='donut'?"));
+ const card=source.slice(source.indexOf('<View style={s.budgetCard}>'),source.indexOf('>Mes comptes</Text>'));
  assert.doesNotMatch(card,/label="Synchroniser"|refresh\(true\)/);
  assert.match(source,/onAlfredPull=\{e=>\{if\(e.nativeEvent.phase==='release'&&e.nativeEvent.armed\)/);
  assert.match(source,/accessibilityActions=\{\[\{name:"refresh"/);

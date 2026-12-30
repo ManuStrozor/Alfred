@@ -1,5 +1,8 @@
 # Qualité, compilation, signature et déploiement
 
+> **0.13.16** : le seul pipeline Android courant de la branche est `enable-banking-cloudflare.yml`. Les workflows Android historiques restent consultables dans leurs anciens commits/branches ; signature protégée séparée inchangée. [Audit](audit-01316.md).
+
+
 **Branche Android de travail :** `android/alfred-build` cumulative ; ne pas pousser main ni modifier workflow de déploiement GAS pour Android. Préserver la version sémantique à trois chiffres, `versionCode` monotone. Les identifiants de workflow/champs de version doivent correspondre à la source réelle.
 
 ## Tests sans banque réelle

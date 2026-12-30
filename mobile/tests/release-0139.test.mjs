@@ -57,11 +57,11 @@ test('paliers de confort distincts par compte, validation stricte et ancienne co
 
 test('entrée réelle : couleur de carte par compte actif, aucune fuite de confidentialité ni changement de disposition',()=>{
  const src=read('JalonDeux.tsx'),carousel=read('src/design/AccountCarousel.tsx'),visual=read('src/design/BudgetIndicators.tsx');
- const home=src.slice(src.indexOf("{b.id==='budget'?"),src.indexOf(":b.id==='accounts'?"));
+ const home=src.slice(src.indexOf('<View style={s.budgetCard}>'),src.indexOf('>Mes comptes</Text>'));
  assert.match(home,/<View style=\{s.budgetCard\}>\s*<BudgetAtmosphere comfort=\{homeComfort\}\/>\s*<Text accessibilityRole="header" style=\{s.budgetMonth\}/);
  assert.match(home,/onActive=\{setComfortScope\}/);assert.match(carousel,/onActive\?\.\(actual\?\?null\)/);
  assert.match(src,/comfortLevel\(accountDailyBudget\(data,comfortRow.account.id,day/);assert.match(src,/!prefs.hideAmounts\?comfortLevel/);
  assert.match(visual,/if\(!comfort\|\|hideAmounts\)return null/);assert.match(visual,/pointerEvents="none"/);assert.match(visual,/hideAmounts\?null:level/);assert.doesNotMatch(visual,/Animated|setInterval|requestAnimationFrame/);
  assert.match(src,/<BottomSheet title="Paliers de confort"/);assert.match(src,/saveAccountComfortThresholds/);assert.doesNotMatch(src,/weather\?\.icon|afterWeather\?\.icon/);
- const app=JSON.parse(read('app.json'));assert.equal(app.expo.version,'0.13.15');assert.equal(app.expo.android.versionCode,67);
+ const app=JSON.parse(read('app.json'));assert.equal(app.expo.version,'0.13.16');assert.equal(app.expo.android.versionCode,68);
 });

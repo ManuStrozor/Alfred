@@ -7,7 +7,7 @@ import { makeTestCopy, chooseTestCopy, testCopyScenario, type TestCopy } from '.
 import { canClassifyPocketMovement, specificMovementLabel, bankMovementDirection, matchingMovementRule, toEurCandidates } from './bankMovements.ts';
 import {safeMetadata,validCustomRule,customCandidates,customRuleMatches,isBankMovementCandidate,type CustomMovementRule} from './customMovementRules.ts';
 import {validateObservations,validateObservationGap,planBankReconciliation,candidateMatches,type ObservationGap,type BankObservation,type ReconcileState,type ReconcileSlot} from './bankReconcile.ts';
-import {validatePendingRead,nextPendingSnapshot,pendingDisplay,pendingTransaction,pendingDirection,validPendingForecast,pendingEditForBooked,withoutPendingEdit,setPendingEdit,type PendingRead,type PendingSnapshot,type PendingDisplay,type PendingClassification,type PendingEdit} from './bankPending.ts';
+import {validatePendingRead,nextPendingSnapshot,pendingDisplay,pendingTransaction,pendingDirection,effectivePending,operationData,pendingClassification,validPendingForecast,pendingEditForBooked,withoutPendingEdit,setPendingEdit,type PendingRead,type PendingSnapshot,type PendingDisplay,type PendingClassification,type PendingEdit} from './bankPending.ts';
 import { reservationView,isSavingsAccount } from './reservation.ts';
 import {envelopeFigures} from './monthly.ts';
 import {budgetPrefs,saveBudgetPrefs,budgetRules,paydayExpenseBoundary,type BudgetRule} from './dailyBudget.ts';
@@ -183,6 +183,7 @@ export class LiveRepository extends SqliteAlfredRepository{
    if(patch.forecast){const candidate=pendingTransaction(row);if(row.ignored||row.stale||row.uncertain||!validPendingForecast(d,candidate,{...row.edit,direction:pendingDirection(row.cents),seenAt:'',forecast:patch.forecast})||pendingDisplay(d).some(p=>p.id!==row.id&&!p.ignored&&pendingTransaction(p).forecastOccurrenceId===patch.forecast?.id))throw Error('Rapprochement incompatible.');}
    const snapshot=d.bankPending?.[row.accountId];if(!snapshot)throw Error('Opération en attente indisponible.');
    await this.writePendingSnapshot(row.accountId,setPendingEdit(snapshot,row,patch));
+   if(v?.category){const prefs=budgetPrefs(await this.getPreferencesJson());if(!prefs.operationCategories?.includes(v.category))await saveBudgetPrefs(this,{operationCategories:[...(prefs.operationCategories??[]),v.category]});}
   });
  }
  async markCustomMovement(id:string,excluded:boolean){
@@ -193,17 +194,26 @@ export class LiveRepository extends SqliteAlfredRepository{
      await this.io.runAsync('INSERT INTO mb_pocket_movements(transaction_id,decision,rule_id) VALUES(?,?,NULL) ON CONFLICT(transaction_id) DO UPDATE SET decision=excluded.decision,rule_id=NULL',[id,excluded?'exclude':'include']);
    });
  }
- async addCustomMovementRule(rule:CustomMovementRule,expectedIds:string[]){
+ async addCustomMovementRule(rule:CustomMovementRule,expectedIds:string[],day=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Paris'}).format(new Date())){
    await this.io.withTransactionAsync(async()=>{
-     const d=await this.loadAll();
-     if(!validCustomRule(rule)||!d.accounts.some(a=>a.id===rule.accountId&&!a.archivedAt)||!(d.transactions.concat(d.bankInternalMovements??[]).some(t=>t.accountId===rule.accountId&&Object.hasOwn({libelle:t.label,...d.bankMetadata?.[t.id]},rule.field))))throw Error('Filtre incompatible.');
-     const candidates=customCandidates(d,rule);
+     const d=await this.loadAll(),all=operationData(d,day,true),current=operationData(d,day);
+     if(!validCustomRule(rule)||!d.accounts.some(a=>a.id===rule.accountId&&!a.archivedAt)||!(all.transactions.concat(d.bankInternalMovements??[]).some(t=>t.accountId===rule.accountId&&Object.hasOwn({libelle:t.label,...all.bankMetadata?.[t.id]},rule.field))))throw Error('Filtre incompatible.');
+     assertCivilDate(day);const candidates=customCandidates(current,rule),pendingById=new Map(effectivePending(d,day).map(p=>[p.id,p])),pendingUpdates=new Map<string,PendingSnapshot>();
      if(JSON.stringify(candidates.map(t=>t.id).sort())!==JSON.stringify([...expectedIds].sort()))throw Error('Les correspondances ont changé. Vérifie le nouvel aperçu.');
      await this.io.runAsync('INSERT INTO mb_custom_movement_rules(id,account_id,payload) VALUES(?,?,?)',[rule.id,rule.accountId,JSON.stringify(rule)]);
      for(const t of candidates){
+       if(t.status==='pending'){
+        const row=pendingById.get(t.id),snapshot=row&&(pendingUpdates.get(row.accountId)??d.bankPending?.[row.accountId]);
+        if(!row||!snapshot)throw Error('Opération en attente modifiée.');
+        // Store a revocable mark, like mb_custom_movement_marks for BOOK.
+        // On promotion only the authoritative reference carries this mark.
+        const next=setPendingEdit(snapshot,row,{decision:undefined,filterRuleId:rule.id});pendingUpdates.set(row.accountId,next);
+        continue;
+       }
        await this.io.runAsync("DELETE FROM mb_pocket_movements WHERE transaction_id=? AND decision='include'",[t.id]);
        await this.io.runAsync('INSERT INTO mb_custom_movement_marks(transaction_id,rule_id) VALUES(?,?) ON CONFLICT(transaction_id) DO UPDATE SET rule_id=excluded.rule_id',[t.id,rule.id]);
      }
+     for(const [id,snapshot] of pendingUpdates)await this.writePendingSnapshot(id,snapshot);
    });
  }
  async removeCustomMovementRule(id:string){
@@ -299,20 +309,37 @@ export class LiveRepository extends SqliteAlfredRepository{
  async saveOperationMatcher(rule:OperationMatcher,day:string,applyExample=false){
   await this.io.withTransactionAsync(async()=>{
    const d=await this.loadAll(),prefs=budgetPrefs(await this.getPreferencesJson()),rules=prefs.operationMatchers??[],old=rules.find(r=>r.id===rule.id);
-   const t=d.transactions.find(x=>x.id===rule.exampleId&&x.accountId===rule.accountId);
+   const linked=operationData(d,day),t=linked.transactions.find(x=>x.id===rule.exampleId&&x.accountId===rule.accountId),pending=effectivePending(d,day).find(p=>!p.ignored&&p.id===t?.id);
    if(!validMatcher(rule)||!d.accounts.some(a=>a.id===rule.accountId&&!a.archivedAt)||rule.pocketId!==null&&!d.pockets.some(p=>p.id===rule.pocketId&&p.accountId===rule.accountId&&!p.archivedAt))throw Error('Règle ou pochette indisponible.');
    if(d.pockets.some(p=>p.id===rule.pocketId&&p.budgetFrequency==='goal'))rule={...rule,budgetRule:'Épargne'};
    if(old){if(old.accountId!==rule.accountId||old.criterion!==rule.criterion||old.value!==rule.value||old.exampleId!==rule.exampleId)throw Error('Le critère ne peut pas être modifié ici.');}
-   else{if(!t||!isMatchable(d,t,true))throw Error('Opération exemple indisponible.');const expected=matcherFrom(d,t,rule.id,rule.from,rule.pocketId,rule.budgetRule,rule.category);if(expected.criterion!==rule.criterion||expected.value!==rule.value||rule.from!==day)throw Error('Le critère a changé. Vérifie le nouvel aperçu.');}
+   else{if(!t||!isMatchable(linked,t,true))throw Error('Opération exemple indisponible.');const expected=matcherFrom(linked,t,rule.id,rule.from,rule.pocketId,rule.budgetRule,rule.category);if(expected.criterion!==rule.criterion||expected.value!==rule.value||rule.from!==day)throw Error('Le critère a changé. Vérifie le nouvel aperçu.');}
    await saveBudgetPrefs(this,{operationMatchers:[...rules.filter(r=>r.id!==rule.id),rule],...(rule.category&&!prefs.operationCategories?.includes(rule.category)?{operationCategories:[...(prefs.operationCategories??[]),rule.category]}:{})});
-   if(applyExample&&t&&isMatchable(d,t)){const next=classifyMatched(d,t,rule,day);await this.writeClassification(d,t,next,rule.budgetRule);}
+   if(t&&isMatchable(linked,t)){
+    if(pending){
+     const snapshot=d.bankPending?.[pending.accountId];if(!snapshot)throw Error('Opération en attente indisponible.');
+     // Store explicitly the choice on the existing example, just like BOOK.
+     // A new rule applies to future entries even when this example is left unchanged.
+     if(applyExample||!old){
+      const next=applyExample?classifyMatched(linked,t,rule,day):t;
+      await this.writePendingSnapshot(pending.accountId,setPendingEdit(snapshot,pending,{classification:pendingClassification(pending,next,applyExample?rule.budgetRule:pending.budgetRule)}));
+     }
+    }else if(applyExample){const next=classifyMatched(d,t,rule,day);await this.writeClassification(d,t,next,rule.budgetRule);}
+   }
   });
  }
  async resolveOperationMatching(id:string,ruleId:string|null,day:string){
   await this.io.withTransactionAsync(async()=>{
-   const d=await this.loadAll(),prefs=budgetPrefs(await this.getPreferencesJson()),t=d.transactions.find(x=>x.id===id);
-   if(!prefs.matchingReviewIds?.includes(id)||!t)throw Error('Vérification indisponible.');
-   if(ruleId===null){await saveBudgetPrefs(this,{matchingReviewIds:prefs.matchingReviewIds.filter(x=>x!==id)});return;}
+   const d=await this.loadAll(),prefs=budgetPrefs(await this.getPreferencesJson()),linked=operationData(d,day),t=linked.transactions.find(x=>x.id===id),pending=effectivePending(d,day).find(p=>p.id===id&&!p.ignored&&p.matchingReview);
+   if(!t||!pending&&!prefs.matchingReviewIds?.includes(id))throw Error('Vérification indisponible.');
+   if(pending){
+    const snapshot=d.bankPending?.[pending.accountId];if(!snapshot)throw Error('Opération en attente indisponible.');
+    const rule=ruleId===null?undefined:matchingCandidates(linked,t,prefs.operationMatchers??[]).find(r=>r.id===ruleId);
+    if(ruleId!==null&&(!rule||!matcherApplicable(linked,t,rule)))throw Error('Règle indisponible.');
+    const next=rule?classifyMatched(linked,t,rule,day):t;
+    await this.writePendingSnapshot(pending.accountId,setPendingEdit(snapshot,pending,{classification:pendingClassification(pending,next,rule?rule.budgetRule:pending.budgetRule)}));return;
+   }
+   if(ruleId===null){await saveBudgetPrefs(this,{matchingReviewIds:(prefs.matchingReviewIds??[]).filter(x=>x!==id)});return;}
    const rule=matchingCandidates(d,t,prefs.operationMatchers??[]).find(r=>r.id===ruleId);
    if(!rule||!matcherApplicable(d,t,rule))throw Error('Règle indisponible.');
    await this.writeClassification(d,t,classifyMatched(d,t,rule,day),rule.budgetRule);
@@ -394,7 +421,7 @@ export class LiveRepository extends SqliteAlfredRepository{
  /** Apply explicit provisional metadata before any automatic matching. */
  private async placeBankPosting(d:AlfredData,t:Transaction,edit:PendingEdit|undefined,day:string,historical:boolean){
   if(edit?.classification)await this.writeClassification(d,t,t,edit.classification.budgetRule);
-  const rule=matchingMovementRule(d,t),custom=d.customMovementRules?.find(r=>customRuleMatches(d,t,r));
+  const rule=matchingMovementRule(d,t),custom=d.customMovementRules?.find(r=>r.accountId===t.accountId&&r.id===edit?.filterRuleId||customRuleMatches(d,t,r));
   if(edit?.decision){
    await this.io.runAsync('INSERT INTO mb_pocket_movements(transaction_id,decision,rule_id) VALUES(?,?,NULL)',[t.id,edit.decision]);
    if(edit.decision==='exclude'){d.bankInternalMovements=[...(d.bankInternalMovements??[]),t];return false;}

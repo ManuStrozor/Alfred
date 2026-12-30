@@ -1,7 +1,7 @@
 /** J5a: a synthetic, read-only statement provider. No URLs, credentials or banking SDK. */
-import { assertCivilDate } from '../domain/dates.ts';
-import paging from './readBankPages.cjs';
-import { assertCents } from '../domain/money.ts';
+import { assertCivilDate } from '../../src/domain/dates.ts';
+import paging from '../../src/data/readBankPages.cjs';
+import { assertCents } from '../../src/domain/money.ts';
 export const DEMO_ACCOUNT='demo:current', DEMO_POCKET='demo:courses', SOURCE='demo-j5a', EXTERNAL='fiction:current:01';
 export type Entry={externalId:string;day:string;label:string;category:string;cents:number};
 export type Statement={provider:string;externalAccount:string;currency:'EUR';balance:number;asOf:string;revision:number;entries:Entry[]};

@@ -26,7 +26,7 @@ function Logo({name,value}:{name:string;value?:string|null}){
 export type LocalAccess=<T>(fn:(r:LiveRepository)=>Promise<T>)=>Promise<T>;
 export type {BankRefreshResult} from './src/data/bankSyncResult';
 export type BankRefreshHandle={sync:(onStart:()=>void)=>Promise<BankRefreshResult|null>};
-export function LiveBankPanel({localAccess,commit,commitHistory,locked,visible=true,onReturn,refreshRef,onBrands,onSyncError}:{onBrands?:(brands:BankBrands)=>void;refreshRef:React.Ref<BankRefreshHandle>;onReturn:()=>void;localAccess:LocalAccess;commit:(s:Statement)=>Promise<number|null>;commitHistory:(s:HistoricalStatement)=>Promise<number|null>;locked:boolean;visible?:boolean;hiddenReferences?:string[];onSyncError?:(error:string)=>void}){
+export function LiveBankPanel({localAccess,commit,commitHistory,locked,visible=true,onReturn,refreshRef,onBrands,onSyncError}:{onBrands?:(brands:BankBrands)=>void;refreshRef:React.Ref<BankRefreshHandle>;onReturn:()=>void;localAccess:LocalAccess;commit:(s:Statement)=>Promise<number|null>;commitHistory:(s:HistoricalStatement)=>Promise<number|null>;locked:boolean;visible?:boolean;onSyncError?:(error:string)=>void}){
  const brandsRef=useRef<BankBrands>({}),brandWrites=useRef(Promise.resolve()),brandRead=useRef(false);
  const [expiryTick,setExpiryTick]=useState(Date.now());
  useEffect(()=>{const timer=setInterval(()=>setExpiryTick(Date.now()),60000);const listener=AppState.addEventListener('change',state=>{if(state==='active')setExpiryTick(Date.now());});return()=>{clearInterval(timer);listener.remove();};},[]);

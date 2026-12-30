@@ -36,7 +36,7 @@ test('anneau proportionnel : petite part étendue dans la couronne invisible, tr
 test('pagination : compte principal, arrondi, bornage et restauration de préférence',()=>{
  assert.equal(carouselIndex(['a','b'],'b'),1);assert.equal(carouselIndex(['a','b'],'absent'),0);assert.equal(carouselIndex([],null),0);
  assert.equal(pageIndex(-50,300,3),0);assert.equal(pageIndex(149,300,3),0);assert.equal(pageIndex(151,300,3),1);assert.equal(pageIndex(10000,300,3),2);assert.equal(pageIndex(100,0,2),0);
- assert.deepEqual(stableUi({hideNavLabels:true}).nav,['home','pockets','forecast']);assert.equal(stableUi({hideNavLabels:true}).hideNavLabels,true);
+ assert.equal('nav' in stableUi({hideNavLabels:true}),false);assert.equal(stableUi({hideNavLabels:true}).hideNavLabels,true);
 });
 
 test('entrée Android : détail unique comptes, création manuelle retirée, actions et données préservées',()=>{
@@ -58,5 +58,5 @@ test('entrée Android : carte partagée, carrousel natif, deux donuts et détail
  const page=src.slice(src.indexOf('function BudgetDonutPage'),src.indexOf('function BudgetDonut(props'));
  assert.match(page,/if\(!level&&entry.children.length\)/);assert.match(page,/<BottomSheet title=\{selectedDetail.label\}/);assert.match(page,/selectedDetail.children.map/);assert.doesNotMatch(page,/setPath|for\(const id of path\)/);assert.match(page,/setRule\(null\)/);
  assert.match(read('src/design/AlertPanel.tsx'),/<KeyboardScroll keyboardShouldPersistTaps/);
- const app=JSON.parse(read('app.json'));assert.equal(app.expo.version,'0.13.15');assert.equal(app.expo.android.versionCode,67);
+ const app=JSON.parse(read('app.json'));assert.equal(app.expo.version,'0.13.16');assert.equal(app.expo.android.versionCode,68);
 });

@@ -8,7 +8,7 @@ import {saveEnvelope} from '../src/data/envelopes.ts';
 import {confirmLinkedSalary,budgetPeriod,inBudgetPeriod,dailyBudget,budgetPrefs} from '../src/data/dailyBudget.ts';
 import {budgetDistribution} from '../src/data/budgetDistribution.ts';
 import {saveCashflow,setCashflowBudgetRule,linkCashflow,monthlyAnalysis,portfolioOutlook,matchingCashflowCredits,cashflowOccurrences} from '../src/data/parity.ts';
-import {stableUi,uiPreset} from '../src/design/uiProfile.ts';
+import {stableUi} from '../src/design/uiProfile.ts';
 const day='2026-12-28',start='2026-12-24',old='2026-11-25';
 const adapter=db=>new SqliteAlfredRepository({execAsync:async s=>db.exec(s),runAsync:async(s,a=[])=>db.prepare(s).run(...a),getAllAsync:async(s,a=[])=>db.prepare(s).all(...a),withTransactionAsync:async fn=>{db.exec('BEGIN');try{await fn();db.exec('COMMIT')}catch(e){db.exec('ROLLBACK');throw e}}});
 const flow=(a,id,date,amount,budgetRule)=>({id:'flow-'+id,accountId:a,label:id,kind:amount<0?'expense':'income',amountCents:amount,startDate:date,endDate:date,intervalMonths:1,...(budgetRule?{budgetRule}:{})});
@@ -48,8 +48,8 @@ for(const sqlite of [false,true])test('0.13.1 extra reservations, linked actual 
  }finally{db.close()}
 });
 test('0.13.1 fixed interface preserves theme and amount privacy, ignores custom layout',()=>{
- const old={...uiPreset('analytic'),theme:'system',hideAmounts:true,start:'operations'};
- const v=stableUi({uiProfile:old});assert.equal(v.theme,'system');assert.equal(v.hideAmounts,true);assert.equal(v.start,'home');assert.deepEqual(v.nav,['home','pockets','forecast']);assert.deepEqual(v.blocks.filter(x=>x.visible).map(x=>x.id),['budget','donut','accounts','savings','recent']);
+ const old={version:1,theme:'system',hideAmounts:true,hideNavLabels:false,recent:5,reduceMotion:true,start:'operations',nav:['home','operations']};
+ const v=stableUi({uiProfile:old});assert.equal(v.theme,'system');assert.equal(v.hideAmounts,true);assert.equal(v.reduceMotion,true);assert.equal('nav' in v,false);assert.equal('blocks' in v,false);assert.equal('start' in v,false);
 });
 
 test('0.13.1 a salary received early closes the previous historical pay cycle immediately',async()=>{

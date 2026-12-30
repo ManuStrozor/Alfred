@@ -5,16 +5,16 @@ import {ringSegments} from '../src/design/chartRing.ts';
 const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
 
 test('Accueil sans titre, mois du cycle dans la carte et autres pages avec titre seulement',()=>{
- const src=read('JalonDeux.tsx'),home=src.slice(src.indexOf("{b.id==='budget'?"),src.indexOf(":b.id==='accounts'?"));
+ const src=read('JalonDeux.tsx'),home=src.slice(src.indexOf('<View style={s.budgetCard}>'),src.indexOf('>Mes comptes</Text>'));
  assert.doesNotMatch(src,/>ALFRED<|section==='home'&&<View style=\{s.header\}/);
  assert.match(src,/section!=='home'&&<View style=\{s.header\}/);
  assert.match(home,/s\.budgetCard/);assert.match(home,/s\.budgetMonth\}>\{monthLabel\}/);
  assert.match(src,/budgetMonthLabel\(day,dailyBudget\(data,dailyRow.account.id,day,0,prefs.paydaySchedule\).payday\)/);
- assert.match(home,/:b.id==='donut'\?null/);
+ assert.equal((home.match(/<BudgetDonut /g)||[]).length,1);
 });
 
 test('anneau du compte, total portefeuille distinct, détails et météo sans changer les chiffres',()=>{
- const src=read('JalonDeux.tsx'),home=src.slice(src.indexOf("{b.id==='budget'?"),src.indexOf(":b.id==='accounts'?")),page=src.slice(src.indexOf('function BudgetDonutPage'),src.indexOf('function BudgetDonut(props'));
+ const src=read('JalonDeux.tsx'),home=src.slice(src.indexOf('<View style={s.budgetCard}>'),src.indexOf('>Mes comptes</Text>')),page=src.slice(src.indexOf('function BudgetDonutPage'),src.indexOf('function BudgetDonut(props'));
  assert.match(home,/budgetRows.length!==1\|\|prefs.hideAmounts/);assert.match(home,/Budget disponible · Tous les comptes/);
  for(const figure of ['available','real','reserved'])assert.ok(home.includes('portfolio.'+figure));
  assert.match(page,/amount=\{level\?\.amount\?\?v.remaining\}/);assert.match(page,/label=\{level\?\.label\?\?"Reste disponible"\}/);assert.match(page,/Sur ce compte/);
@@ -32,5 +32,5 @@ test('Les actions d’origine et la limite de récentes sont conservées sous la
  assert.match(src,/pocketSubtitle\(x.view.pockets\)/);assert.match(src,/prefs.transLimit\?\?5/);assert.match(src,/label="Tout afficher" run=\{\(\)=>navigate\('operations',null\)\}/);
  assert.match(src,/<View style=\{s.homeRowIcon\}/);assert.match(src,/markCustomMovement\(t.id,!ignored\)/);
  assert.match(src,/prefs.hideNavLabels/);
- const app=JSON.parse(read('app.json'));assert.equal(app.expo.version,'0.13.15');assert.equal(app.expo.android.versionCode,67);
+ const app=JSON.parse(read('app.json'));assert.equal(app.expo.version,'0.13.16');assert.equal(app.expo.android.versionCode,68);
 });

@@ -1,5 +1,5 @@
-import type { Account, Pocket } from './types.ts';
-import type { CivilDate } from './dates.ts';
+import type { Account, Pocket } from '../../src/domain/types.ts';
+import type { CivilDate } from '../../src/domain/dates.ts';
 
 /**
  * Modèles de comptes : LEP / Livret A / CSL ne sont plus du code,

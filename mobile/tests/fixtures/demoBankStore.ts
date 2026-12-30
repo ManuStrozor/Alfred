@@ -1,10 +1,10 @@
-import { SqliteAlfredRepository, type SqliteDb } from './sqliteRepository.ts';
-import { resolveEnvelope, reassign } from './envelopes.ts';
-import { reservationView } from './reservation.ts';
-import { assertCents } from '../domain/money.ts';
-import { assertCivilDate } from '../domain/dates.ts';
+import { SqliteAlfredRepository, type SqliteDb } from '../../src/data/sqliteRepository.ts';
+import { resolveEnvelope, reassign } from '../../src/data/envelopes.ts';
+import { reservationView } from '../../src/data/reservation.ts';
+import { assertCents } from '../../src/domain/money.ts';
+import { assertCivilDate } from '../../src/domain/dates.ts';
 import { DemoConsentExpired,fictitiousBank,checkStatement,DEMO_ACCOUNT,DEMO_POCKET,EXTERNAL,SOURCE,type ReadOnlyBankAdapter } from './fictitiousBank.ts';
-import type {Transaction} from '../domain/types.ts';
+import type {Transaction} from '../../src/domain/types.ts';
 const CONN='demo:permission';
 type Meta={status:'active'|'revoked'|'error'|'expired';pending:number|null;day:string;revision:number;last:string|null;balance:number|null};
 export type DemoAction='connect'|'sync'|'purchase'|'failure'|'revoke'|'reset'|'expire';

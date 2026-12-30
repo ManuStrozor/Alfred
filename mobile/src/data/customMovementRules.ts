@@ -29,5 +29,5 @@ export function customRuleMatches(d:AlfredData,t:Transaction,r:CustomMovementRul
 }
 export function customCandidates(d:AlfredData,r:CustomMovementRule){
  // An explicitly confirmed NEW rule supersedes earlier manual inclusions among its previewed rows.
- return d.transactions.filter(t=>customRuleMatches(d,t,r));
+ return d.transactions.filter(t=>customRuleMatches(d,t,r,true));
 }

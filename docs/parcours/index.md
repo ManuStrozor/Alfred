@@ -1,5 +1,8 @@
 # Cartographie des parcours Android — audit 0.12.4
 
+> **Delta 0.13.16** : voir [audit](../audit-01316.md) pour les parcours PDNG/BOOK harmonisés, le panneau solidaire et les chemins historiques retirés de la branche courante.
+
+
 > **Delta 0.13.0** — La livraison 0.13.0 intègre cet audit et applique les deltas des fiches (SOC, BUD, CPT, BNQ, OPE, POC/ANA). Pour la référence active, voir [interface](../interface.md). La section « Carte effective » et les observations ci-dessous sont celles de la version audité 0.12.4 ; les deltas sont signalés en tête.
 > **Delta 0.13.5** — Accueil sans titre, carte unifiée autour du donut par compte et autres titres sans marque ; voir [Budget](budget.md) et [Interface](../interface.md).
 > **Delta 0.13.8** — Toutes les éditions/configurations/confirmations s’ouvrent dans le panneau inférieur, pas d’écran d’édition séparé ; Voir les pochettes retiré du donut ; récentes et relevé identiques. Voir [interface](../interface.md).

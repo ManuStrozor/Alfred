@@ -19,7 +19,7 @@ export type BudgetRhythm='day'|'week';
 export const rhythmDays=(unit:BudgetRhythm|undefined)=>unit==='week'?7:1;
 /** Rate for display only; never used in balance, weather or goal arithmetic. */
 export const rhythmRate=(daily:number,unit:BudgetRhythm|undefined)=>Math.floor(daily*rhythmDays(unit));
-import {validUiProfile,type UiProfile} from '../design/uiProfile.ts';
+import {validUiProfile,stableUi,type UiProfile} from '../design/uiProfile.ts';
 export type BudgetPrefs=Partial<MatchingPrefs>&{uiProfile?:UiProfile;mainAccountId?:string;budgetRhythm?:BudgetRhythm;accountRhythms?:Record<string,BudgetRhythm>;weatherThresholds?:WeatherThresholds;accountComfortThresholds?:Record<string,ComfortThresholds>;dailyGoalEuros:number;forecastHorizonMonths:number;lightTheme?:boolean;hideAmounts?:boolean;hideNavLabels?:boolean;transLimit?:number;pocketRules?:Record<string,BudgetRule>;operationRules?:Record<string,BudgetRule>;hiddenAccountIds?:string[];duplicateSavingsIds?:string[];paydaySchedule?:PaydaySchedule};
 export function validPaydaySchedule(s:unknown):s is PaydaySchedule {
  const v=s as PaydaySchedule|null;return !!v&&typeof v.accountId==="string"&&!!v.accountId&&Number.isInteger(v.dayOfMonth)&&v.dayOfMonth>=1&&v.dayOfMonth<=31&&(v.linkedCreditId===undefined||typeof v.linkedCreditId==="string");
@@ -37,11 +37,11 @@ export function budgetPrefs(json:string|null):BudgetPrefs{
  if(validWeatherThresholds(x.weatherThresholds))v.weatherThresholds=x.weatherThresholds;
  if(x.accountComfortThresholds&&typeof x.accountComfortThresholds==='object'&&!Array.isArray(x.accountComfortThresholds))v.accountComfortThresholds=Object.fromEntries(Object.entries(x.accountComfortThresholds).filter(([id,t])=>id.length>0&&id.length<200&&validComfortThresholds(t))) as Record<string,ComfortThresholds>;
  if(typeof x.mainAccountId==='string'&&x.mainAccountId.length>0&&x.mainAccountId.length<200)v.mainAccountId=x.mainAccountId;
- if(validUiProfile(x.uiProfile))v.uiProfile=x.uiProfile;
+ if(validUiProfile(x.uiProfile))v.uiProfile=stableUi({uiProfile:x.uiProfile});
  if(typeof x.lightTheme==="boolean")v.lightTheme=x.lightTheme;
  if(typeof x.hideAmounts==="boolean")v.hideAmounts=x.hideAmounts;
  if(typeof x.hideNavLabels==="boolean")v.hideNavLabels=x.hideNavLabels;
- if(typeof x.transLimit==="number"&&Number.isInteger(x.transLimit)&&x.transLimit>=1&&x.transLimit<=5)v.transLimit=x.transLimit;
+ if(typeof x.transLimit==="number"&&Number.isInteger(x.transLimit)&&x.transLimit>=1&&x.transLimit<=10)v.transLimit=x.transLimit;
  if(x.pocketRules&&typeof x.pocketRules==="object"&&!Array.isArray(x.pocketRules))v.pocketRules=Object.fromEntries(Object.entries(x.pocketRules).filter(([id,value])=>id.length>0&&id.length<200&&budgetRules.includes(value as BudgetRule))) as Record<string,BudgetRule>;
  if(x.operationRules&&typeof x.operationRules==='object'&&!Array.isArray(x.operationRules))v.operationRules=Object.fromEntries(Object.entries(x.operationRules).filter(([id,value])=>id.length>0&&id.length<400&&budgetRules.includes(value as BudgetRule))) as Record<string,BudgetRule>;
  if(Array.isArray(x.hiddenAccountIds))v.hiddenAccountIds=[...new Set(x.hiddenAccountIds.filter((id):id is string=>typeof id==="string"&&id.length>0&&id.length<200))];
@@ -62,7 +62,7 @@ export async function saveBudgetPrefs(r:AlfredRepository,patch:Partial<BudgetPre
  if(patch.duplicateSavingsIds!==undefined&&(!Array.isArray(patch.duplicateSavingsIds)||patch.duplicateSavingsIds.some(id=>typeof id!=='string'||!id||id.length>=200||id.startsWith('eb:'))))throw Error('Liste de doublons invalide.');
  if(patch.operationRules!==undefined&&Object.entries(patch.operationRules).some(([id,value])=>!id||id.length>=400||!budgetRules.includes(value)))throw Error('Règle budgétaire invalide.');
  if(patch.pocketRules!==undefined&&Object.entries(patch.pocketRules).some(([id,value])=>!id||id.length>=200||!budgetRules.includes(value)))throw Error("Règle budgétaire invalide.");
- if(patch.transLimit!==undefined&&(!Number.isInteger(patch.transLimit)||patch.transLimit<1||patch.transLimit>5))throw Error("Choisis 1 à 5 opérations.");
+ if(patch.transLimit!==undefined&&(!Number.isInteger(patch.transLimit)||patch.transLimit<1||patch.transLimit>10))throw Error("Choisis 1 à 10 opérations.");
  if(patch.hideAmounts!==undefined&&typeof patch.hideAmounts!=="boolean"||patch.hideNavLabels!==undefined&&typeof patch.hideNavLabels!=="boolean")throw Error("Préférence invalide.");
  if(patch.lightTheme!==undefined&&typeof patch.lightTheme!=="boolean")throw Error("Thème invalide.");
  if(patch.paydaySchedule!==undefined&&!validPaydaySchedule(patch.paydaySchedule))throw Error("Jour de paie invalide (1 à 31).");
@@ -70,7 +70,8 @@ export async function saveBudgetPrefs(r:AlfredRepository,patch:Partial<BudgetPre
  if(patch.operationCategories!==undefined&&(!Array.isArray(patch.operationCategories)||patch.operationCategories.some(x=>!validCategory(x))))throw Error('Catégorie invalide.');
  if(patch.matchingReviewIds!==undefined&&(!Array.isArray(patch.matchingReviewIds)||patch.matchingReviewIds.some(x=>typeof x!=='string'||!x||x.length>400)))throw Error('Vérification invalide.');
  const previous=parsePrefs(await r.getPreferencesJson());
- await r.setPreferencesJson(JSON.stringify({...previous,...patch}));
+ const next={...previous,...patch};if(validUiProfile(next.uiProfile))next.uiProfile=stableUi({uiProfile:next.uiProfile});
+ await r.setPreferencesJson(JSON.stringify(next));
 }
 /** Prepare a single validated preference update for an atomic envelope write. */
 export function pocketRulePreferences(json:string|null,id:string,rule:BudgetRule|undefined):string|undefined{

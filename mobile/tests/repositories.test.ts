@@ -4,8 +4,8 @@ import assert from 'node:assert/strict';
 import {
   MemoryAlfredRepository, emptyData, toForecastInput, validateAlfredData,
 } from '../src/data/repositories.ts';
-import { buildDemoSeed } from '../src/data/seed.ts';
-import { ACCOUNT_TEMPLATES } from '../src/domain/templates.ts';
+import { buildDemoSeed } from './fixtures/seed.ts';
+import { ACCOUNT_TEMPLATES } from './fixtures/templates.ts';
 import { computeBudgetSnapshot } from '../src/domain/budget.ts';
 import type { Transaction } from '../src/domain/types.ts';
 

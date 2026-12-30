@@ -1,5 +1,8 @@
 # Budget — reste à vivre, paie, météo, pochettes
 
+> **0.13.16** : règle courante PDNG décrite en 0.13.15 et complétée par le classement/exclusion, la protection des prévisions rapprochées et l'explication du solde ajusté dans le détail compte. Les paragraphes anciens excluant toutes les PDNG ne s'appliquent plus. Aucun nouveau calcul de montant, de paie ou de provision. [Audit](audit-01316.md).
+
+
 **Sources :** [reservation.ts](../mobile/src/data/reservation.ts), [dailyBudget.ts](../mobile/src/data/dailyBudget.ts), [envelopes.ts](../mobile/src/data/envelopes.ts), [monthly.ts](../mobile/src/data/monthly.ts), [provisions.ts](../mobile/src/data/provisions.ts), [calendarPeriods.ts](../mobile/src/data/calendarPeriods.ts), [goals.ts](../mobile/src/data/goals.ts), [budgetDistribution.ts](../mobile/src/data/budgetDistribution.ts), [parity.ts](../mobile/src/data/parity.ts), [expenseEstimate.ts](../mobile/src/data/expenseEstimate.ts).
 
 ## Calcul

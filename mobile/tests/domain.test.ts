@@ -6,8 +6,8 @@ import {
   computeBudgetSnapshot, defaultPockets, donutByPocket, estimateExpense,
   eurosToCents, formatEUR, generateOccurrences, pocketBalance,
   productiveFrom, quinzaineInterestForYear, validateTransfer, weatherForRatio,
-} from '../src/domain/index.ts';
-import type { Account, RecurringForecast, Transaction, Transfer } from '../src/domain/index.ts';
+} from './fixtures/domainExports.ts';
+import type { Account, RecurringForecast, Transaction, Transfer } from './fixtures/domainExports.ts';
 
 // Données 100 % fictives, aucun montant réel.
 const checking: Account = {

@@ -55,11 +55,12 @@ public final class AlfredSheetManager extends ReactViewManager {
     void setEnabledForSheet(boolean value){enabled=value;if(!value){gesture.cancel();waiting=false;settle(false);}}
     void setEpoch(int value){if(epoch!=value){epoch=value;waiting=false;gesture.cancel();settle(false);}}
     private void settle(boolean animate){
-      View child=getChildCount()>0?getChildAt(0):null;if(child==null)return;
-      child.animate().cancel();if(animate)child.animate().translationY(0).setDuration(140).start();else child.setTranslationY(0);
+      animate().cancel();if(animate)animate().translationY(0).setDuration(140).start();else setTranslationY(0);
     }
     private void translate(float distance){
-      if(getChildCount()>0){View child=getChildAt(0);child.animate().cancel();child.setTranslationY(Math.max(0,distance));}
+      // React may flatten the background, handle and title into distinct children.
+      // Moving the native surface itself keeps every descendant and its hit area together.
+      animate().cancel();setTranslationY(Math.max(0,distance));
     }
     private void freeVelocity(){if(velocity!=null){velocity.recycle();velocity=null;}}
     private boolean hit(View v,float x,float y){

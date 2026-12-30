@@ -1,5 +1,8 @@
 # Interface — Organisation, navigation, gestes
 
+> **0.13.16** : fermeture par translation de la surface native complète (pas de croix), accueil et navigation fixes sans ancien profil de mise en page. Cinq préférences d'affichage migrées ; le détail du compte affiche le solde après autorisations. [Audit](audit-01316.md).
+
+
 **Entrée effective :** [JalonDeux.tsx](../mobile/JalonDeux.tsx). Référence visuelle historique : [Styles.html](../gas/styles/Styles.html), [Script.html](../gas/scripts/Script.html), [Helpers.html](../gas/scripts/Helpers.html), [App.html](../gas/App.html), nav [Nav.html](../gas/shared/Nav.html).
 
 0.10.0 : les écrans lisent l’instantané local unique et recalculent leurs valeurs automatiquement après les actions, voir [matrice](actualisation-locale.md).

@@ -24,14 +24,14 @@ export function matchingPrefs(input:Record<string,unknown>):MatchingPrefs{
  operationCategories:Array.isArray(input.operationCategories)?[...new Set(input.operationCategories.filter(validCategory))]:[]};
 }
 export function isMatchable(d:AlfredData,t:Transaction,allowHistory=false){
- return t.source==='bank'&&t.status==='booked'&&t.amountCents<0&&d.accounts.some(a=>a.id===t.accountId&&!a.archivedAt&&a.currency==='EUR'&&a.type==='checking'&&(allowHistory||a.openingDate<=t.date))&&
+ return t.source==='bank'&&(t.status==='booked'||t.status==='pending')&&t.amountCents<0&&d.accounts.some(a=>a.id===t.accountId&&!a.archivedAt&&a.currency==='EUR'&&a.type==='checking'&&(allowHistory||a.openingDate<=t.date))&&
  (allowHistory||!d.bankHistoryOnlyIds?.includes(t.id))&&!d.bankInternalMovements?.some(x=>x.id===t.id)&&!t.forecastOccurrenceId;
 }
 export function mandateEvidence(d:AlfredData,t:Transaction){
  const v=d.bankMetadata?.[t.id]?.mandate_evidence;return token(v)?v:undefined;
 }
 export function matcherFrom(d:AlfredData,t:Transaction,ruleId:string,from:string,pocketId:string|null,budgetRule?:BudgetRule,category?:string):OperationMatcher{
- if(!isMatchable(d,t,true))throw Error('Choisis une dépense bancaire confirmée.');
+ if(!isMatchable(d,t,true))throw Error('Choisis une dépense bancaire.');
  const mandate=mandateEvidence(d,t),r:OperationMatcher={id:ruleId,accountId:t.accountId,exampleId:t.id,label:t.label,criterion:mandate?'mandate':'label',value:mandate??normalizedMerchant(t.label),from,pocketId,budgetRule,category,enabled:true};
  if(!validMatcher(r))throw Error('Ce libellé est trop générique pour une règle automatique.');
  return r;
@@ -59,7 +59,6 @@ export function automaticMatcher(d:AlfredData,t:Transaction,rules:OperationMatch
 export function classifyMatched(d:AlfredData,t:Transaction,r:OperationMatcher,day:string):Transaction{
  if(!isMatchable(d,t)||!matcherApplicable(d,t,r)||t.pocketAssignments.length>1)throw Error('Rapprochement incompatible.');
  const pocket=d.pockets.find(p=>p.id===r.pocketId);
- const already=t.pocketAssignments[0]?.pocketId===r.pocketId?(t.pocketAssignments[0]?.amountCents??0):0;
  const part=-t.amountCents;
  return {...t,categoryId:r.category??t.categoryId,pocketAssignments:pocket&&part>0?[{pocketId:pocket.id,amountCents:part,...(pocket.budgetFrequency==='goal'?{goalTransfer:true}:{})}]:[]};
 }
@@ -94,7 +93,4 @@ export function groupedCategories(data:AlfredData,categories:string[]=[],query='
  const custom=known.filter(value=>!defaultKeys.has(categoryKey(value))).sort((a,b)=>a.localeCompare(b,'fr'));
  const norm=(value:string)=>categoryKey(value).normalize('NFD').replace(/[\u0300-\u036f]/g,'');
  const q=norm(query);return [...groups,{name:'Personnalisées',values:custom}].map(g=>({...g,values:g.values.filter(value=>!q||norm(value).includes(q)||norm(g.name).includes(q))})).filter(g=>g.values.length>0);
-}
-export function availableCategories(data:AlfredData,categories:string[]=[]){
- return groupedCategories(data,categories).flatMap(g=>g.values);
 }

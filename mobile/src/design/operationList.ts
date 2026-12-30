@@ -1,6 +1,6 @@
 import {assertCivilDate} from '../domain/dates.ts';
 import type {Transaction} from '../domain/types.ts';
-export type OperationMode='all'|'debits'|'credits'|'ignored'|'copies'|'legacy';
+export type OperationMode='all'|'debits'|'credits'|'ignored';
 export const sections=[{id:'home',label:'Accueil',icon:'⌂'},{id:'accounts',label:'Comptes',icon:'▤'},{id:'pockets',label:'Pochettes',icon:'▦'},{id:'operations',label:'Opérations',icon:'⇄'},{id:'forecast',label:'Prévisions',icon:'↗'}] as const;
 export type Section=typeof sections[number]['id'];
 export const normalizeSearch=(v:string)=>v.normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase();

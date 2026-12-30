@@ -11,7 +11,7 @@ import type {Transaction} from '../domain/types.ts';
 export type PendingRow={reference:string|null;date:string|null;cents:number;label:string;metadata:Metadata};
 export type PendingRead={status:'complete';observedAt:string;rows:PendingRow[]}|{status:'unavailable';observedAt:string;reason:'unavailable'|'incomplete'};
 export type PendingClassification={pocketId?:string|null;budgetRule:BudgetRule|null;category:string|null;goalTransfer?:boolean;cycle?:{day:string;month:string;inCurrent:boolean}};
-export type PendingEdit={classification?:PendingClassification;decision?:'exclude'|'include';forecast?:{id:string;amount:number}|null;direction:'in'|'out'|'zero';seenAt:string};
+export type PendingEdit={classification?:PendingClassification;decision?:'exclude'|'include';filterRuleId?:string;forecast?:{id:string;amount:number}|null;direction:'in'|'out'|'zero';seenAt:string};
 export type PendingSnapshot={rows:PendingRow[];observedAt:string|null;checkedAt:string;status:'complete'|'unavailable';reason?:'unavailable'|'incomplete';edits?:Record<string,PendingEdit>};
 const keyRE=/^[\w-]{43}$/;
 function timestamp(x:unknown):x is string{return typeof x==='string'&&/^\d{4}-\d{2}-\d{2}T/.test(x)&&Number.isFinite(Date.parse(x));}
@@ -59,8 +59,7 @@ function remainingPendingRows(d:AlfredData,accountId:string,snapshot:PendingSnap
  for(const slot of d.bankReconciliation?.[accountId]?.slots??[]){if(slot.externalId&&slot.observation.reference&&refs.has(slot.externalId)&&['accepted','linked'].includes(slot.status))refs.add(slot.observation.reference);}
  return snapshot.rows.map((row,i)=>({row,i})).filter(({row:r})=>!r.reference||!refs.has(r.reference));
 }
-export function remainingPending(d:AlfredData,accountId:string,snapshot:PendingSnapshot){return remainingPendingRows(d,accountId,snapshot).map(x=>x.row);}
-export type PendingDisplay=PendingRow&{id:string;accountId:string;stale:boolean;ignored:boolean;edit?:PendingEdit;key:string;budgetDate?:string;classified?:Transaction;budgetRule?:BudgetRule;uncertain?:boolean};
+export type PendingDisplay=PendingRow&{id:string;accountId:string;stale:boolean;ignored:boolean;edit?:PendingEdit;key:string;budgetDate?:string;classified?:Transaction;budgetRule?:BudgetRule;uncertain?:boolean;matchingReview?:boolean};
 export function pendingTransaction(r:PendingDisplay):Transaction{
  if(r.classified)return r.classified;
  const p=r.edit?.classification?.pocketId;
@@ -83,7 +82,7 @@ export function validPendingForecast(d:AlfredData,t:Transaction,edit:PendingEdit
 function classifyPending(d:AlfredData,display:PendingDisplay){
  const c=display.edit?.classification,a=d.accounts.find(x=>x.id===display.accountId),base=pendingTransaction(display);
  const p=c?.pocketId!==undefined?d.pockets?.find(p=>p.id===c.pocketId&&p.accountId===base.accountId&&!p.archivedAt):undefined;
- let tx:Transaction={...base,pocketAssignments:[]},rule=c?.budgetRule??undefined;
+ let tx:Transaction={...base,pocketAssignments:[]},rule=c?.budgetRule??undefined,review=false;
  if(c?.pocketId!==undefined){
   if(p&&base.amountCents<0&&a?.type!=='bank_savings'&&a?.type!=='regulated_savings'&&(p.budgetFrequency!=='goal'||c.goalTransfer))tx.pocketAssignments=[{pocketId:p.id,amountCents:-base.amountCents,...(p.budgetFrequency==='goal'?{goalTransfer:true}:{})}];
  }else if(!c&&base.amountCents<0&&a?.type==='checking'&&tx.date>=a.openingDate){
@@ -91,13 +90,14 @@ function classifyPending(d:AlfredData,display:PendingDisplay){
   if(p)tx.pocketAssignments=[{pocketId:p.id,amountCents:-base.amountCents,...(p.budgetFrequency==='goal'?{goalTransfer:true}:{})}];
   const projected={...tx,status:'booked' as const},input={...d,bankMetadata:{...d.bankMetadata,[tx.id]:display.metadata}};
   const m=automaticMatcher(input,projected,d.pendingMatchers??[],matches.length>1);
-  if(m.review)tx.pocketAssignments=tx.pocketAssignments.filter(x=>!x.goalTransfer);
+  review=m.review||matches.length>1;
+  if(review)tx.pocketAssignments=tx.pocketAssignments.filter(x=>!x.goalTransfer);
   else if(m.rule){tx={...classifyMatched(input,projected,m.rule,tx.date),status:'pending'};rule=m.rule.budgetRule;}
  }
  if(tx.pocketAssignments.some(x=>x.goalTransfer))rule='Épargne';
  const forecast=validPendingForecast(d,tx,display.edit);
  if(forecast)tx.forecastOccurrenceId=forecast;
- return {tx,rule};
+ return {tx,rule,review};
 }
 export function pendingDisplay(d:AlfredData):PendingDisplay[]{
  return Object.entries(d.bankPending??{}).flatMap(([accountId,snapshot])=>{
@@ -109,9 +109,9 @@ export function pendingDisplay(d:AlfredData):PendingDisplay[]{
    const display:PendingDisplay={...r,id,key,accountId,stale:snapshot.status!=='complete',ignored:false,edit,budgetDate:date,uncertain};
    const candidate=pendingTransaction(display);
    const rules={...d,bankMetadata:{[id]:r.metadata}};
-   const ignored=edit?.decision!==undefined?edit.decision==='exclude':!!matchingMovementRule(rules,candidate,true)||!!d.customMovementRules?.some(rule=>customRuleMatches(rules,candidate,rule,true));
-   const {tx,rule}=classifyPending(d,display);
-   return {...display,ignored,classified:tx,budgetRule:rule};
+   const ignored=edit?.decision!==undefined?edit.decision==='exclude':!!matchingMovementRule(rules,candidate,true)||!!d.customMovementRules?.some(rule=>rule.accountId===accountId&&rule.id===edit?.filterRuleId||customRuleMatches(rules,candidate,rule,true));
+   const {tx,rule,review}=classifyPending(d,display);
+   return {...display,ignored,classified:tx,budgetRule:rule,matchingReview:review};
   });
  }).sort((a,b)=>(b.budgetDate??'').localeCompare(a.budgetDate??'')||a.id.localeCompare(b.id));
 }
@@ -126,7 +126,7 @@ export function withoutPendingEdit(snapshot:PendingSnapshot,reference:string|und
  if(!reference||!snapshot.edits?.[refKey(reference)])return snapshot;
  const edits={...snapshot.edits};delete edits[refKey(reference)];return {...snapshot,edits};
 }
-export function setPendingEdit(snapshot:PendingSnapshot,row:PendingDisplay,patch:Pick<PendingEdit,'classification'|'decision'|'forecast'>):PendingSnapshot{
+export function setPendingEdit(snapshot:PendingSnapshot,row:PendingDisplay,patch:Pick<PendingEdit,'classification'|'decision'|'forecast'|'filterRuleId'>):PendingSnapshot{
  return {...snapshot,edits:{...snapshot.edits,[row.key]:{...row.edit,...patch,direction:pendingDirection(row.cents),seenAt:snapshot.observedAt!}}};
 }
 
@@ -151,4 +151,16 @@ export function pendingCashProjection(d:AlfredData,accountId:string,day:string){
 }
 export function pendingPreviousIds(d:AlfredData,accountId:string|undefined,day:string,month:string){
  return effectivePending(d,day).filter(p=>p.accountId===accountId&&!p.ignored&&p.budgetDate===day&&p.edit?.classification?.cycle?.day===day&&p.edit.classification.cycle.month===month&&!p.edit.classification.cycle.inCurrent).map(p=>p.id);
+}
+
+/** One verified selection for operational tools. Pending rows remain pending
+ * (not synthetic BOOK); banking metadata is scoped to the specific local row.
+ * Ignored rows can be included for exclusion management, never classification. */
+export function operationData(d:AlfredData,day:string,includeIgnored=false){
+ const pending=effectivePending(d,day).filter(p=>includeIgnored||!p.ignored);
+ const metadata={...d.bankMetadata,...Object.fromEntries(pending.map(p=>[p.id,p.metadata]))};
+ return {...d,transactions:[...d.transactions.filter(t=>t.status!=='pending'),...pending.map(pendingTransaction)],bankMetadata:metadata};
+}
+export function pendingClassification(row:PendingDisplay,next:Transaction,rule:BudgetRule|null|undefined):PendingClassification{
+ return {pocketId:next.pocketAssignments[0]?.pocketId??null,budgetRule:rule??null,category:next.categoryId??null,goalTransfer:!!next.pocketAssignments[0]?.goalTransfer,...(row.edit?.classification?.cycle?{cycle:row.edit.classification.cycle}:{})};
 }

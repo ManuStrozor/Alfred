@@ -23,8 +23,8 @@ test('calendrier civil : lundi, leap year, limites de plage et navigation annuel
  assert.equal(dateText('2028-02-29'),'29/02/2028');assert.equal(monthText('2027-01'),'Janvier 2027');
 });
 test('Budget visuel : total portefeuille et données du compte distincts, pas de calcul nouveau',()=>{
- const src=read('JalonDeux.tsx'),home=src.slice(src.indexOf("{b.id==='budget'?"),src.indexOf(":b.id==='accounts'?"));
- assert.match(home,/portfolio.available/);assert.match(home,/portfolio.real/);assert.match(home,/portfolio.reserved/);assert.match(home,/<BudgetDonut data=\{data\}/);assert.match(home,/:b.id==='donut'\?null/);
+ const src=read('JalonDeux.tsx'),home=src.slice(src.indexOf('<View style={s.budgetCard}>'),src.indexOf('>Mes comptes</Text>'));
+ assert.match(home,/portfolio.available/);assert.match(home,/portfolio.real/);assert.match(home,/portfolio.reserved/);assert.match(home,/<BudgetDonut data=\{data\}/);assert.equal((home.match(/<BudgetDonut /g)||[]).length,1);
  assert.match(src,/budgetDistribution\(data,day,prefs.pocketRules,prefs.operationRules,prefs.paydaySchedule,scope\)/);assert.match(src,/<ChartRing slices=\{segments\}/);assert.match(src,/strokeLinecap="round"/);assert.match(src,/maxWidth:300,aspectRatio:1/);assert.match(src,/prefs.hideAmounts\?<Text style=\{s.note\}>Montants masqués/);
 });
 test('pas de double hauteur après resize Android, compensation edge-to-edge seulement',()=>{

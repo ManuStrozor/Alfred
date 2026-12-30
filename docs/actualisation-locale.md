@@ -1,5 +1,8 @@
 # Actualisation locale — matrice de la passe 0.10.0
 
+> **0.13.16** : les anciennes copies de test ne participent plus à `refreshLocalBudget`. Le snapshot comprend les données, préférences et jour, et n’effectue aucune lecture des copies historiques. Table et tests de migration conservés. [Audit](audit-01316.md).
+
+
 **Sources** : [localRefresh.ts](../mobile/src/data/localRefresh.ts), [JalonDeux.tsx](../mobile/JalonDeux.tsx) (entrée Android `jalon2.js`), [LiveBankPanel.tsx](../mobile/LiveBankPanel.tsx). Les écritures et les lectures locales bancaires partagent une même file ordonnée `LocalBudgetLifecycle`. Chaque mutation publiée recharge les échéances, données et préférences, dans un **seul instantané** (jour civil Paris, données, préférences). Les dérivés lisent ce même état ; aucun écran ne conserve un solde calculé à la main. Le calcul du portefeuille de l'accueil est mémorisé par instantané ; le portefeuille mensuel réutilise le portefeuille déjà calculé.
 
 ## Matrice mutation → conséquences

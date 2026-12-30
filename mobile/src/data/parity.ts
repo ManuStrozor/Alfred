@@ -16,6 +16,11 @@ export function extras(d:AlfredData){return d.recurring.filter(isExtra);}
 export function cashflowOccurrences(d:AlfredData,from:string,to:string){
  return extras(d).flatMap(f=>generateOccurrences(f,from,to)).sort((a,b)=>a.date.localeCompare(b.date)||a.id.localeCompare(b.id));
 }
+/** Unlike budget projections, this protects all existing links, even a
+ * currently unavailable pending snapshot, until the bank cancels the row. */
+export function linkedForecastTransactions(d:AlfredData,id:string){
+ return [...d.transactions,...(d.bankInternalMovements??[]),...pendingDisplay(d).map(p=>p.classified!)].filter(t=>t?.forecastOccurrenceId?.startsWith(id+'@'));
+}
 export function linkedFlow(d:AlfredData,o:ForecastOccurrence,day?:string){
  return (day?budgetTransactions(d,day):d.transactions).find(t=>t.forecastOccurrenceId===o.id&&t.status==='booked'&&!d.bankHistoryOnlyIds?.includes(t.id));
 }
@@ -35,7 +40,7 @@ export async function saveCashflow(r:AlfredRepository,f:RecurringForecast,editin
   if(!prev||!isExtra(prev))throw Error('Prévision introuvable.');
   // A dated identity is immutable once matched; stop/recreate instead of
   // changing a realized financial fact.
-  if([...d.transactions,...(d.bankInternalMovements??[]),...pendingDisplay(d).map(p=>p.classified!)].some(t=>t?.forecastOccurrenceId?.startsWith(f.id+'@')))throw Error('Prévision déjà rapprochée : conserve son historique.');
+  if(linkedForecastTransactions(d,f.id).length>0)throw Error('Prévision déjà rapprochée : conserve son historique.');
   await r.updateRecurring(f);
  }else{
   if(prev)throw Error('Prévision déjà enregistrée.');
@@ -51,13 +56,13 @@ export async function setCashflowBudgetRule(r:AlfredRepository,id:string,rule:Re
 export async function eraseCashflow(r:AlfredRepository,id:string){
  const d=await r.loadAll();
  if(!extras(d).some(f=>f.id===id))throw Error('Prévision introuvable.');
- if([...d.transactions,...(d.bankInternalMovements??[]),...pendingDisplay(d).map(p=>p.classified!)].some(t=>t?.forecastOccurrenceId?.startsWith(id+'@')))throw Error('Dissocie les opérations rapprochées avant de supprimer la prévision.');
+ if(linkedForecastTransactions(d,id).length>0)throw Error('Dissocie les opérations rapprochées avant de supprimer la prévision.');
  await r.deleteRecurring(id);
 }
 export async function stopCashflow(r:AlfredRepository,id:string,day:string){
  assertCivilDate(day);const d=await r.loadAll(),f=extras(d).find(f=>f.id===id);
  if(!f||f.startDate===f.endDate||f.startDate>day)throw Error('Cette récurrence ne peut pas être arrêtée aujourd’hui.');
- const linked=d.transactions.concat(d.bankInternalMovements??[]).filter(t=>t.forecastOccurrenceId?.startsWith(id+'@')).map(t=>t.forecastOccurrenceId!.split('@').at(-1)!);
+ const linked=linkedForecastTransactions(d,id).map(t=>t.forecastOccurrenceId!.split('@').at(-1)!);
  const end=[day,...linked].sort().at(-1)!;
  if(f.endDate&&f.endDate<=end)return;
  await r.updateRecurring({...f,endDate:end});

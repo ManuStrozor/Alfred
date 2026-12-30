@@ -3,19 +3,18 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {MemoryAlfredRepository} from '../src/data/repositories.ts';
 import {budgetPrefs,saveBudgetPrefs} from '../src/data/dailyBudget.ts';
-import {uiPreset,stableUi} from '../src/design/uiProfile.ts';
+import {stableUi} from '../src/design/uiProfile.ts';
 import {hasBankReviewWarning} from '../src/design/operationList.ts';
 
 test('simple display preferences survive old profiles, saving and reading, without reviving advanced layout',async()=>{
  const legacy=stableUi(budgetPrefs('{"hideNavLabels":true,"transLimit":2}'));
  assert.equal(legacy.hideNavLabels,true);assert.equal(legacy.recent,2);
- const previous={...uiPreset('analytic'),hideNavLabels:true,recent:8,theme:'system',hideAmounts:true};
+ const previous={version:1,hideNavLabels:true,recent:8,theme:'system',hideAmounts:true,reduceMotion:true,preset:'analytic',nav:['home','operations']};
  const r=new MemoryAlfredRepository();
  await r.setPreferencesJson(JSON.stringify({uiProfile:previous,dailyGoalEuros:18,unknown:{x:1}}));
  let p=stableUi(budgetPrefs(await r.getPreferencesJson()));
  assert.equal(p.hideNavLabels,true);assert.equal(p.recent,8);assert.equal(p.theme,'system');assert.equal(p.hideAmounts,true);
- assert.deepEqual(p.nav,['home','pockets','forecast']);assert.equal(p.start,'home');
- assert.deepEqual(p.blocks.filter(b=>b.visible).map(b=>b.id),['budget','donut','accounts','savings','recent']);
+ assert.equal('nav' in p,false);assert.equal('blocks' in p,false);assert.equal(p.reduceMotion,true);
  await saveBudgetPrefs(r,{uiProfile:{...p,hideNavLabels:false,recent:10}});
  p=stableUi(budgetPrefs(await r.getPreferencesJson()));
  assert.equal(p.hideNavLabels,false);assert.equal(p.recent,10);assert.equal(p.theme,'system');assert.equal(p.hideAmounts,true);

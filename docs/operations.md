@@ -1,5 +1,8 @@
 # Opérations — identité, classement, historique
 
+> **0.13.16** : le classement automatique et les filtres utilisent `operationData` pour BOOK et PDNG vérifiées. Récurrences, aperçus, vérification, catégories et confirmation de la règle fonctionnent sur la même sélection. Les marques de filtre et les choix explicites sont atomiques et réversibles ; promotion uniquement par référence bancaire sûre. [Audit](audit-01316.md).
+
+
 **Sources :** [worker.mjs](../bank-worker/worker.mjs) (`readRows`, `history`, `classificationMetadata`), [liveBank.ts](../mobile/src/data/liveBank.ts), [operationList.ts](../mobile/src/design/operationList.ts), [envelopes.ts](../mobile/src/data/envelopes.ts), [reconciliation.ts](../mobile/src/data/reconciliation.ts), [bankMovements.ts](../mobile/src/data/bankMovements.ts), [customMovementRules.ts](../mobile/src/data/customMovementRules.ts), [parity.ts](../mobile/src/data/parity.ts).
 
 Le mois courant suit le calendrier par défaut ; un mois historique explicitement choisi reste sélectionné. Les filtres de pochettes/catégories disparues sont libérés. Voir [matrice d’actualisation](actualisation-locale.md).

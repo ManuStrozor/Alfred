@@ -1,5 +1,8 @@
 # Décisions et limites — registre court
 
+> **0.13.16** : Manu valide dans un même lot les corrections de cohérence et le retrait des anciens prototypes Android. Conservation des données/migrations, des règles historiques accessibles, du Worker et de GAS. L'archive est le commit de départ (voir [inventaire](audit-01316.md)).
+
+
 Ce registre est orienté invariants et reprise, non une transcription de conversations. Les fichiers de jalon et notes historiques accessibles depuis les fiches documentent les anciens détails. Les sources Git sont l'autorité sur ce qui est actuellement implémenté.
 
 | Décision durable | Conséquence |
