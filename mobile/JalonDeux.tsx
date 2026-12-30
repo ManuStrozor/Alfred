@@ -781,6 +781,7 @@ function AccountDisplay({row,data,save,saving,prefs}:Shared&{prefs:BudgetPrefs})
  <Toggle label="Afficher sur Budget"  selected={!hidden} disabled={saving} run={()=>{const hiddenAccountIds=hidden?(prefs.hiddenAccountIds??[]).filter(id=>id!==row.account.id):[...(prefs.hiddenAccountIds??[]),row.account.id];void save(r=>saveBudgetPrefs(r,{hiddenAccountIds}),'Affichage enregistré.')}}/>
  {!isSavingsAccount(row.account)&&<Toggle label="Inclure dans le budget disponible" selected={!row.account.excludedFromBudget} disabled={saving} run={()=>{const change=()=>save(r=>patchCurrentAccount(r,row.account.id,{excludedFromBudget:!row.account.excludedFromBudget}),'Budget mis à jour.');if(other&&row.account.excludedFromBudget)confirmAction('Ce solde est-il bien de l’argent disponible ?', 'La banque indique un solde OTHR sans nature garantie. Compare-le au solde en espèces de ta banque. N’inclus pas la valeur de titres ou placements.',change,false);else void change()}}/>}
  {other&&<Text style={s.note}>OTHR : solde fourni par la banque, nature non précisée. Vérifie qu’il s’agit de liquidités avant de l’inclure.</Text>}
+ </>;
 }
 function AccountDetails({row:active,data,day,save,saving,prefs,rows,close}:Shared&{prefs:BudgetPrefs;rows:Row[];close:()=>void}){
  const [manualActions,setManualActions]=useState(false),[name,setName]=useState(active.account.name);
