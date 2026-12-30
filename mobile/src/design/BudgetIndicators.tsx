@@ -1,5 +1,5 @@
 import React from 'react';
-import {Animated,Image,type ImageSourcePropType} from 'react-native';
+import {Animated,type ImageSourcePropType} from 'react-native';
 import Svg,{Path,Line,Circle} from 'react-native-svg';
 import {View,usePresentation} from './nativeTheme';
 import {ATMOSPHERE_FRAME,SKY_RATIO,skyFrame,atmosphereRange} from './atmosphereGeometry';
@@ -39,9 +39,11 @@ export function BudgetAtmosphere({levels,offset,pageWidth,cardWidth,activeIndex}
    if(fixed&&i!==selected)return null;
    const a=comfort?atmosphere[comfort]:null,range=atmosphereRange(i,pageWidth);
    const opacity=!fixed&&range?offset.interpolate({...range,extrapolate:'clamp'}):1;
-   return <Animated.View key={i} style={[ATMOSPHERE_FRAME,{backgroundColor:light?'#eef0f4':'#191928',opacity}]} pointerEvents="none" collapsable={false}>
-    {a&&<Image source={light?a.light:a.dark} resizeMode="contain" fadeDuration={0} style={frame} accessible={false}/>}
-   </Animated.View>;
+   // The JPEG itself is opaque and already fades to the card color. Animate
+   // just one native drawable (not a View background plus a child image):
+   // Android's non-offscreen alpha compositing must not double-dim the sky.
+   return a?<Animated.Image key={i} source={light?a.light:a.dark} resizeMode="contain" fadeDuration={0} style={[frame,{opacity}]} accessible={false}/>:
+    <Animated.View key={i} style={[ATMOSPHERE_FRAME,{backgroundColor:light?'#eef0f4':'#191928',opacity}]} pointerEvents="none" collapsable={false}/>;
   })}
  </View>;
 }
