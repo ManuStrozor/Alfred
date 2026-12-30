@@ -1,6 +1,6 @@
 # Alfred — index de connaissance du projet
 
-**Entrée pour humains et IA.** 0.13.13 : correction du cycle de vie des panneaux inférieurs (driver d’animation unique, fermeture idempotente et protection des couches masquées) ; [deltas de parcours](docs/parcours/index.md) et [interface](docs/interface.md). Application Android de gestion budgétaire personnelle. Deux générations coexistent : Android autonome (prioritaire sur `android/alfred-build`) et ancienne Web App Google Apps Script (GAS, historique). Ne pas confondre leurs modèles, écrans ni workflows.
+**Entrée pour humains et IA.** 0.13.14 : glissement des panneaux plus accessible, alertes bancaires différenciées et classement des opérations en attente ; [deltas de parcours](docs/parcours/index.md) et [interface](docs/interface.md). Application Android de gestion budgétaire personnelle. Deux générations coexistent : Android autonome (prioritaire sur `android/alfred-build`) et ancienne Web App Google Apps Script (GAS, historique). Ne pas confondre leurs modèles, écrans ni workflows.
 
 ## Lire seulement ce qui concerne la tâche
 

@@ -54,3 +54,6 @@ Menu → Connexions bancaires → banque : Déconnecter est une action directe d
 
 ### 0.13.8
 Appairage, catalogue, réglages d’une banque et import historique passent dans le panneau inférieur commun. La clé saisie est effacée du brouillon à la fermeture ou après appairage. Désappairage, révocation, réactivation et annulation de consentement sont confirmés ; la connexion réseau et le retour d’autorisation restent inchangés. Le premier import 30/60/90 j est accessible dans le panneau de banque ; dates personnalisées dans un panneau dédié.
+
+### 0.13.14 — Retour de synchronisation
+Le résultat [bankSyncResult.ts](../mobile/src/data/bankSyncResult.ts) distingue réussite, réussite partielle/avertissement, échec et information (déjà en cours, cooldown, aucun compte). Un nombre non nul d’opérations en attente n’est pas une anomalie. Si solde OTHR à confirmer, liste PDNG non vérifiée, observation à vérifier, solde conservé après import historique, le motif est affiché explicitement dans le panneau d’avertissement et dans Banques connectées. Un refus/échec réel, y compris au sein d’une synchronisation partielle, est conservé dans Dernière erreur ; un simple avertissement ne remplace pas une erreur antérieure. Le diagnostic réseau réel sur téléphone reste à valider. Aucun nouveau contrat HTTP ni changement Worker.

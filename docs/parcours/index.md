@@ -59,3 +59,5 @@ Budget : un seul encart (total global et donut par compte distincts), anneau fin
 
 **Delta 0.13.7** — [Comptes](comptes.md) : accès unique depuis Budget, panneau détails/réglages, logos authentiques, pas de création manuelle. [Pochettes](pochettes-analyse.md) : onglet, carrousel commun ; Estimer dans Outils. [Budget](budget.md) : deux niveaux du donut et détail en panneau. Cartes harmonisées. Recette gestes, rendu et logos sur téléphone attendue.
 
+
+**Delta 0.13.14 :** le bandeau des panneaux inférieurs est plus facile à saisir, sans interception des champs ni du scroll ; les alertes bancaires séparent réussite, avertissement et échec ; les opérations en attente sont modifiables et ignorables dans les récentes et le relevé, sans créer d’écriture comptable, avec report du classement sur une référence stable. Voir [interface](../interface.md), [opérations](../operations.md) et [banques](../banques.md).

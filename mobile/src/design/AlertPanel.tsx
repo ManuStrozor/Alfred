@@ -1,12 +1,12 @@
 import React,{createContext,useContext,useEffect,useLayoutEffect,useRef,useState,useSyncExternalStore,type ReactNode} from 'react';
 import {ActivityIndicator,Animated,Modal,PanResponder,Easing} from 'react-native';
 import {createSheetStack} from './sheetStack';
-import {createSheetMotion,SHEET_NATIVE_DRIVER} from './sheetMotion';
+import {createSheetMotion,SHEET_NATIVE_DRIVER,sheetWantsDrag} from './sheetMotion';
 import {KeyboardScroll} from './KeyboardScroll';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {Text,View,Pressable,TextInput,usePresentation} from './nativeTheme';
 
-export type AlertKind='notice'|'error'|'progress';
+export type AlertKind='notice'|'warning'|'error'|'progress';
 type Choice={text:string;style?:'default'|'cancel'|'destructive';onPress?:()=>void;selected?:boolean};
 type Message={title:string;message:string;choices:Choice[];kind?:AlertKind};
 let nextMessageId=0;
@@ -62,10 +62,10 @@ function SheetLayer({title,editableTitle,children,close,dismissible=true,active,
   return ()=>{if(dismiss.current===finish)dismiss.current=null;motion.deactivate();};
  },[active,dismiss,motion,finish]);
  const pan=useRef(PanResponder.create({
-  onMoveShouldSetPanResponderCapture:(_,g)=>motion.canDrag()&&g.dy>8&&Math.abs(g.dy)>Math.abs(g.dx),
+  onMoveShouldSetPanResponderCapture:(_,g)=>motion.canDrag()&&sheetWantsDrag(g.dx,g.dy,g.numberActiveTouches),
   onPanResponderGrant:motion.begin,
-  onPanResponderTerminationRequest:()=>false,
-  onPanResponderMove:(_,g)=>motion.move(g.dy),
+  onPanResponderTerminationRequest:()=>true,
+  onPanResponderMove:(_,g)=>{if(g.numberActiveTouches>1)motion.cancel();else motion.move(g.dy)},
   onPanResponderRelease:(_,g)=>motion.release(g.dy,g.vy),
   onPanResponderTerminate:motion.cancel,
  })).current;
@@ -73,7 +73,7 @@ function SheetLayer({title,editableTitle,children,close,dismissible=true,active,
     <Pressable accessibilityRole="button" accessibilityLabel="Fermer le panneau" disabled={!dismissible} onPress={finish} style={{position:'absolute',top:0,left:0,right:0,bottom:0,backgroundColor:'rgba(0,0,0,0.58)'}}/>
     <Animated.View style={{transform:[{translateY:offset}],maxHeight:'88%'}}>
      <View accessibilityViewIsModal style={{backgroundColor:'#242435',borderTopLeftRadius:28,borderTopRightRadius:28,borderWidth:1,borderColor:'#3e3d50',maxHeight:'100%',paddingHorizontal:20,paddingBottom:Math.max(20,insets.bottom+12),gap:12}}>
-      <View {...pan.panHandlers} style={{gap:4}}><View style={{height:24,alignItems:'center',justifyContent:'center'}}><View style={{width:36,height:4,borderRadius:3,backgroundColor:'#64647d'}}/></View><View style={{flexDirection:'row',alignItems:'center',gap:10,minHeight:44}}>{dismissible&&<Pressable accessibilityRole="button" accessibilityLabel="Fermer le panneau" onPress={finish} style={{width:44,height:44,borderRadius:22,alignItems:'center',justifyContent:'center',backgroundColor:'#222238'}}><Text style={{fontSize:27}}>×</Text></Pressable>}{editableTitle?<><TextInput ref={titleRef} accessibilityLabel={editableTitle.placeholder} placeholder={editableTitle.placeholder} value={editableTitle.value} onChangeText={editableTitle.set} editable={dismissible} style={{flex:1,fontWeight:'700',fontSize:21,minHeight:44}}/><Pressable accessibilityRole="button" accessibilityLabel="Modifier le nom" onPress={()=>titleRef.current?.focus()} style={{minWidth:44,minHeight:44,justifyContent:'center',alignItems:'center'}}><Text style={{fontSize:20}}>✎</Text></Pressable></>:!!title&&<Text accessibilityRole="header" style={{flex:1,fontWeight:'700',fontSize:21}}>{title}</Text>}</View></View>
+      <View style={{marginHorizontal:-20,gap:4}}><View {...pan.panHandlers} style={{height:44,alignItems:'center',justifyContent:'center'}}><View style={{width:36,height:4,borderRadius:3,backgroundColor:'#64647d'}}/></View><View {...(!editableTitle?pan.panHandlers:{})} style={{paddingHorizontal:20,paddingBottom:8,flexDirection:'row',alignItems:'center',gap:10,minHeight:52}}>{dismissible&&<Pressable accessibilityRole="button" accessibilityLabel="Fermer le panneau" onPress={finish} style={{width:44,height:44,borderRadius:22,alignItems:'center',justifyContent:'center',backgroundColor:'#222238'}}><Text style={{fontSize:27}}>×</Text></Pressable>}{editableTitle?<><TextInput ref={titleRef} accessibilityLabel={editableTitle.placeholder} placeholder={editableTitle.placeholder} value={editableTitle.value} onChangeText={editableTitle.set} editable={dismissible} style={{flex:1,fontWeight:'700',fontSize:21,minHeight:44}}/><Pressable accessibilityRole="button" accessibilityLabel="Modifier le nom" onPress={()=>titleRef.current?.focus()} style={{minWidth:44,minHeight:44,justifyContent:'center',alignItems:'center'}}><Text style={{fontSize:20}}>✎</Text></Pressable></>:!!title&&<Text accessibilityRole="header" style={{flex:1,fontWeight:'700',fontSize:21}}>{title}</Text>}</View></View>
       <KeyboardScroll keyboardShouldPersistTaps="handled" style={{flexGrow:0,flexShrink:1}} contentContainerStyle={{gap:12,paddingBottom:4}}>{children}</KeyboardScroll>
      </View>
     </Animated.View>
@@ -83,10 +83,10 @@ function SheetButton({text,run,destructive=false,selected=false}:{text:string;ru
  return <Pressable accessibilityRole="button" accessibilityState={{selected}} onPress={run} style={{alignSelf:'stretch',alignItems:'center',justifyContent:'center',minHeight:48,borderRadius:24,backgroundColor:selected?'#292843':'#222238',borderColor:selected?'#818cf8':'#3e3d50',borderWidth:1}}><Text style={{color:destructive?'#f87171':'#a5b4fc',fontWeight:'700'}}>{text}</Text></Pressable>;
 }
 export function AlertPanel({kind,message,close}:{kind:AlertKind;message:string;close:()=>void}){
- const {light}=usePresentation(),error=kind==='error',progress=kind==='progress',color=error?(light?'#b91c1c':'#f87171'):light?'#047857':'#34d399';
- return <BottomSheet close={close} dismissible={!progress}>
+ const {light}=usePresentation(),error=kind==='error',warning=kind==='warning',progress=kind==='progress',color=error?(light?'#b91c1c':'#f87171'):warning?(light?'#92400e':'#fbbf24'):light?'#047857':'#34d399';
+ return <BottomSheet title={warning?'Synchronisation avec avertissement':undefined} close={close} dismissible={!progress}>
  <View accessibilityLiveRegion={error?'assertive':'polite'} style={{alignItems:'center',gap:12}}>
- {progress?<ActivityIndicator color={light?'#4338ca':'#818cf8'} size="small"/>:<Text accessibilityLabel={error?'Alerte':'Confirmation'} style={{color,fontSize:32,fontWeight:'700',lineHeight:42}}>{error?'×':'✓'}</Text>}
+ {progress?<ActivityIndicator color={light?'#4338ca':'#818cf8'} size="small"/>:<Text accessibilityLabel={error?'Erreur':warning?'Avertissement':'Confirmation'} style={{color,fontSize:32,fontWeight:'700',lineHeight:42}}>{error?'×':warning?'!':'✓'}</Text>}
  <Text accessibilityRole={error?'alert':undefined} style={{textAlign:'center',fontWeight:'600',lineHeight:21}}>{message}</Text>
  </View>
  {!progress&&<SheetButton text="Fermer le message" run={close}/>}

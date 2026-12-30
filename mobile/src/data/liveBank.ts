@@ -7,7 +7,7 @@ import { makeTestCopy, chooseTestCopy, testCopyScenario, type TestCopy } from '.
 import { canClassifyPocketMovement, specificMovementLabel, bankMovementDirection, matchingMovementRule, toEurCandidates } from './bankMovements.ts';
 import {safeMetadata,validCustomRule,customCandidates,customRuleMatches,isBankMovementCandidate,type CustomMovementRule} from './customMovementRules.ts';
 import {validateObservations,validateObservationGap,planBankReconciliation,candidateMatches,type ObservationGap,type BankObservation,type ReconcileState,type ReconcileSlot} from './bankReconcile.ts';
-import {validatePendingRead,nextPendingSnapshot,type PendingRead,type PendingSnapshot} from './bankPending.ts';
+import {validatePendingRead,nextPendingSnapshot,pendingDisplay,pendingTransaction,pendingDirection,pendingEditForBooked,withoutPendingEdit,setPendingEdit,type PendingRead,type PendingSnapshot,type PendingDisplay,type PendingClassification,type PendingEdit} from './bankPending.ts';
 import { reservationView,isSavingsAccount } from './reservation.ts';
 import {envelopeFigures} from './monthly.ts';
 import {budgetPrefs,saveBudgetPrefs,budgetRules,type BudgetRule} from './dailyBudget.ts';
@@ -164,6 +164,24 @@ export class LiveRepository extends SqliteAlfredRepository{
      for(const t of candidates)await this.io.runAsync("INSERT INTO mb_pocket_movements(transaction_id,decision,rule_id) VALUES(?,'exclude',?) ON CONFLICT(transaction_id) DO UPDATE SET decision='exclude',rule_id=excluded.rule_id",[t.id,ruleId]);
    });
  }
+ /** Provisional edits are part of the pending snapshot, never a posting. */
+ async editPendingOperation(expected:PendingDisplay,patch:{classification?:PendingClassification;decision?:'exclude'|'include'}){
+  await this.io.withTransactionAsync(async()=>{
+   const d=await this.loadAll(),row=pendingDisplay(d).find(t=>t.id===expected.id&&t.accountId===expected.accountId),account=d.accounts.find(a=>a.id===expected.accountId&&!a.archivedAt);
+   if(!row||!account||pendingDirection(row.cents)!==pendingDirection(expected.cents)||!row.reference&&(row.date!==expected.date||row.label!==expected.label||row.cents!==expected.cents))throw Error('Opération en attente modifiée par la banque. Vérifie le nouvel état.');
+   if(patch.decision&&!isBankMovementCandidate(d,pendingTransaction(row),true))throw Error('Opération bancaire non disponible.');
+   const v=patch.classification;
+   if(v){
+    if(row.ignored||v.budgetRule!==null&&!budgetRules.includes(v.budgetRule)||v.category!==null&&!validCategory(v.category))throw Error('Classement incompatible.');
+    if(v.pocketId!==undefined){
+     const pocket=d.pockets.find(p=>p.id===v.pocketId&&p.accountId===row.accountId&&!p.archivedAt);
+     if(isSavingsAccount(account)||row.cents>=0||v.pocketId!==null&&!pocket||pocket?.budgetFrequency==='goal'&&!v.goalTransfer)throw Error('Pochette incompatible.');
+    }
+   }
+   const snapshot=d.bankPending?.[row.accountId];if(!snapshot)throw Error('Opération en attente indisponible.');
+   await this.writePendingSnapshot(row.accountId,setPendingEdit(snapshot,row,patch));
+  });
+ }
  async markCustomMovement(id:string,excluded:boolean){
    await this.io.withTransactionAsync(async()=>{
      const d=await this.loadAll(),t=[...d.transactions,...(d.bankInternalMovements??[])].find(t=>t.id===id);
@@ -272,6 +290,7 @@ export class LiveRepository extends SqliteAlfredRepository{
    }
    reservationView({...d,transactions:d.transactions.map(x=>x.id===id?next:x)},accountId,day);
    await this.writeClassification(d,t,next,budgetRule);
+   this.consumePendingEdit(d,t);await this.persistPending(accountId,d,undefined);
   });
  }
  async saveOperationMatcher(rule:OperationMatcher,day:string,applyExample=false){
@@ -339,20 +358,52 @@ export class LiveRepository extends SqliteAlfredRepository{
     if(!slot.historical&&!currentSnapshot){slot.status='accepted';slot.externalId=external;slot.explicit=true;await this.persistReconcile(accountId,state);return;}
     const historical=slot.historical||o.date<account.openingDate;
     const pocket=o.cents<0&&!historical?resolveEnvelope(d.pockets,accountId,o.label,'','auto').id:null;
-    const t:Transaction={id:accountId+':'+external,accountId,date:o.date,label:o.label,amountCents:o.cents,status:'booked',source:'bank',externalId:external,pocketAssignments:pocket?[{pocketId:pocket,amountCents:-o.cents,...(d.pockets.some(p=>p.id===pocket&&p.budgetFrequency==='goal')?{goalTransfer:true}:{})}]:[]};
+    let t:Transaction={id:accountId+':'+external,accountId,date:o.date,label:o.label,amountCents:o.cents,status:'booked',source:'bank',externalId:external,pocketAssignments:pocket?[{pocketId:pocket,amountCents:-o.cents,...(d.pockets.some(p=>p.id===pocket&&p.budgetFrequency==='goal')?{goalTransfer:true}:{})}]:[]};
+    const edit=pendingEditForBooked(d.bankPending?.[accountId],o.reference??undefined,o.cents,currentSnapshot?.observedAt??o.date+'T23:59:59Z');
+    t=this.pendingPosting(d,t,edit,historical);
     await this.insertTransaction(t);if(historical)await this.io.runAsync('INSERT INTO mb_history_only(transaction_id) VALUES(?)',[t.id]);
     if(o.metadata!==undefined)await this.storeMetadata(d,t.id,o.metadata);
-    const rule=matchingMovementRule(d,t),custom=d.customMovementRules?.find(r=>customRuleMatches(d,t,r));
-    if(rule)await this.io.runAsync("INSERT INTO mb_pocket_movements(transaction_id,decision,rule_id) VALUES(?,'exclude',?)",[t.id,rule.id]);
-    else if(custom)await this.io.runAsync('INSERT INTO mb_custom_movement_marks(transaction_id,rule_id) VALUES(?,?)',[t.id,custom.id]);
-    if(!historical&&!rule&&!custom){d.transactions.push(t);await this.applyFreshMatcher(d,t,currentSnapshot?.asOf??o.date,resolveEnvelope(d.pockets,accountId,o.label,'','auto').ambiguous);}
+    await this.placeBankPosting(d,t,edit,currentSnapshot?.asOf??o.date,historical);
+    this.consumePendingEdit(d,t);await this.persistPending(accountId,d,undefined);
     slot.status='linked';slot.externalId=external;slot.explicit=true;await this.persistReconcile(accountId,state);
    });
  }
- private async persistPending(id:string,d:AlfredData,read:PendingRead|undefined){
-  if(!read)return;
-  const snapshot=nextPendingSnapshot(d.bankPending?.[id],read);
+ private async writePendingSnapshot(id:string,snapshot:PendingSnapshot){
   await this.io.runAsync('INSERT INTO mb_pending_snapshot(account_id,payload) VALUES(?,?) ON CONFLICT(account_id) DO UPDATE SET payload=excluded.payload',[id,JSON.stringify(snapshot)]);
+ }
+ private async persistPending(id:string,d:AlfredData,read:PendingRead|undefined){
+  const prior=d.bankPending?.[id],snapshot=read?nextPendingSnapshot(prior,read):prior;
+  if(snapshot)await this.writePendingSnapshot(id,snapshot);
+ }
+ private consumePendingEdit(d:AlfredData,t:Transaction){
+  const snapshot=d.bankPending?.[t.accountId];if(snapshot)d.bankPending={...d.bankPending,[t.accountId]:withoutPendingEdit(snapshot,t.externalId)};
+ }
+ private pendingPosting(d:AlfredData,t:Transaction,edit:PendingEdit|undefined,historical:boolean):Transaction{
+  const c=edit?.classification;if(!c)return t;
+  const next={...t,categoryId:c.category??undefined};
+  if(c.pocketId!==undefined){
+   const account=d.accounts.find(a=>a.id===t.accountId),p=d.pockets.find(p=>p.id===c.pocketId&&p.accountId===t.accountId&&!p.archivedAt);
+   next.pocketAssignments=!historical&&account&&!isSavingsAccount(account)&&t.amountCents<0&&p&&(p.budgetFrequency!=='goal'||c.goalTransfer)?[{pocketId:p.id,amountCents:-t.amountCents,...(p.budgetFrequency==='goal'?{goalTransfer:true}:{})}]:[];
+  }
+  return next;
+ }
+ /** Apply explicit provisional metadata before any automatic matching. */
+ private async placeBankPosting(d:AlfredData,t:Transaction,edit:PendingEdit|undefined,day:string,historical:boolean){
+  if(edit?.classification)await this.writeClassification(d,t,t,edit.classification.budgetRule);
+  const rule=matchingMovementRule(d,t),custom=d.customMovementRules?.find(r=>customRuleMatches(d,t,r));
+  if(edit?.decision){
+   await this.io.runAsync('INSERT INTO mb_pocket_movements(transaction_id,decision,rule_id) VALUES(?,?,NULL)',[t.id,edit.decision]);
+   if(edit.decision==='exclude'){d.bankInternalMovements=[...(d.bankInternalMovements??[]),t];return false;}
+  }else if(rule){
+   await this.io.runAsync("INSERT INTO mb_pocket_movements(transaction_id,decision,rule_id) VALUES(?,'exclude',?)",[t.id,rule.id]);
+   d.bankInternalMovements=[...(d.bankInternalMovements??[]),t];return false;
+  }else if(custom){
+   await this.io.runAsync('INSERT INTO mb_custom_movement_marks(transaction_id,rule_id) VALUES(?,?)',[t.id,custom.id]);
+   d.bankInternalMovements=[...(d.bankInternalMovements??[]),t];return false;
+  }
+  d.transactions.push(t);
+  if(!historical&&!edit?.classification){const classified=await this.applyFreshMatcher(d,t,day,resolveEnvelope(d.pockets,t.accountId,t.label,'','auto').ambiguous);d.transactions=d.transactions.map(v=>v.id===classified.id?classified:v);}
+  return true;
  }
  async importHistorical(x:HistoricalStatement){
    checkHistorical(x);const id='eb:'+x.key;let count=0;
@@ -374,14 +425,16 @@ export class LiveRepository extends SqliteAlfredRepository{
       continue;
      }
      if(known.some(t=>t.source!=='bank'&&t.date===entry.date&&t.amountCents===entry.cents))throw Error('Dépense manuelle potentiellement identique : vérifier avant import.');
-     const t:Transaction={id:'eb:'+x.key+':'+entry.id,accountId:id,date:entry.date,label:entry.label,amountCents:entry.cents,status:'booked',source:'bank',externalId:entry.id,pocketAssignments:[]};
+     let t:Transaction={id:'eb:'+x.key+':'+entry.id,accountId:id,date:entry.date,label:entry.label,amountCents:entry.cents,status:'booked',source:'bank',externalId:entry.id,pocketAssignments:[]};
+     const edit=pendingEditForBooked(d.bankPending?.[id],entry.id,entry.cents,x.to+'T23:59:59Z');
+     t=this.pendingPosting(d,t,edit,true);
      await this.insertTransaction(t);await this.io.runAsync('INSERT INTO mb_history_only(transaction_id) VALUES(?)',[t.id]);
      d.bankHistoryOnlyIds=[...(d.bankHistoryOnlyIds??[]),t.id];
      if(entry.metadata!==undefined)await this.storeMetadata(d,t.id,entry.metadata);
-     const rule=matchingMovementRule(d,t),custom=d.customMovementRules?.find(r=>customRuleMatches(d,t,r));
-     if(rule){await this.io.runAsync("INSERT INTO mb_pocket_movements(transaction_id,decision,rule_id) VALUES(?,'exclude',?)",[t.id,rule.id]);d.bankInternalMovements=[...(d.bankInternalMovements??[]),t];}
-     else if(custom){await this.io.runAsync('INSERT INTO mb_custom_movement_marks(transaction_id,rule_id) VALUES(?,?)',[t.id,custom.id]);d.bankInternalMovements=[...(d.bankInternalMovements??[]),t];}
-     else{d.transactions.push(t);count++;}
+     if(await this.placeBankPosting(d,t,edit,x.to,true))count++;
+     // Historical imports never consume pockets. If this posting enters the
+     // live statement later, the same reference may carry its deferred intent.
+     if(entry.date<existing.openingDate||edit?.classification?.pocketId===undefined)this.consumePendingEdit(d,t);
     }
     await this.persistPending(id,d,x.pendingRead);
     // Never update the balance, its timestamp, account opening, or live watermark.
@@ -431,8 +484,11 @@ export class LiveRepository extends SqliteAlfredRepository{
         if(d.bankHistoryOnlyIds?.includes(prior.id)){
           const historical=!!existing&&prior.date<existing.openingDate;
           const pocket=prior.amountCents<0&&!historical?resolveEnvelope(d.pockets,id,prior.label,'','auto').id:null;
-          if(pocket)await this.io.runAsync('INSERT INTO pocket_assignments(transaction_id,pocket_id,amount_cents,goal_transfer) VALUES(?,?,?,?)',[prior.id,pocket,-prior.amountCents,d.pockets.some(p=>p.id===pocket&&p.budgetFrequency==='goal')?1:0]);
-          const t={...prior,pocketAssignments:pocket?[{pocketId:pocket,amountCents:-prior.amountCents,...(d.pockets.some(p=>p.id===pocket&&p.budgetFrequency==='goal')?{goalTransfer:true}:{})}]:[]};
+          const edit=pendingEditForBooked(d.bankPending?.[id],entry.id,entry.cents,x.observedAt??x.asOf+'T23:59:59Z');
+          const inferred={...prior,pocketAssignments:pocket?[{pocketId:pocket,amountCents:-prior.amountCents,...(d.pockets.some(p=>p.id===pocket&&p.budgetFrequency==='goal')?{goalTransfer:true}:{})}]:[]};
+          const t={...inferred,pocketAssignments:this.pendingPosting(d,inferred,edit,historical).pocketAssignments};
+          for(const part of t.pocketAssignments)await this.io.runAsync('INSERT INTO pocket_assignments(transaction_id,pocket_id,amount_cents,goal_transfer) VALUES(?,?,?,?)',[prior.id,part.pocketId,part.amountCents,part.goalTransfer?1:0]);
+          this.consumePendingEdit(d,prior);
           d.transactions=d.transactions.map(v=>v.id===t.id?t:v);
           if(d.bankInternalMovements)d.bankInternalMovements=d.bankInternalMovements.map(v=>v.id===t.id?t:v);
           await this.io.runAsync('DELETE FROM mb_history_only WHERE transaction_id=?',[prior.id]);
@@ -442,18 +498,13 @@ export class LiveRepository extends SqliteAlfredRepository{
       if(known.some(t=>t.source!=='bank' && t.date===entry.date && t.amountCents===entry.cents))throw Error('Dépense manuelle potentiellement identique : vérifier avant import.');
       const historical=!!existing&&entry.date<existing.openingDate;
       const pocket=entry.cents<0&&!historical?resolveEnvelope(d.pockets,id,entry.label,'','auto').id:null;
-      const t={id:'eb:'+x.key+':'+entry.id,accountId:id,date:entry.date,label:entry.label,amountCents:entry.cents,status:'booked' as const,source:'bank' as const,externalId:entry.id,pocketAssignments:pocket?[{pocketId:pocket,amountCents:-entry.cents,...(d.pockets.some(p=>p.id===pocket&&p.budgetFrequency==='goal')?{goalTransfer:true}:{})}]:[]};
+      let t:Transaction={id:'eb:'+x.key+':'+entry.id,accountId:id,date:entry.date,label:entry.label,amountCents:entry.cents,status:'booked',source:'bank',externalId:entry.id,pocketAssignments:pocket?[{pocketId:pocket,amountCents:-entry.cents,...(d.pockets.some(p=>p.id===pocket&&p.budgetFrequency==='goal')?{goalTransfer:true}:{})}]:[]};
+      const edit=pendingEditForBooked(d.bankPending?.[id],entry.id,entry.cents,x.observedAt??x.asOf+'T23:59:59Z');
+      t=this.pendingPosting(d,t,edit,historical);
       await this.insertTransaction(t);
       if(x.metadataVersion===1&&entry.metadata!==undefined)await this.storeMetadata(d,t.id,entry.metadata);
-      const rule=matchingMovementRule(d,t),custom=d.customMovementRules?.find(r=>customRuleMatches(d,t,r));
-      if(rule){
-        // Keep the genuine posting and match information for the complete ledger and future restoration.
-        await this.io.runAsync("INSERT INTO mb_pocket_movements(transaction_id,decision,rule_id) VALUES(?,'exclude',?)",[t.id,rule.id]);
-        d.bankInternalMovements=[...(d.bankInternalMovements??[]),t];
-      }else if(custom){
-        await this.io.runAsync('INSERT INTO mb_custom_movement_marks(transaction_id,rule_id) VALUES(?,?)',[t.id,custom.id]);
-        d.bankInternalMovements=[...(d.bankInternalMovements??[]),t];
-      }else{d.transactions.push(t);const classified=await this.applyFreshMatcher(d,t,x.asOf,resolveEnvelope(d.pockets,id,t.label,'','auto').ambiguous);d.transactions=d.transactions.map(v=>v.id===classified.id?classified:v);count++;}
+      if(await this.placeBankPosting(d,t,edit,x.asOf,historical))count++;
+      this.consumePendingEdit(d,t);
     }
     if(available){d.bankBalanceReferences={...d.bankBalanceReferences,[id]:{amountCents:x.balance,asOf:x.asOf,observedAt:x.observedAt!,balanceType:x.balanceType as 'ITAV'|'CLAV'|'ITBD'|'CLBD'|'XPCD'|'OTHR',...(x.balanceKind==='other'?{referenceDateKnown:x.referenceDateKnown}:{})}};reservationView(d,id,x.asOf);await this.io.runAsync('INSERT INTO mb_available_balance(account_id,amount_cents,as_of,observed_at,balance_type,reference_date_known) VALUES(?,?,?,?,?,?) ON CONFLICT(account_id) DO UPDATE SET amount_cents=excluded.amount_cents,as_of=excluded.as_of,observed_at=excluded.observed_at,balance_type=excluded.balance_type,reference_date_known=excluded.reference_date_known',[id,x.balance,x.asOf,x.observedAt!,x.balanceType!,x.balanceKind==='other'?(x.referenceDateKnown?1:0):null]);}
     else if(reservationView(d,id,x.asOf).real!==x.balance)throw Error('Les opérations n’expliquent pas le solde de la banque. Dernier relevé conservé.');

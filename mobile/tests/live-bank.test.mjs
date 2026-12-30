@@ -351,3 +351,38 @@ test('mandat SDDM stable prioritaire; absence du mandat demande une décision, a
  assert.equal(automaticMatcher({...d,bankMetadata:{}},{...future,label:'Netflix'},[rule]).review,true);
  assert.equal(matchingCandidates({...d,bankMetadata:{new:{mandate_evidence:'Z'.repeat(43)}}},{...future,label:'Netflix'},[rule]).length,0);
 });
+
+test('classement PDNG modifiable, persiste au refresh puis BOOK par référence exacte sans consommation anticipée',async()=>{
+ const {pendingDisplay}=await import('../src/data/bankPending.ts'),{budgetPrefs}=await import('../src/data/dailyBudget.ts');const r=await setup();
+ const p=(rows,observedAt)=>({status:'complete',observedAt,rows}),at='2026-12-25T10:00:00Z',later='2026-12-25T11:00:00Z',book='2026-12-25T12:00:00Z';
+ const row={reference:e(-100).id,date:day,label:'Marchand',cents:-100,metadata:{}};
+ await r.importStatement({...avail(99900,[],at),pendingRead:p([row],at)});
+ await saveEnvelope(r,id,{id:'chosen',name:'Courses',budget:20000,frequency:'once',words:[]},day,true);
+ let d=await r.loadAll();let shown=pendingDisplay(d)[0];
+ await r.editPendingOperation(shown,{classification:{pocketId:'chosen',budgetRule:'Besoins',category:'Courses'}});
+ d=await r.loadAll();assert.equal(d.transactions.length,0);assert.equal(reservationView(d,id,day).totalReservedCents,20000);
+ await r.importStatement({...avail(99900,[],later),pendingRead:p([{...row,cents:-120}],later)});
+ shown=pendingDisplay(await r.loadAll())[0];assert.equal(shown.edit.classification.pocketId,'chosen');assert.equal(shown.cents,-120);
+ const settled={...avail(99880,[{...e(-120),label:'Libellé bancaire final'}],book),pendingRead:p([row],book)};
+ assert.equal(await r.importStatement(settled),1);assert.equal(await r.importStatement(settled),0);
+ d=await r.loadAll();assert.equal(pendingDisplay(d).length,0);assert.equal(d.transactions.length,1);const t=d.transactions[0];
+ assert.equal(t.categoryId,'Courses');assert.equal(t.label,'Libellé bancaire final');assert.equal(t.amountCents,-120);assert.equal(t.pocketAssignments[0].amountCents,120);
+ assert.equal(budgetPrefs(await r.getPreferencesJson()).operationRules[t.id],'Besoins');assert.equal(reservationView(d,id,day).real,99880);assert.equal(reservationView(d,id,day).totalReservedCents,19880);
+});
+test('ignorer puis réintégrer une provisoire, transférer exclusion au BOOK et ne jamais approximer une référence absente',async()=>{
+ const {pendingDisplay}=await import('../src/data/bankPending.ts');const r=await setup();
+ const at='2026-12-25T10:00:00Z',later='2026-12-25T11:00:00Z',p=(rows,observedAt)=>({status:'complete',observedAt,rows});
+ const row={reference:e(-100).id,date:day,label:'Test',cents:-100,metadata:{}},unreferenced={...row,reference:null};
+ await r.importStatement({...avail(99800,[],at),pendingRead:p([row,unreferenced],at)});
+ let d=await r.loadAll(),shown=pendingDisplay(d),linked=shown.find(x=>x.reference),unknown=shown.find(x=>!x.reference);
+ await r.editPendingOperation(linked,{decision:'exclude'});assert.equal(pendingDisplay(await r.loadAll()).find(x=>x.reference).ignored,true);
+ await r.editPendingOperation(linked,{decision:'include'});assert.equal(pendingDisplay(await r.loadAll()).find(x=>x.reference).ignored,false);
+ await r.editPendingOperation(linked,{decision:'exclude'});await r.editPendingOperation(unknown,{decision:'exclude'});
+ const other={...e(-100),id:'C'.repeat(43),label:'Test'},statement={...avail(99800,[{...e(-100),label:'Test'},other],later),pendingRead:p([],later)};
+ await r.importStatement(statement);await r.importStatement(statement);
+ d=await r.loadAll();assert.equal(d.transactions.length,1);assert.equal(d.transactions[0].externalId,other.id);
+ assert.equal(d.bankInternalMovements.length,1);assert.equal(d.bankInternalMovements[0].externalId,linked.reference);
+ assert.equal(reservationView(d,id,day).real,99800);assert.equal(pendingDisplay(d).length,0);
+ await assert.rejects(r.editPendingOperation(unknown,{decision:'include'}),/modifiée/);
+ await r.markCustomMovement(d.bankInternalMovements[0].id,false);assert.equal((await r.loadAll()).transactions.length,2);
+});

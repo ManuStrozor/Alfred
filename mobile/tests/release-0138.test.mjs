@@ -37,7 +37,7 @@ test('relevé et récentes : mêmes lignes comptabilisées et en attente sans va
  assert.equal((rows.match(/<SwipeRow tapToReveal/g)||[]).length,1);
  assert.match(rows,/s.homeRowIcon/);assert.match(rows,/account.account.name/);assert.match(rows,/t.date.slice\(8\)/);assert.match(rows,/markCustomMovement\(t.id,!ignored\)/);
  assert.match(src,/<OperationRows rows=\{budgetRows\}/);assert.match(src,/<OperationRows key=\{actionsEpoch\}/);
- assert.equal((src.match(/<PendingLine key=\{t.id\} row=\{t\} account=/g)||[]).length,2);
+ assert.equal((src.match(/pendingRows=\{pending(?:Rows|Recent)\.slice/g)||[]).length,2);
  assert.match(src,/label="Rechercher"/);assert.match(src,/label="Filtres"/);
  assert.match(src,/done=\{\(\)=>setSalaryEditor\(null\)\}/);
 });

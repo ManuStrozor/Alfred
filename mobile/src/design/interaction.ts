@@ -3,7 +3,7 @@
 export const estimateAccount=(selectable:string[],selected:string|null):string|null => selected&&selectable.includes(selected)?selected:selectable.length===1?selectable[0]!:null;
 /** A persistent progress message is managed by the caller, not auto-dismissed. */
 export const importantAlert=(message:string)=>/autorisation|indisponible|à vérifier|impossible|échec|refus|stockage|détails dans banques connectées/i.test(message);
-export const toastTimeout=(kind:'notice'|'error'|'progress',important=false):number|null=>kind==='error'?(important?null:7000):kind==='notice'?3500:null;
+export const toastTimeout=(kind:'notice'|'warning'|'error'|'progress',important=false):number|null=>kind==='error'?(important?null:7000):kind==='notice'?3500:null;
 
 /** undefined means no deliberate choice yet; null represents Tous les comptes. */
 export function accountScope(ids:string[],mainId:string|undefined,choice:string|null|undefined):string|null{

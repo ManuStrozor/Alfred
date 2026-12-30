@@ -1,6 +1,9 @@
 /** Animation lifecycle shared by all modal sheets. One driver per Animated.Value;
  * callbacks from an interrupted/hidden/unmounted sheet cannot dismiss another layer. */
 export const SHEET_NATIVE_DRIVER=true;
+/** The hit strip is wide; capture only a single downward, mostly vertical gesture. */
+export function sheetWantsDrag(dx:number,dy:number,touches:number){return touches===1&&dy>=4&&dy>=Math.abs(dx)*.9;}
+export function sheetShouldDismiss(dy:number,vy:number){return dy>=52||(dy>=24&&vy>=.65);}
 type MotionKind='open'|'settle'|'close';
 type Driver={stop:()=>void;move:(y:number)=>void;animate:(kind:MotionKind,complete:(finished:boolean)=>void)=>void};
 type Policy={isTop:()=>boolean;dismissible:()=>boolean;close:()=>void};
@@ -33,7 +36,7 @@ export function createSheetMotion(driver:Driver,policy:Policy){
   move:(dy:number)=>{if(phase==='dragging'&&policy.isTop()&&policy.dismissible())driver.move(Math.max(0,dy));},
   release:(dy:number,vy:number)=>{
    if(phase!=='dragging'||!policy.isTop())return;
-   if(policy.dismissible()&&(dy>80||dy>25&&vy>.9))dismiss();
+   if(policy.dismissible()&&sheetShouldDismiss(dy,vy))dismiss();
    else transition('settle','settling');
   },
   cancel:()=>{if(phase==='dragging'&&policy.isTop())transition('settle','settling');},

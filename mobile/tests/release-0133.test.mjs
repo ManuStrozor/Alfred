@@ -27,12 +27,12 @@ test('Budget and full statement share the same operation action strip, no isolat
  assert.match(rows,/<SwipeRow tapToReveal/);
  assert.match(rows,/markCustomMovement\(t.id,!ignored\)/);
  assert.match(rows,/<HistoryRow/);assert.match(rows,/<SalaryCredit/);
- assert.match(rows,/canEdit=!ignored&&t.status==='booked'/);assert.match(rows,/canIgnore=isBankMovementCandidate\(data,t\)/);
+ assert.match(rows,/canEdit=!ignored&&\(t.status==='booked'\|\|!!pending\)/);assert.match(rows,/canIgnore=isBankMovementCandidate\(data,t,!!pending\)/);
  assert.match(history,/<OperationRows key=\{actionsEpoch\}/);
- assert.match(history,/pendingRows.slice\(0,limit\).map\(t=><PendingLine/);
+ assert.match(history,/pendingRows=\{pendingRows.slice\(0,limit\)\}/);
  assert.match(history,/label="Rechercher"/);assert.match(history,/label="Filtres"/);
  assert.match(home,/<OperationRows rows=\{budgetRows\}[^\n]*txs=/);
- assert.match(home,/pendingRecent.slice\(0,prefs.transLimit\?\?5\).map\(t=><PendingLine key=\{t.id\} row=\{t\} account=/);
+ assert.match(home,/pendingRows=\{pendingRecent.slice\(0,prefs.transLimit\?\?5\)\}/);
  assert.match(home,/<Link label="Tout afficher" run=\{\(\)=>navigate\('operations',null\)\}/);
  assert.doesNotMatch(source,/Tout le relevé|Opération sélectionnée|initialTx|setFocused/);
 });
