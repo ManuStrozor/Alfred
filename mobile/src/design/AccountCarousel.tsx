@@ -1,5 +1,5 @@
 import React,{createContext,useEffect,useLayoutEffect,useRef,useState,useContext,type ReactNode} from 'react';
-import {Animated,Easing,useWindowDimensions,type NativeSyntheticEvent,type NativeScrollEvent} from 'react-native';
+import {Animated,Easing,ScrollView,useWindowDimensions,type NativeSyntheticEvent,type NativeScrollEvent} from 'react-native';
 import {View,Text,Pressable,usePresentation} from './nativeTheme';
 import {pageIndex,carouselIndex,carouselHeight,alignedPage,PAGINATION_DOT,PAGINATION_STEP,paginationWidth,paginationRange} from './carouselGeometry';
 type Scope={id:string;name:string};
@@ -12,7 +12,7 @@ export function AccountCarousel({scopes,initialId,onPick,renderPage,motionOffset
  const {reduceMotion}=usePresentation(),{fontScale}=useWindowDimensions(),headerHeight=Math.max(44,Math.ceil(46*fontScale)),ids=scopes.map(s=>s.id),identity=JSON.stringify(ids);
  const [width,setWidth]=useState(0),[chosen,setChosen]=useState(()=>scopes[carouselIndex(ids,initialId)]?.id),[rowOwns,setRowOwns]=useState(false),[heights,setHeights]=useState<Record<string,number>>({});
  const localOffset=useRef(new Animated.Value(0)).current,scrollX=motionOffset??localOffset;
- const scroll=useRef<React.ElementRef<typeof Animated.ScrollView>>(null),offsetKey=useRef(''),latest=useRef(chosen),height=useRef(new Animated.Value(0)).current;
+ const scroll=useRef<ScrollView>(null),offsetKey=useRef(''),latest=useRef(chosen),height=useRef(new Animated.Value(0)).current;
  const busy=useRef(false),dragging=useRef(false),target=useRef<number|null>(null),position=useRef(0),timer=useRef<ReturnType<typeof setTimeout>|null>(null),sized=useRef(false);
  const page=carouselIndex(ids,chosen??initialId),actual=scopes[page]?.id,maxHeight=carouselHeight(ids,heights,actual,true),activeHeight=carouselHeight(ids,heights,actual,false);
  const dotRange=paginationRange(width,ids.length),dotPosition=!reduceMotion&&dotRange?scrollX.interpolate({...dotRange,extrapolate:'clamp'}):page*PAGINATION_STEP;
