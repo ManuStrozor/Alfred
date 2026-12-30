@@ -4,6 +4,7 @@ import {AlertPanel,AlfredMessageHost,AlfredSheets,BottomSheet,showAlfredMessage}
 import {ChartRing,ForecastChart,Progress} from './src/design/Charts';
 import {donutColors} from './src/design/donutPalette';
 import {publishDonutWidget,invalidateDonutWidget,readWidgetAccount} from './src/design/WidgetBridge';
+import {ChatGptConnector,saveChatGptDocument} from './src/design/ChatGptConnector';
 import {PaginatedCard} from './src/design/PaginatedCard';
 import {createCarouselSync,type CarouselSync} from './src/design/carouselSync';
 import {AccountCarousel} from './src/design/AccountCarousel';
@@ -65,7 +66,7 @@ import { formatEUR } from './src/domain/money';
 import {stableUi,accentColor,routeScope,type UiProfile} from './src/design/uiProfile';
 import {maskMoneyText} from './src/design/privacy';
 import {Text,TextInput,View,Pressable,ThemeProvider} from './src/design/nativeTheme';
-type NavSection=Exclude<Section,'accounts'>|'estimate'|'menu'|'plans'|'settings'|'budget-settings'|'weather-settings'|'matching'|'connections'|'verification'|'identity'|'movements';
+type NavSection=Exclude<Section,'accounts'>|'estimate'|'menu'|'plans'|'settings'|'budget-settings'|'weather-settings'|'matching'|'connections'|'verification'|'identity'|'movements'|'chatgpt-connection';
 const tabs=[{id:'home',label:'Budget'},{id:'pockets',label:'Pochettes'},{id:'forecast',label:'Analyse'},{id:'menu',label:'Menu'}] as const;
 function NavIcon({id,color}:{id:string;color:string}){
  if(id==='accounts'||id==='pockets'||id==='operations'||id==='plans')return <Icon name={id==='accounts'?'bank':id==='pockets'?'pockets':id==='operations'?'history':'calendar'} color={color}/>;
@@ -882,6 +883,14 @@ function Screen() {
     }finally{endLocal();}
   };
   const save:Save=(fn,message)=>saveLocal(fn,message);
+   const exportChatGptAccount=async(id:string)=>{
+     if(!lifecycle.current||busy.current||pullInFlight.current)throw Error('Actualisation en cours.');
+     beginLocal();closeFeedback();
+     try{
+       const latest=await lifecycle.current.refresh();
+       return await saveChatGptDocument(latest,id);
+     }finally{endLocal();}
+   };
 
   const shared=active&&data?{row:active,data,day,save,saving}:null;
   const dailyRow=budgetRows.find(x=>x.account.id===data?.salary?.accountId)??budgetRows[0];
@@ -889,7 +898,7 @@ function Screen() {
   const chooseScope=(id:string|null)=>{setSelected(id);closeFeedback();};
   const homeScope=budgetRows.some(r=>r.account.id===scope)?scope:budgetRows.find(r=>r.account.id===preferred)?.account.id??budgetRows[0]?.account.id;
   const accountProps={rows,all:true,selected:scope,sync:pageSync,onPick:chooseScope};
-  const currentTitle=tabs.find(x=>x.id===section)?.label??sections.find(x=>x.id===section)?.label??({estimate:'Estimer',plans:'Prévisions',settings:'Paramètres','budget-settings':'Réglages du budget',matching:'Classement automatique','weather-settings':'Rythme et confort',verification:'Règles et vérifications',identity:'Identité bancaire',movements:'Déplacements internes',connections:'Connexions bancaires',} as Record<string,string>)[section]??'Budget';
+  const currentTitle=tabs.find(x=>x.id===section)?.label??sections.find(x=>x.id===section)?.label??({estimate:'Estimer',plans:'Prévisions',settings:'Paramètres','budget-settings':'Réglages du budget',matching:'Classement automatique','weather-settings':'Rythme et confort',verification:'Règles et vérifications',identity:'Identité bancaire',movements:'Déplacements internes',connections:'Connexions bancaires','chatgpt-connection':'Connexion ChatGPT',} as Record<string,string>)[section]??'Budget';
   const navigation=tabs;
   return <ThemeProvider value={{light:!!prefs.lightTheme,hideAmounts:!!prefs.hideAmounts,reduceMotion:profile.reduceMotion,cardShadows:profile.cardShadows}}><AlfredSheets><SafeAreaView edges={['top','left','right']} style={{flex:1,backgroundColor:prefs.lightTheme?'#f8fafc':'#0d0d1a'}}><StatusBar style={prefs.lightTheme?'dark':'light'}/>
     {section!=='home'&&<PageHeader title={currentTitle}/>}
@@ -906,7 +915,7 @@ function Screen() {
         </Card><AccountCard title="Transactions récentes" rows={budgetRows} selected={homeScope} sync={pageSync} onPick={chooseScope} renderPage={id=>{const txs=recentOperations.filter(t=>t.accountId===id);return <List><OperationRows rows={budgetRows} data={data} day={day} save={save} saving={saving} prefs={prefs} txs={txs.slice(0,prefs.transLimit??5)} pendingRows={pendingRecent}/>{!txs.length&&<EmptyState>Aucune transaction.</EmptyState>}<Link label="Tout afficher" run={()=>navigate('operations',id)}/></List>;}}/></>}
       {/* Keep the same banking component mounted across navigation, including a consent round-trip. */}
       {data&&repo.current&&<View style={{display:section==='connections'?'flex':'none'}}><LiveBankPanel refreshRef={bankRefresh} onReturn={()=>navigate('connections')} onSyncError={setLastError} onBrands={setBankBrands} visible={section==='connections'} localAccess={fn=>lifecycle.current!.access(fn)} commit={async statement=>{let n=0;const ok=await saveLocal(async r=>{n=await r.importStatement(statement);},'Relevé bancaire actualisé.',true);return ok?n:null;}} commitHistory={async statement=>{let n=0;const ok=await saveLocal(async r=>{n=await r.importHistorical(statement);},'Historique importé. Solde et budget actuels inchangés.',true);return ok?n:null;}} locked={saving}/></View>}
-      {data&&section!=='home'&&!['menu','settings','plans','budget-settings','weather-settings','connections','verification','identity','movements','matching'].includes(section)&&!active&&<Card><Text>Aucun compte pour le moment.</Text><Button label="Connecter une banque" disabled={saving} onPress={()=>navigate('connections')}/></Card>}
+      {data&&section!=='home'&&!['menu','settings','plans','budget-settings','weather-settings','connections','verification','identity','movements','matching','chatgpt-connection'].includes(section)&&!active&&<Card><Text>Aucun compte pour le moment.</Text><Button label="Connecter une banque" disabled={saving} onPress={()=>navigate('connections')}/></Card>}
       {section==='pockets'&&data&&checkingRows.length===0&&<Card><Text>Aucun compte courant pour les pochettes.</Text><Link label="Connecter une banque" run={()=>navigate('connections')}/></Card>}
       {section==='pockets'&&data&&checkingRows.length>0&&<AccountCard rows={checkingRows} selected={checkingRows.some(r=>r.account.id===scope)?scope:preferred} sync={pageSync} onPick={chooseScope} renderPage={id=>{const row=checkingRows.find(r=>r.account.id===id);return row?<PocketList key={'pockets:'+id} row={row} data={data} day={day} save={save} saving={saving} prefs={prefs}/>:null;}}/>}
       {section==='matching'&&data&&<><AccountCard title="Rapprochements automatiques" {...accountProps} renderPage={id=><MatchingPage part="rules" data={data} rows={rows} day={day} prefs={prefs} save={save} saving={saving} scope={id}/>}/><AccountCard title="Récurrences repérées" {...accountProps} renderPage={id=><MatchingPage part="suggestions" data={data} rows={rows} day={day} prefs={prefs} save={save} saving={saving} scope={id}/>}/>{((prefs.matchingReviewIds??[]).length>0||effectivePending(data,day).some(p=>!p.ignored&&p.matchingReview))&&<AccountCard title="À vérifier" {...accountProps} renderPage={id=><MatchingPage part="review" data={data} rows={rows} day={day} prefs={prefs} save={save} saving={saving} scope={id}/>}/>}</>}
@@ -916,7 +925,8 @@ function Screen() {
       {section==='operations'&&data&&hasBankReviewWarning(data.bankReferenceGaps,scope)&&<Card><Text accessibilityRole="alert" style={s.warn}>Des observations bancaires sont à vérifier.</Text></Card>}
       {section==='operations'&&shared&&<AccountCard title="Relevé" {...accountProps} renderPage={id=><History key={id??'all'} {...shared} rows={rows} prefs={prefs} scope={id}/>}/>}
       {section==='estimate'&&data&&budgetRows.length>0&&<AccountCard title="Estimer une dépense" rows={budgetRows} selected={estimateScope} sync={pageSync} onPick={chooseScope} renderPage={id=><ExpenseEstimator data={data} rows={budgetRows} day={day} accountId={id} saving={saving} goal={prefs.dailyGoalEuros} schedule={prefs.paydaySchedule} unit={id?accountRhythm(prefs,id):prefs.budgetRhythm} thresholds={prefs.weatherThresholds} operationRules={prefs.operationRules}/>}/>}
-      {section==='menu'&&([['Mon budget',[['operations','Opérations','history'],['verification','Règles et vérifications','sync']]],['Outils',[['estimate','Estimer','wallet']]],['Organisation',[['budget-settings','Réglages du budget','wallet'],['weather-settings','Rythme et confort','calendar'],['connections','Connexions bancaires','bank'],['settings','Paramètres','settings']]]] as [string,[NavSection,string,IconName][]][]).map(([title,items])=><Card key={title}><CardTitle>{title}</CardTitle>{items.map(([id,label,icon])=><ListRow key={id} accessibilityRole="button" onPress={()=>navigate(id)}>{id==='estimate'?<NavIcon id="estimate" color={accentColor(!!prefs.lightTheme)}/>:<Icon name={icon}/>}<Text style={[s.label,{flex:1}]}>{label}</Text><Text>›</Text></ListRow>)}</Card>)}
+      {section==='menu'&&([['Mon budget',[['operations','Opérations','history'],['verification','Règles et vérifications','sync']]],['Outils',[['estimate','Estimer','wallet']]],['Organisation',[['budget-settings','Réglages du budget','wallet'],['weather-settings','Rythme et confort','calendar'],['connections','Connexions bancaires','bank'],['chatgpt-connection','Connexion ChatGPT','shield'],['settings','Paramètres','settings']]]] as [string,[NavSection,string,IconName][]][]).map(([title,items])=><Card key={title}><CardTitle>{title}</CardTitle>{items.map(([id,label,icon])=><ListRow key={id} accessibilityRole="button" onPress={()=>navigate(id)}>{id==='estimate'?<NavIcon id="estimate" color={accentColor(!!prefs.lightTheme)}/>:<Icon name={icon}/>}<Text style={[s.label,{flex:1}]}>{label}</Text><Text>›</Text></ListRow>)}</Card>)}
+      {section==='chatgpt-connection'&&snapshot&&<ChatGptConnector snapshot={snapshot} saving={saving||pullRefreshing} exportAccount={exportChatGptAccount}/>}
       {section==='settings'&&<><DisplaySettings profile={profile} saving={saving} save={save}/><Text style={[s.muted,{textAlign:'center'}]}>Alfred {Constants.nativeAppVersion??Constants.expoConfig?.version??''}</Text></>}
       {section==='plans'&&data&&<AccountCard title="Revenus et dépenses prévus" {...accountProps} renderPage={id=>{const filtered=rows.filter(r=>!id||r.account.id===id);return <List><PlannedFlows key={id??'all'} data={data} rows={filtered} day={day} save={save} saving={saving} prefs={prefs}/><LegacyPlans data={data} rows={filtered} save={save} saving={saving}/></List>;}}/>}
       {section==='forecast'&&data&&<><AccountCard title="Synthèse du cycle" {...accountProps} renderPage={id=><MonthlyAnalysis data={data} day={day} prefs={prefs} account={id} offset={cycleOffset} setOffset={setCycleOffset}/>}/><AccountCard title="Prévisionnel · disponible estimé" {...accountProps} renderPage={id=><Outlook data={data} day={day} save={save} saving={saving} prefs={prefs} account={id} onPlans={()=>navigate('plans',id)}/>}/></>}

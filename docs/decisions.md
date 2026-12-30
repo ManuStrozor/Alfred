@@ -1,5 +1,7 @@
 # Décisions et limites — registre court
 
+> **0.14.2** : première étape de la connexion autorisée : partage manuel et agrégé du [connecteur ChatGPT](chatgpt.md), lecture seule. Pas d’accès au Worker, pas de synchronisation automatique ni stockage de données détaillées ; la passerelle authentifiée reste une évolution à étudier.
+
 > **0.13.16** : Manu valide dans un même lot les corrections de cohérence et le retrait des anciens prototypes Android. Conservation des données/migrations, des règles historiques accessibles, du Worker et de GAS. L'archive est le commit de départ (voir [inventaire](audit-01316.md)).
 
 

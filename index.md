@@ -1,5 +1,7 @@
 # Alfred — index de connaissance du projet
 
+**0.14.2** : [Connexion ChatGPT](docs/chatgpt.md), export volontaire du résumé budgétaire local vers le Site privé ; aucune synchronisation automatique.
+
 **0.14.0** : [architecture des composants et pages](docs/composants.md), bibliothèque commune et pagination synchronisée, carte Transactions récentes par compte.
 
 **Entrée pour humains et IA.** 0.14.1 : [widget Donut Android](docs/widget.md), projection locale et confidentialité ; 0.13.19 : masquage limité aux montants, rendu et indicateurs conservés ([interface](docs/interface.md)) ; 0.13.18 : décor météo plein cadre fixe avec fondu au glissement, pagination fixe animée ([interface](docs/interface.md)) ; 0.13.17 : carrousels et panneaux épurés, [interface](docs/interface.md), [opérations](docs/operations.md) ; 0.13.16 : [audit et assainissement](docs/audit-01316.md), panneaux solidaires et parcours PDNG/BOOK unifiés ; [deltas de parcours](docs/parcours/index.md) et [interface](docs/interface.md). Application Android de gestion budgétaire personnelle. Deux générations coexistent : Android autonome (prioritaire sur `android/alfred-build`) et ancienne Web App Google Apps Script (GAS, historique). Ne pas confondre leurs modèles, écrans ni workflows.
@@ -11,7 +13,7 @@
 | Point d'entrée, composants, héritage GAS | [Architecture](docs/architecture.md) |
 | Parcours exécutés Android 0.12.4, états, variantes, tests et limites | [Cartographie des parcours](docs/parcours/index.md) |
 | Propositions historiques et widgets Android à terme (la personnalisation avancée a été abandonnée) | [Étude UX](docs/parcours/personnalisation.md) |
-| Préparer un connecteur IA sécurisé (prospective, pas de fournisseur ni d'envoi approuvé) | [Étude connecteur IA](docs/parcours/connecteur-ia.md) |
+| Connexion ChatGPT en lecture seule et export manuel ; évolution vers une passerelle | [Connexion ChatGPT](docs/chatgpt.md) · [Étude connecteur IA](docs/parcours/connecteur-ia.md) |
 | Actualisation après action, invalidation, changement de jour, matrice des dérivés | [Actualisation locale](docs/actualisation-locale.md) |
 | SQLite, migration, intégrité, suppression | [Données](docs/donnees.md) |
 | Budget, paie, météo, pochettes, renouvellements, objectifs | [Budget et provisions](docs/budget.md) |

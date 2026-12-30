@@ -1,5 +1,7 @@
 # Architecture — exécution et limites
 
+> 0.14.2 : export local agrégé vers [Connexion ChatGPT](chatgpt.md), sans dépendance d’exécution réseau : fichier manuel, consentement distinct à l’import, moteur et Worker indépendants.
+
 > 0.14.0 : [Architecture de présentation](composants.md), contrats de composants et dépendances.
 
 > **0.13.16** : [assainissement et inventaire historique](audit-01316.md). Les écrans prototypes sont retirés de la branche courante ; les fixtures fictives strictement nécessaires aux tests sont isolées dans `mobile/tests/fixtures/`. Le point d'entrée actif et GAS restent distincts.

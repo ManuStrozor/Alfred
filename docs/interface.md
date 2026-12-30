@@ -1,5 +1,7 @@
 # Interface — Organisation, navigation, gestes
 
+> 0.14.2 : [Connexion ChatGPT](chatgpt.md), une page via Menu › Organisation, sélecteur commun et confirmation dans le panneau inférieur ; enregistrement natif du fichier et lien vers le Site privé.
+
 > 0.14.0 : Voir [composants](composants.md) pour le système de présentation commun, la carte des pages et la pagination synchronisée.
 
 > **0.13.19 — masquage strict des montants.** Masquer les montants ne change plus aucun graphique (donut, légendes, pourcentage, détails, progression des pochettes, courbe, barres), couleur de déficit, rythme ou décor météo. Seules les valeurs monétaires formatées (y compris les messages et libellés accessibles) et champs de saisie explicitement monétaires sont masqués ; les champs numériques de taux, jours, horizon, seuils en %, noms et identifiants restent lisibles. Les champs monétaires conservent leur état et leur clavier décimal avec saisie native masquée ; désactiver le masquage pour vérifier précisément la saisie. Aucune modification du budget ou des données, pas de protection cryptographique contre les inférences par les graphiques. [Tests](../mobile/tests/release-01319.test.mjs) ; recette téléphone et TalkBack nécessaire.

@@ -7,7 +7,7 @@ Point d’entrée : `mobile/jalon2.js` → `JalonDeux.tsx`. Le moteur financier,
 - **Budget** : cycle et donut (comptes), Mes comptes (liste), Transactions récentes (comptes synchronisés au donut ; Tout afficher ouvre le compte).
 - **Pochettes** : liste par compte, panneau de détail/édition/suppression, ajout en fin de liste.
 - **Analyse** : Synthèse du cycle (compte, période indépendante) + Prévisionnel (compte synchronisé, courbe et liste) → Prévisions (revenus et dépenses prévus, données historiques conditionnelles).
-- **Menu** : Mon budget → Opérations, Règles et vérifications → Identité bancaire, Classement automatique (règles, récurrences, éventuels cas à vérifier), Déplacements internes. Outils → Estimer. Organisation → Réglages du budget, Rythme et confort, Connexions bancaires, Paramètres.
+- **Menu** : Mon budget → Opérations, Règles et vérifications → Identité bancaire, Classement automatique (règles, récurrences, éventuels cas à vérifier), Déplacements internes. Outils → Estimer. Organisation → Réglages du budget, Rythme et confort, Connexions bancaires, [Connexion ChatGPT](chatgpt.md) (export manuel), Paramètres.
 
 Les pages secondaires restent accessibles par le retour Android et les onglets ; aucun lien Retour en haut à droite. Les comptes sont modifiables depuis Mes comptes. Les formulaires restent dans le panneau inférieur ; aucune action financière au simple glissement.
 

@@ -1,5 +1,7 @@
 # Qualité, compilation, signature et déploiement
 
+> **0.14.2 (code74)** : [tests de projection/export](../mobile/tests/release-0142.test.mjs), limites du contrat Site, confidentialité, cohérence PDNG/BOOK et raccordement Android SAF. Recette physique : sélection d’un compte, autorisation, export, annulation, import fictif sur le Site et suppression. Aucun Worker modifié.
+
 > **0.13.19 (code71)** — [Tests](../mobile/tests/release-01319.test.mjs) : masquage de chaînes monétaires mixtes, champs monétaires identifiés, pourcentages, dates, identifiants et graphiques conservés, invariants d’affichage de tous les secteurs. Recette Android : activer/désactiver dans Paramètres, vérifier Budget, calendrier, Pochettes, opérations, prévisionnel, alertes et TalkBack ; saisir un montant décimal puis contrôler après désactivation. Pas d’émulateur ni de données réelles dans le pipeline. Worker inchangé.
 
 > **0.13.18 (code70)** — [Tests](../mobile/tests/release-01318.test.mjs) : largeur extérieure mesurée pour plusieurs formats Android, échelle des douze JPEG, opacités et points continus, retour/interruption, masquage, mouvements réduits, raccordement natif. Pas d’émulateur ni de capture d’APK dans le pipeline courant. Recette après signature : vérifier sur téléphone bords et arrondis, soleil circulaire, lisibilité du mois, fondu aller-retour des comptes, points immobiles, deux thèmes, longueurs différentes des pochettes. Worker inchangé.
