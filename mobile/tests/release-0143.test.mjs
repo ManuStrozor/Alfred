@@ -6,7 +6,7 @@ test('direct publication remains explicit, shares the canonical projection and r
  const ui=read('src/design/ChatGptConnector.tsx'),entry=read('JalonDeux.tsx');
  assert.match(ui,/chatGptProjection\(snapshot,accountId,new Date\(\)\)/);
  assert.match(ui,/direct\.publish\(JSON\.stringify\(chatGptProjection/);
- assert.match(ui,/label="Publier sur ChatGPT" disabled=\{locked\|\|masked\|\|!available\|\|association!=='active'\}/);
+ assert.match(ui,/label="Publier un résumé limité \(24 h\)" disabled=\{locked\|\|masked\|\|!available\|\|association!=='active'\}/);
  assert.match(ui,/if\(locked\|\|masked\|\|!selected\|\|!available\|\|association!=='active'\)return/);
  assert.match(entry,/const publishChatGptAccount=async[\s\S]*?lifecycle.current.refresh\(\)[\s\S]*?publishChatGptSnapshot\(latest,id\)/);
  assert.match(ui,/label="Exporter un instantané JSON"/);

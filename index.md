@@ -1,6 +1,6 @@
 # Alfred — index de connaissance du projet
 
-**0.14.3 (candidat)** : [publication directe chiffrée vers ChatGPT](docs/chatgpt.md), association révocable ; déploiement du relais séparé à confirmer.
+**0.15.0 (candidat)** : [publication enrichie persistante et demandes ChatGPT approuvées dans Alfred](docs/chatgpt-0150.md) ; relais et Site v5 à mettre en service séparément.
 
 **0.14.2** : [Connexion ChatGPT](docs/chatgpt.md), export volontaire du résumé budgétaire local vers le Site privé ; aucune synchronisation automatique.
 

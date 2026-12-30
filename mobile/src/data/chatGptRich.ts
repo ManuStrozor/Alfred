@@ -1,0 +1,107 @@
+import type {LocalSnapshot} from './localRefresh.ts';
+import {parisBudgetDay} from './localRefresh.ts';
+import {chatGptProjection,chatGptAccounts} from './chatGptExport.ts';
+import {stableUi} from '../design/uiProfile.ts';
+import {reservationView,isSavingsAccount} from './reservation.ts';
+import {envelopeFigures,saveEnvelope} from './envelopes.ts';
+import {goalProgress,saveTransferGoal} from './goals.ts';
+import {budgetTransactions,pendingBudgetRules,effectivePending,pendingTransaction} from './bankPending.ts';
+import {budgetPeriod,budgetPrefs,pocketRulePreferences,type BudgetRule} from './dailyBudget.ts';
+import {monthlyAnalysis,extras,saveCashflow} from './parity.ts';
+import {addDays,isCivilDate} from '../domain/dates.ts';
+import {matcherFrom,isMatchable,validCategory} from './operationMatching.ts';
+import type {LiveRepository} from './liveBank.ts';
+import type {Pocket,Transaction,RecurringForecast} from '../domain/types.ts';
+export type RichScope={historique:0|30|90|365;libelles:boolean;epargne:boolean};
+export const defaultRichScope:RichScope={historique:90,libelles:false,epargne:true};
+const stable=<T extends {id:string}>(xs:T[])=>[...xs].sort((a,b)=>a.id.localeCompare(b.id));
+// Never export raw bank labels, counterparties, transfer references, IBANs, notes,
+// external IDs or local DB identifiers. Optional display text is redacted and bounded.
+export function displayText(value:string|undefined){
+ return (value??'').normalize('NFKC').replace(/[A-Z]{2}\s*\d{2}(?:\s*[A-Z0-9]){10,30}/gi,'[masqué]').replace(/(?:\d[ .-]?){5,}/g,'[masqué]').replace(/\b[^\s@]+@[^\s@]+\.[^\s@]+\b/g,'[masqué]').replace(/https?:\/\/\S+/gi,'[masqué]').replace(/\b[A-Z0-9_-]{18,}\b/gi,'[masqué]').replace(/[^\p{L}\p{N}\p{P}\p{Zs}]/gu,' ').trim().slice(0,100);
+}
+export function richSnapshot(snapshot:LocalSnapshot,scope:RichScope,now:Date){
+ const {data:d,prefs,day}=snapshot;
+ if(stableUi(prefs).hideAmounts||parisBudgetDay(now)!==day||![0,30,90,365].includes(scope.historique)||typeof scope.libelles!=='boolean'||typeof scope.epargne!=='boolean')throw Error('Partage indisponible.');
+ const accounts=stable(d.accounts.filter(a=>!a.archivedAt&&a.openingDate<=day&&a.currency==='EUR'&&!(prefs.hiddenAccountIds??[]).includes(a.id)&&(!isSavingsAccount(a)||scope.epargne&&!(prefs.duplicateSavingsIds??[]).includes(a.id))));
+ if(!accounts.length||accounts.length>32)throw Error('Nombre de comptes non pris en charge.');
+ const accountMap=new Map(accounts.map((a,i)=>[a.id,'C'+(i+1)]));
+ const primary=d.accounts.find(a=>!a.archivedAt&&a.type==='checking'&&a.pinned)??d.accounts.find(a=>!a.archivedAt&&a.type==='checking')??d.accounts.find(a=>!a.archivedAt);
+ const pocketAccount=(p:Pocket)=>p.accountId??primary?.id;
+ const pockets=stable(d.pockets.filter(p=>!p.archivedAt&&accountMap.has(pocketAccount(p)??'')));
+ const pocketMap=new Map(pockets.map((p,i)=>[p.id,'P'+(i+1)]));
+ const plans=stable(extras(d).filter(p=>p.accountId&&accountMap.has(p.accountId)));
+ const planMap=new Map(plans.map((p,i)=>[p.id,'F'+(i+1)]));
+ const rules=stable((prefs.operationMatchers??[]).filter(r=>accountMap.has(r.accountId)));
+ const rulesMap=new Map(rules.map((r,i)=>[r.id,'R'+(i+1)]));
+ const from=scope.historique?addDays(day,1-scope.historique):day;
+ const pending=effectivePending(d,day).filter(p=>!p.ignored),internal=new Set((d.bankInternalMovements??[]).map(t=>t.id)),projected=[...d.transactions,...(d.bankInternalMovements??[]),...pending.map(p=>pendingTransaction(p))];
+ const txAll=scope.historique?projected.filter(t=>accountMap.has(t.accountId)&&t.date>=from&&t.date<=day).sort((a,b)=>b.date.localeCompare(a.date)||a.id.localeCompare(b.id)):[];
+ const tx=txAll.slice(0,250),txMap=new Map(tx.map((t,i)=>[t.id,'O'+(i+1)]));
+ const eligible=new Set(chatGptAccounts(snapshot).map(a=>a.id));
+ const opRules={...prefs.operationRules,...pendingBudgetRules(d,day)};
+ const summaries=accounts.map(a=>{
+   const ref=d.bankBalanceReferences?.[a.id],connected=a.id.startsWith('eb:')||!!ref;
+   const known=ref&&ref.asOf<=day&&Number.isFinite(Date.parse(ref.observedAt))&&ref.balanceType!=='OTHR';
+   const balance=connected?(known?ref.amountCents:null):reservationView(d,a.id,day,prefs.paydaySchedule).real;
+   const fresh=eligible.has(a.id)&&(!connected||known);
+   let budget=null; if(fresh)try{budget=chatGptProjection(snapshot,a.id,now)}catch{}
+   return {ref:accountMap.get(a.id)!,nom:scope.libelles?displayText(a.name):accountMap.get(a.id)!,type:a.type,hors_budget:!!a.excludedFromBudget||isSavingsAccount(a),solde_centimes:balance,observe_le:connected?(known?ref.observedAt:null):now.toISOString(),budget};
+ });
+ const pocketRows=pockets.map(p=>{const f=envelopeFigures(d,p,day),g=p.budgetFrequency==='goal'?goalProgress(d,p,day):null;return {ref:pocketMap.get(p.id)!,compte:accountMap.get(pocketAccount(p)!)!,nom:scope.libelles?displayText(p.name):pocketMap.get(p.id)!,frequence:p.budgetFrequency??'once',budget_centimes:p.budgetCents??null,regle:prefs.pocketRules?.[p.id]??null,finance_centimes:f.funded,depense_centimes:f.spent,reste_centimes:f.left,cible_centimes:g?.target??null,epargne_centimes:g?.saved??null}});
+ const planRows=plans.map(f=>({ref:planMap.get(f.id)!,compte:accountMap.get(f.accountId!)!,nom:scope.libelles?displayText(f.label):planMap.get(f.id)!,type:f.kind,montant_centimes:f.amountCents,debut:f.startDate,fin:f.endDate??null,intervalle_mois:f.intervalMonths,mois_actifs:f.activeMonths??[],regle:f.budgetRule??null}));
+ const operationRows=tx.map(t=>({ref:txMap.get(t.id)!,compte:accountMap.get(t.accountId)!,date:t.date,montant_centimes:t.amountCents,libelle:scope.libelles?displayText(t.label):null,categorie:t.categoryId?displayText(t.categoryId):null,regle:opRules[t.id]??null,statut:t.status,paie:!!t.payConfirmed,historique_seul:!!d.bankHistoryOnlyIds?.includes(t.id),ignoree:internal.has(t.id),pochettes:t.pocketAssignments.filter(p=>pocketMap.has(p.pocketId)).map(p=>({ref:pocketMap.get(p.pocketId)!,centimes:p.amountCents}))}));
+ const movementsAll=scope.historique?d.transfers.filter(t=>accountMap.has(t.fromAccountId)&&accountMap.has(t.toAccountId)&&t.date>=from&&t.date<=day).sort((a,b)=>b.date.localeCompare(a.date)||a.id.localeCompare(b.id)):[];
+ const movements=movementsAll.slice(0,100).map((t,i)=>({ref:'T'+(i+1),source:accountMap.get(t.fromAccountId)!,destination:accountMap.get(t.toAccountId)!,date:t.date,montant_centimes:t.amountCents,libelle:scope.libelles?displayText(t.label):null}));
+ const ruleRows=rules.map(r=>({ref:rulesMap.get(r.id)!,compte:accountMap.get(r.accountId)!,nom:scope.libelles?displayText(r.label):rulesMap.get(r.id)!,pochette:r.pocketId?pocketMap.get(r.pocketId)??null:null,categorie:r.category?displayText(r.category):null,regle:r.budgetRule??null,active:r.enabled}));
+ const cycles=[] as {compte:string;debut:string;fin_exclue:string;mois:string;estime:boolean;revenus_centimes:number;depenses_centimes:number;net_centimes:number;operations:number}[];
+ const n=scope.historique===365?12:scope.historique===90?3:scope.historique===30?1:0;
+ for(const a of accounts)if(!a.excludedFromBudget&&!isSavingsAccount(a))for(let i=0;i<n;i++){const p=budgetPeriod(d,day,prefs.paydaySchedule,i);const m=monthlyAnalysis(d,p.month,a.id,day,prefs.pocketRules,prefs.operationRules,p);cycles.push({compte:accountMap.get(a.id)!,debut:p.from,fin_exclue:p.end,mois:p.month,estime:p.estimated,revenus_centimes:m.income,depenses_centimes:m.expense,net_centimes:m.net,operations:m.count});}
+ const salary=d.salary&&accountMap.has(d.salary.accountId)?{compte:accountMap.get(d.salary.accountId)!,mensuel_centimes:d.salary.monthlyCents,jour:prefs.paydaySchedule?.dayOfMonth??null}:null;
+ const payload={schema_version:2,devise:'EUR',genere_le:now.toISOString(),jour_budget:day,scope,comptes:summaries,pochettes:pocketRows,operations:operationRows,deplacements:movements,previsions:planRows,regles:ruleRows,cycles,paie:salary,historique:{debut:scope.historique?from:null,total:txAll.length,transmis:tx.length,tronque:txAll.length>tx.length,deplacements_total:movementsAll.length,deplacements_transmis:movements.length}};
+ const proof=JSON.stringify({accounts,pockets,plans,tx,rules,operationRules:opRules,pocketRules:prefs.pocketRules,allocations:d.allocations.filter(a=>pocketMap.has(a.pocketId)),salary:d.salary,renewals:d.renewals,mandates:tx.map(t=>d.bankMetadata?.[t.id]?.mandate_evidence??null),pending:pending.map(t=>({id:t.id,edit:t.edit,key:t.key}))});
+ const json=JSON.stringify(payload);
+ // KV capacity is bounded; never truncate financial totals, pockets or forecasts silently.
+ const utf8Bytes=[...json].reduce((n,c)=>n+(c.codePointAt(0)!<0x80?1:c.codePointAt(0)!<0x800?2:c.codePointAt(0)!<0x10000?3:4),0);
+ if(utf8Bytes>65536||pockets.length>128||plans.length>128||rules.length>128)throw Error('Instantané trop volumineux. Réduis la période ou masque les libellés.');
+ return {payload,json,proof,accounts,pockets,plans,tx};
+}
+export type RichProjection=ReturnType<typeof richSnapshot>;
+export type RequestedChange={id:string;base:number;expires:number;action:string;target:string;name?:string;cents?:number;rule?:BudgetRule|null;category?:string|null;date?:string;kind?:'income'|'expense'};
+export function previewChange(p:RichProjection,c:RequestedChange){
+ if(!/^[A-Za-z0-9_-]{22}$/.test(c.id)||c.base!==Date.parse(p.payload.genere_le)||!Number.isSafeInteger(c.expires)||c.expires<=Date.now()||parisBudgetDay()!==p.payload.jour_budget)throw Error('Demande expirée ou instantané différent.');
+ const target=c.target,idx=Number(target.slice(1))-1;
+ if(!/^[CPOF][1-9][0-9]{0,2}$/.test(target))throw Error('Référence invalide.');
+ const label=(s:unknown)=>typeof s==='string'&&s.trim().length>0&&s.length<=100&&!/[\x00-\x1f]/.test(s);
+ const cents=(x:unknown)=>Number.isSafeInteger(x)&&Number(x)>0&&Number(x)<=100000000;
+ const rule=(x:unknown)=>x===null||['Besoins','Envies','Épargne','Dette'].includes(String(x));
+ const exact=(keys:string[])=>Object.keys(c).every(k=>['id','base','expires','action','target',...keys].includes(k))&&keys.every(k=>Object.hasOwn(c,k));
+ const resolve=<T>(arr:T[],prefix:string)=>target[0]===prefix?arr[idx]:undefined;
+ const a=resolve(p.accounts,'C'),pocket=resolve(p.pockets,'P'),t=resolve(p.tx,'O'),f=resolve(p.plans,'F');
+ const id=(prefix:string)=>prefix+'-mcp-'+c.id;
+ let title='', before='', after='', run:(r:LiveRepository)=>Promise<void>;
+ const day=p.payload.jour_budget;
+ if(c.action==='creer_pochette'&&a&&!a.excludedFromBudget&&!isSavingsAccount(a)&&exact(['name','cents','rule'])&&label(c.name)&&cents(c.cents)&&rule(c.rule)){
+  title='Créer une pochette mensuelle';before='Aucune';after=a.name+' · '+c.name+' · '+(c.cents!/100).toFixed(2)+' € · '+(c.rule??'Sans règle');
+  run=async r=>saveEnvelope(r,a.id,{id:id('pocket'),name:c.name!,budget:c.cents!,frequency:'monthly',words:[]},day,true,pocketRulePreferences(await r.getPreferencesJson(),id('pocket'),c.rule??undefined));
+ }else if(c.action==='modifier_pochette'&&pocket&&pocket.accountId&&pocket.budgetFrequency!=='goal'&&exact(['cents','rule'])&&cents(c.cents)&&rule(c.rule)){
+  const row=p.payload.pochettes[idx]!;title='Modifier le budget de '+pocket.name;before=(row.budget_centimes??row.finance_centimes)/100+' € · '+(row.regle??'Sans règle');after=c.cents!/100+' € · '+(c.rule??'Sans règle');
+  run=async r=>saveEnvelope(r,pocket.accountId!,{id:pocket.id,name:pocket.name,budget:c.cents!,frequency:pocket.budgetFrequency??'once',calendarRule:pocket.schedule?.rule,words:pocket.merchantPatterns??[]},day,false,pocketRulePreferences(await r.getPreferencesJson(),pocket.id,c.rule??undefined));
+ }else if(c.action==='creer_objectif'&&a&&!a.excludedFromBudget&&!isSavingsAccount(a)&&exact(['name','cents'])&&label(c.name)&&cents(c.cents)){
+  title='Créer un objectif d’épargne';before='Aucun';after=a.name+' · '+c.name+' · '+c.cents!/100+' €';
+  run=async r=>saveTransferGoal(r,a.id,{id:id('goal'),name:c.name!,target:c.cents!,words:[]},day,true,pocketRulePreferences(await r.getPreferencesJson(),id('goal'),'Épargne'));
+ }else if(c.action==='modifier_objectif'&&pocket?.budgetFrequency==='goal'&&pocket.accountId&&exact(['cents'])&&cents(c.cents)){
+  title='Modifier la cible de '+pocket.name;before=pocket.targetCents!/100+' €';after=c.cents!/100+' €';
+  run=async r=>saveTransferGoal(r,pocket.accountId!,{id:pocket.id,name:pocket.name,target:c.cents!,words:pocket.merchantPatterns??[]},day,false,pocketRulePreferences(await r.getPreferencesJson(),pocket.id,'Épargne'));
+ }else if((c.action==='classer_operation'||c.action==='creer_regle')&&t&&(t.status==='booked'||t.status==='pending'&&c.action==='classer_operation')&&t.amountCents!==0&&!t.payConfirmed&&!p.payload.operations[idx]?.historique_seul&&!p.payload.operations[idx]?.ignoree&&exact(['rule','category'])&&rule(c.rule)&&(c.category===null||validCategory(c.category))){
+  if(t.pocketAssignments.some(x=>x.goalTransfer)&&c.rule!=='Épargne')throw Error('Un transfert d’épargne conserve sa règle.');
+  title=c.action==='creer_regle'?'Créer une règle pour futures opérations':'Classer une opération';before=t.label+' · '+t.date+' · '+t.amountCents/100+' € · '+(t.categoryId??'Sans catégorie')+' · '+(p.payload.operations[idx]?.regle??'Sans règle');after=(c.rule??'Sans règle')+' · '+(c.category??'Sans catégorie')+(c.action==='creer_regle'?' · sans appliquer à l’historique':' · sans modification de montant ni pochette');
+  run=async r=>{const d=await r.loadAll(); if(c.action==='creer_regle'){if(!isMatchable(d,t)||t.status!=='booked')throw Error('Opération non admissible.');await r.saveOperationMatcher(matcherFrom(d,t,id('matcher'),day,null,c.rule??undefined,c.category??undefined),day,false);}else if(t.status==='pending'){const pending=effectivePending(d,day).find(x=>x.id===t.id&&!x.ignored);if(!pending)throw Error('Opération provisoire indisponible.');await r.editPendingOperation(pending,{classification:{budgetRule:c.rule??null,category:c.category??null,goalTransfer:!!t.pocketAssignments.find(a=>a.goalTransfer)}});}else await r.saveOperationClassification(t.id,t.accountId,day,undefined,c.rule,c.category);};
+ }else if((c.action==='creer_prevision'&&a&&!isSavingsAccount(a)&&!a.excludedFromBudget||c.action==='modifier_prevision'&&f)&&exact(['name','cents','kind','date','rule'])&&label(c.name)&&cents(c.cents)&&['income','expense'].includes(c.kind??'')&&isCivilDate(c.date??'')&&c.date!>=day&&rule(c.rule)&&(c.kind==='expense'||c.rule===null)){
+  const account=a?.id??f!.accountId!;
+  if(f&&(f.startDate!==f.endDate||f.kind!==c.kind))throw Error('Seules les prévisions ponctuelles non rapprochées peuvent être modifiées.');
+  title=f?'Modifier une prévision ponctuelle':'Créer une prévision ponctuelle';before=f?f.label+' · '+Math.abs(f.amountCents)/100+' € · '+f.startDate:'Aucune';after=c.name+' · '+c.kind+' · '+c.cents!/100+' € · '+c.date+' · '+(c.rule??'Sans règle');
+  run=async r=>saveCashflow(r,{id:f?.id??id('flow'),accountId:account,kind:c.kind!,label:c.name!,amountCents:c.cents!*(c.kind==='expense'?-1:1),startDate:c.date!,endDate:c.date!,intervalMonths:1,budgetRule:c.rule??undefined},!!f);
+ }else throw Error('Modification non autorisée ou cible indisponible.');
+ return {title,before,after,run};
+}

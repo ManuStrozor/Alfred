@@ -53,6 +53,8 @@ jobs:
           test "$(curl -ksS -X POST -H 'Content-Type: application/json' -d '{}' -o /dev/null -w '%{http_code}' https://127.0.0.1:8789/api/status)" = 401
       - name: Tester les contrats de publication chiffrée
         run: node --test chatgpt-relay/worker.test.mjs
+      - name: Tester le Site MCP privé et le relais synthétiques
+        run: ALFRED_RELAY_MODULE=file://$PWD/chatgpt-relay/worker.mjs node --test chatgpt-relay/site-v5/worker/*.test.js
       - name: Valider le relais dans Cloudflare local sans accès de production
         working-directory: chatgpt-relay
         env: {WRANGLER_SEND_METRICS: 'false'}

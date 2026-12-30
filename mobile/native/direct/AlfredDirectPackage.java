@@ -45,6 +45,7 @@ public final class AlfredDirectPackage implements ReactPackage {
   private static final String RELAY="https://alfred-chatgpt-relay.manustrozor.workers.dev/v1/";
   private static final String ALIAS="AlfredDirectAssociationV1";
   private static final int MAX_BYTES=16384;
+  private static final int RICH_BYTES=65536;
   private static final int FLAGS=Base64.URL_SAFE|Base64.NO_PADDING|Base64.NO_WRAP;
   private final SharedPreferences prefs;
   private final ExecutorService queue=Executors.newSingleThreadExecutor();
@@ -137,6 +138,72 @@ public final class AlfredDirectPackage implements ReactPackage {
     if(response.optLong("expires")<=System.currentTimeMillis())throw new IllegalArgumentException();
     promise.resolve((double)response.getLong("expires"));
    }finally{Arrays.fill(raw,(byte)0);if(key!=null)Arrays.fill(key,(byte)0);}
+  });}
+
+  private static String hash(String content) throws Exception {return b64(MessageDigest.getInstance("SHA-256").digest(content.getBytes(StandardCharsets.UTF_8)));}
+  @ReactMethod public void publishRich(String document,String proof,Promise promise){perform(promise,()->{
+   JSONObject data=stored();if(data==null||data.optLong("pair_expiry")<=System.currentTimeMillis())throw new IllegalStateException();
+   byte[] raw=document.getBytes(StandardCharsets.UTF_8),key=null;
+   try{
+    if(raw.length>RICH_BYTES||proof.length()>1000000)throw new IllegalArgumentException();
+    JSONObject snapshot=new JSONObject(document);String budgetDay=snapshot.optString("jour_budget");
+    long generation=generated(snapshot.optString("genere_le")),now=System.currentTimeMillis();
+    if(snapshot.optInt("schema_version")!=2||!"EUR".equals(snapshot.optString("devise"))||!day().equals(budgetDay)||generation<=now-86400000L||generation>now+300000L)throw new IllegalArgumentException();
+    String pair=data.getString("pair");key=unb64(data.getString("key"));byte[] iv=new byte[12];rng.nextBytes(iv);
+    byte[] ciphertext=DirectCipher.transform(key,iv,raw,"ALFRED2|"+pair+"|"+generation+"|"+budgetDay,true);
+    JSONObject envelope=new JSONObject().put("v",2).put("pair",pair).put("generated",generation).put("day",budgetDay).put("nonce",b64(iv)).put("ciphertext",b64(ciphertext));
+    JSONObject response=request("publish",new JSONObject().put("pair",pair).put("envelope",envelope),data.getString("token"));
+    if(response.optLong("expires")<=now)throw new IllegalArgumentException();
+    // Only the digest of the published financial projection and local-only identity mapping
+    // is kept on the phone, in the existing Keystore-protected association.
+    data.put("rich_generation",generation).put("rich_scope",snapshot.getJSONObject("scope")).put("rich_digest",hash(document+"|"+proof));saveAssociation(data);
+    promise.resolve((double)response.getLong("expires"));
+   }finally{Arrays.fill(raw,(byte)0);if(key!=null)Arrays.fill(key,(byte)0);}
+  });}
+  @ReactMethod public void readCommand(Promise promise){perform(promise,()->{
+   JSONObject data=stored();if(data==null||data.optLong("pair_expiry")<=System.currentTimeMillis())throw new IllegalStateException();
+   String pair=data.getString("pair");JSONObject response=request("commands",new JSONObject().put("pair",pair),data.getString("token"));
+   JSONObject c=response.optJSONObject("command");if(c==null){promise.resolve(null);return;}
+   String id=c.getString("id");long base=c.getLong("base"),expires=c.getLong("expires");
+   if(id.equals(data.optString("finished_command"))){request("receipt",new JSONObject().put("pair",pair).put("id",id).put("status",data.getString("finished_status")),data.getString("token"));promise.resolve(null);return;}
+   // A previous app process may have died between local commit and its receipt.
+   // Never replay an operation in this uncertain state or claim it was applied.
+   if(id.equals(data.optString("applying_command"))){
+    recordReceipt(data,id,"unknown");request("receipt",new JSONObject().put("pair",pair).put("id",id).put("status","unknown"),data.getString("token"));promise.reject("DIRECT","Une demande précédente a été interrompue ; son résultat local est incertain. Vérifie Alfred avant de republier.");return;
+   }
+   if(!idOk(id)||base!=data.optLong("rich_generation")||expires<=System.currentTimeMillis()||expires>System.currentTimeMillis()+900000L)throw new IllegalArgumentException();
+   byte[] key=unb64(data.getString("key"));byte[] raw=null;
+   try{
+    raw=DirectCipher.transform(key,unb64(c.getString("nonce")),unb64(c.getString("ciphertext")),"ALFRED-CMD2|"+pair+"|"+id+"|"+base+"|"+expires,false);
+    JSONObject cmd=new JSONObject(new String(raw,StandardCharsets.UTF_8));
+    if(!id.equals(cmd.optString("id"))||base!=cmd.optLong("base")||expires!=cmd.optLong("expires"))throw new IllegalArgumentException();
+    promise.resolve(new JSONObject().put("command",cmd).put("scope",data.getJSONObject("rich_scope")).toString());
+   }finally{Arrays.fill(key,(byte)0);if(raw!=null)Arrays.fill(raw,(byte)0);}
+  });}
+  @ReactMethod public void validateCommand(String id,double generation,String document,String proof,boolean commit,Promise promise){perform(promise,()->{
+   JSONObject data=stored();if(data==null||generation!=data.optLong("rich_generation")||!hash(document+"|"+proof).equals(data.optString("rich_digest"))){promise.resolve(false);return;}
+   // Re-check that this exact generation/command still exists on the relay:
+   // prevents approval after remote revoke, expiry or replacement.
+   JSONObject response=request("commands",new JSONObject().put("pair",data.getString("pair")),data.getString("token"));
+   JSONObject c=response.optJSONObject("command");
+   boolean allowed=c!=null&&id.equals(c.optString("id"))&&generation==c.optLong("base")&&c.optLong("expires")>System.currentTimeMillis()&&!id.equals(data.optString("finished_command"))&&!id.equals(data.optString("applying_command"));
+   if(allowed&&commit){data.put("applying_command",id);saveAssociation(data);}
+   promise.resolve(allowed);
+  });}
+  private void recordReceipt(JSONObject data,String id,String status) throws Exception {
+   data.put("finished_command",id).put("finished_status",status);
+   if(id.equals(data.optString("applying_command")))data.remove("applying_command");
+   org.json.JSONArray old=data.optJSONArray("command_audit"),audit=new org.json.JSONArray();
+   if(old!=null)for(int i=Math.max(0,old.length()-19);i<old.length();i++)audit.put(old.get(i));
+   audit.put(new JSONObject().put("id",id).put("status",status).put("at",System.currentTimeMillis()));
+   data.put("command_audit",audit);saveAssociation(data);
+  }
+  @ReactMethod public void commandReceipt(String id,String status,Promise promise){perform(promise,()->{
+   if(!idOk(id)||!Arrays.asList("applied","rejected","conflict").contains(status))throw new IllegalArgumentException();
+   JSONObject data=stored();if(data==null)throw new IllegalStateException();
+   recordReceipt(data,id,status);
+   request("receipt",new JSONObject().put("pair",data.getString("pair")).put("id",id).put("status",status),data.getString("token"));
+   promise.resolve(true);
   });}
   @ReactMethod public void disconnect(Promise promise){perform(promise,()->{
    JSONObject data=stored();if(data==null){promise.resolve(false);return;}

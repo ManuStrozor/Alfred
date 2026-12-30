@@ -54,3 +54,18 @@ test('Site revocation can be confirmed idempotently by the previously paired app
  assert.equal((await f.req('disconnect',{pair},'Z'.repeat(43))).status,401);
  assert.equal((await f.req('publish',{pair,envelope:envelope()},token)).status,401);
 });
+test('v2 persistence, app-only delivery, service-only proposal, expiration and supersession',async()=>{
+ const f=fixture();await create(f);const {token}=await(await f.req('claim',{pair,claim})).json();
+ const now=Date.now(),e={...envelope(pair,now),v:2};assert.equal((await f.req('publish',{pair,envelope:e},token)).status,201);
+ const read=await(await f.req('read',{pair},secret)).json();assert.equal(read.expires,read.pair_expiry);assert.ok(read.expires>now+86400000);
+ const c={id:'Q'.repeat(22),base:e.generated,expires:now+600000,nonce:'M'.repeat(16),ciphertext:'X'.repeat(100)};
+ assert.equal((await f.req('propose',{pair,command:c},token)).status,401);assert.equal((await f.req('propose',{pair,command:{...c,base:0}},secret)).status,400);
+ assert.equal((await f.req('propose',{pair,command:c},secret)).status,201);assert.equal((await f.req('propose',{pair,command:c},secret)).status,409);
+ assert.equal((await f.req('commands',{pair},secret)).status,401);assert.deepEqual((await(await f.req('commands',{pair},token)).json()).command,c);
+ assert.equal((await f.req('receipt',{pair,id:c.id,status:'applied'},token)).status,200);assert.equal((await f.req('receipt',{pair,id:c.id,status:'applied'},token)).status,200);
+ assert.equal((await(await f.req('commands',{pair},token)).json()).command,null);assert.equal((await(await f.req('read',{pair},secret)).json()).receipt.status,'applied');
+ assert.equal((await f.req('propose',{pair,command:c},secret)).status,409);
+ const c2={...c,id:'R'.repeat(22)};assert.equal((await f.req('propose',{pair,command:c2},secret)).status,201);f.m.get('p:'+pair).command.expires=Date.now()-1;await f.obj.alarm();
+ assert.equal((await(await f.req('read',{pair},secret)).json()).receipt.status,'expired');
+ assert.equal((await f.req('revoke',{pair},secret)).status,200);assert.equal((await f.req('commands',{pair},token)).status,401);
+});

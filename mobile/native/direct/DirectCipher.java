@@ -14,4 +14,10 @@ final class DirectCipher {
   cipher.updateAAD(("ALFRED1|"+pair+"|"+generation+"|"+day).getBytes(StandardCharsets.UTF_8));
   return cipher.doFinal(plaintext);
  }
+ static byte[] transform(byte[] key,byte[] nonce,byte[] bytes,String aad,boolean encrypt) throws Exception {
+  if(key.length!=32||nonce.length!=12)throw new IllegalArgumentException();
+  Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");
+  cipher.init(encrypt?Cipher.ENCRYPT_MODE:Cipher.DECRYPT_MODE,new SecretKeySpec(key,"AES"),new GCMParameterSpec(128,nonce));
+  cipher.updateAAD(aad.getBytes(StandardCharsets.UTF_8));return cipher.doFinal(bytes);
+ }
 }
