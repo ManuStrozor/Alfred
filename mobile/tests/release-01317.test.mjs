@@ -42,7 +42,7 @@ test('décor sans déformation, désormais fixe et progressif sur la carte enti�
  assert.match(b,/resizeMode="contain"/);
  assert.match(b,/skyFrame\(cardWidth\)/);
  assert.doesNotMatch(b,/resizeMode="stretch"|maxWidth/);
- assert.match(b,/if\(hideAmounts\|\|!levels.some\(Boolean\)\)return null/);
+ assert.match(b,/if\(!levels.some\(Boolean\)\)return null/);
 });
 test('pochettes : séparateur seulement après une ligne ou avant ajout non vide ; titres centrés sans crayon',()=>{
  const j=read('JalonDeux.tsx'),list=j.slice(j.indexOf('function PocketList'),j.indexOf('function Expense(')),sheet=read('src/design/AlertPanel.tsx');

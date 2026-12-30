@@ -1,5 +1,7 @@
 # Qualité, compilation, signature et déploiement
 
+> **0.13.19 (code71)** — [Tests](../mobile/tests/release-01319.test.mjs) : masquage de chaînes monétaires mixtes, champs monétaires identifiés, pourcentages, dates, identifiants et graphiques conservés, invariants d’affichage de tous les secteurs. Recette Android : activer/désactiver dans Paramètres, vérifier Budget, calendrier, Pochettes, opérations, prévisionnel, alertes et TalkBack ; saisir un montant décimal puis contrôler après désactivation. Pas d’émulateur ni de données réelles dans le pipeline. Worker inchangé.
+
 > **0.13.18 (code70)** — [Tests](../mobile/tests/release-01318.test.mjs) : largeur extérieure mesurée pour plusieurs formats Android, échelle des douze JPEG, opacités et points continus, retour/interruption, masquage, mouvements réduits, raccordement natif. Pas d’émulateur ni de capture d’APK dans le pipeline courant. Recette après signature : vérifier sur téléphone bords et arrondis, soleil circulaire, lisibilité du mois, fondu aller-retour des comptes, points immobiles, deux thèmes, longueurs différentes des pochettes. Worker inchangé.
 
 > **0.13.17 (code69)** — présentation et navigation uniquement, sans migration ni changement Worker. [Tests](../mobile/tests/release-01317.test.mjs) : hauteur long/court, calque météo par compte, séparateurs, titres et accès direct au panneau. Vérifier physiquement les transitions et le clavier, puis la signature protégée selon la procédure.

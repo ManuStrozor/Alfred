@@ -14,8 +14,7 @@ export function atmosphereOpacity(index:number,offset:number,pageWidth:number){
  const range=atmosphereRange(index,pageWidth);
  return range&&Number.isFinite(offset)?Math.max(0,Math.min(1,(offset-range.inputRange[0]!)/pageWidth)):index===0?1:0;
 }
-export function atmosphereWeights(length:number,offset:number,pageWidth:number,active:number,reduced:boolean,hidden:boolean){
- if(hidden)return [];
+export function atmosphereWeights(length:number,offset:number,pageWidth:number,active:number,reduced:boolean){
  if(reduced||pageWidth<=0)return Array.from({length},(_,i)=>i===Math.max(0,Math.min(length-1,active))?1:0);
  let uncovered=1;const output=Array<number>(length).fill(0);
  for(let i=length-1;i>=0;i--){const a=atmosphereOpacity(i,offset,pageWidth);output[i]=a*uncovered;uncovered*=1-a;}

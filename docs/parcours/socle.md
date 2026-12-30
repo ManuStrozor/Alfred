@@ -1,5 +1,7 @@
 # Socle, navigation et interface
 
+> **Delta 0.13.19** — Masquage limité aux montants textuels et champs monétaires ; graphiques, états, ratios, dates et champs non monétaires conservés. [Interface](../interface.md).
+
 > **Delta 0.13.0** — SOC-03 : provenance de navigation avec Retour, liens contextualisés prioritaires, Menu et Budget permanents. SOC-04 : action explicite sur les lignes et bouton Synchroniser ; gestes et contrôles natifs conservés. SOC-06 : Personnaliser (brouillon, aperçu, appliquer, annuler, reset UI, profils, blocs, onglets, démarrage, densité, thème système, accent, masquage, contexte, récentes, animations navigation). Aucune sauvegarde/restauration générale. SOC-07 : contrôle téléphone encore requis.
 > La description d’audit ci-dessous demeure un état de référence historique.
 
@@ -41,7 +43,7 @@ Références : [Architecture](../architecture.md), [Données](../donnees.md), [A
 - Menu → Paramètres → Thème clair, Masquer montants, Masquer libellés navigation, 1–5 transactions récentes. Default sombre, montants et libellés visibles, 5 ; version native en pied de page.
 - Toucher météo → Jour/Semaine (affichage uniquement) ; Analyse → horizon 1–24 mois (défaut 3). Comptes → principal, visibilité et inclusion distinctes. Menu → Réglages du budget → paie et objectif quotidien ; ces réglages métier ne sont pas de simples options esthétiques.
 - `budgetPrefs`, `saveBudgetPrefs` ([dailyBudget.ts](../../mobile/src/data/dailyBudget.ts)) valident/bornent JSON, valeur invalide ignorée en lecture, patch préserve champs inconnus. `app_preferences` local. Aucun preset, ordre de cartes, densité, écran d'accueil configurable ou reset ciblé existant.
-- Le masquage est visuel seulement : `nativeTheme.Text` masque chaînes EUR ; inputs volontairement lisibles, donut/courbe et progressions de pochette masqués. Les barres analytiques, couleurs d'état, confirmations natives et labels de composants non Text doivent être audités (forme/ratio/texte peut révéler des informations). Ne pas assimiler à chiffrement, mode anti-capture ou anonymisation.
+- Le masquage est visuel seulement : `nativeTheme.Text` masque chaînes EUR ; depuis 0.13.19, champs monétaires masqués, donut/courbe et progressions de pochette visibles. Les barres analytiques, couleurs d'état, confirmations natives et labels de composants non Text doivent être audités (forme/ratio/texte peut révéler des informations). Ne pas assimiler à chiffrement, mode anti-capture ou anonymisation.
 - T : [interface-070.test.mjs](../../mobile/tests/interface-070.test.mjs), [daily-budget.test.mjs](../../mobile/tests/daily-budget.test.mjs), [parity.test.mjs](../../mobile/tests/parity.test.mjs) et [local-lifecycle.test.mjs](../../mobile/tests/local-lifecycle.test.mjs). V : restauration à la réouverture, confidentialité y compris TalkBack et Alert, valeurs non monétaires.
 
 ## SOC-07 — parcours retirés / héritage (S)

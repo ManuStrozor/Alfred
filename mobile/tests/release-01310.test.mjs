@@ -30,14 +30,14 @@ test('six illustrations locales distinctes déclinées pour les deux thèmes, di
  assert.equal(hashes.size,12);assert.ok(total<300000);
 });
 
-test('fonds statiques par niveau de confort avec masque de confidentialité et calque non interactif',()=>{
+test('fonds statiques par niveau de confort indépendants du masquage et calque non interactif',()=>{
  const source=read('src/design/BudgetIndicators.tsx');
  COMFORT_LEVELS.forEach((level,i)=>{
   const line=source.split('\n').find(l=>l.trim().startsWith("'"+level+"':"));
   assert.ok(line,level);
   for(const theme of ['dark','light'])assert.ok(line.includes(theme+":require('../../assets/weather/"+skies[i]+"-"+theme+".jpg')"));
  });
- assert.match(source,/if\(hideAmounts\|\|!levels.some\(Boolean\)\)return null/);
+ assert.match(source,/if\(!levels.some\(Boolean\)\)return null/);
  assert.match(source,/source=\{light\?a.light:a.dark\}/);
  assert.match(source,/pointerEvents="none" accessible=\{false\} importantForAccessibility="no-hide-descendants"/);
  assert.match(source,/fadeDuration=\{0\}/);assert.match(source,/skyFrame\(cardWidth\)/);

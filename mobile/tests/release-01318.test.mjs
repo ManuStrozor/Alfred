@@ -43,7 +43,7 @@ test('fondu exact, sans trou ni saut entre comptes, aller-retour et glissement i
  for(const page of [260,318,351,500]){
   assert.deepEqual(atmosphereRange(1,page),{inputRange:[0,page],outputRange:[0,1]});
   assert.deepEqual(atmosphereRange(2,page),{inputRange:[page,page*2],outputRange:[0,1]});
-  const w=x=>atmosphereWeights(3,x*page,page,0,false,false).map(v=>Math.round(v*1000)/1000);
+  const w=x=>atmosphereWeights(3,x*page,page,0,false).map(v=>Math.round(v*1000)/1000);
   assert.deepEqual(w(0),[1,0,0]);assert.deepEqual(w(.25),[.75,.25,0]);assert.deepEqual(w(.5),[.5,.5,0]);
   assert.deepEqual(w(1),[0,1,0]);assert.deepEqual(w(1.75),[0,.25,.75]);assert.deepEqual(w(2),[0,0,1]);
   assert.deepEqual(w(1.2),[0,.8,.2]);assert.deepEqual(w(.6),[.4,.6,0]);assert.deepEqual(w(0),[1,0,0]);
@@ -51,12 +51,12 @@ test('fondu exact, sans trou ni saut entre comptes, aller-retour et glissement i
   for(let i=0;i<=200;i++){const a=w(i/100);assert.ok(a.every(x=>x>=0&&x<=1));assert.ok(Math.abs(a.reduce((n,x)=>n+x,0)-1)<1e-8);}
  }
 });
-test('confidentialité, mouvements réduits et compte principal sans mesure initiale',()=>{
- assert.deepEqual(atmosphereWeights(3,180,360,2,false,true),[]);
- assert.deepEqual(atmosphereWeights(3,180,360,2,true,false),[0,0,1]);
- assert.deepEqual(atmosphereWeights(3,0,0,2,false,false),[0,0,1]);
- assert.deepEqual(atmosphereWeights(1,500,360,0,false,false),[1]);
- assert.deepEqual(atmosphereWeights(0,0,0,0,false,false),[]);
+test('mouvements réduits et compte principal sans mesure initiale',()=>{
+ assert.deepEqual(atmosphereWeights(3,180,360,2,false),[0.5,0.5,0]);
+ assert.deepEqual(atmosphereWeights(3,180,360,2,true),[0,0,1]);
+ assert.deepEqual(atmosphereWeights(3,0,0,2,false),[0,0,1]);
+ assert.deepEqual(atmosphereWeights(1,500,360,0,false),[1]);
+ assert.deepEqual(atmosphereWeights(0,0,0,0,false),[]);
  assert.equal(carouselIndex(['a','b'],'b'),1);
 });
 test('pagination centrée, rail immobile et point actif continu : aucun saut au milieu ou retour',()=>{
@@ -88,7 +88,7 @@ test('raccordement réel RN : dimensions extérieures et un seul offset natif po
  assert.match(b,/skyFrame\(cardWidth\)/);assert.doesNotMatch(b,/maxWidth|maxHeight|resizeMode="stretch"/);
  assert.match(b,/offset.interpolate\(\{\.\.\.range,extrapolate:'clamp'\}\)/);
  assert.match(b,/backgroundColor:light\?'#eef0f4':'#191928'/);
- assert.match(b,/if\(hideAmounts\|\|!levels.some\(Boolean\)\)return null/);
+ assert.match(b,/if\(!levels.some\(Boolean\)\)return null/);
  assert.match(b,/reduceMotion\|\|pageWidth<=0/);
  assert.match(c,/onScroll=\{Animated.event\(\[\{nativeEvent:\{contentOffset:\{x:scrollX\}\}\}\],\{useNativeDriver:true,listener:record\}\)\}/);
  assert.doesNotMatch(c,/renderBackground/);

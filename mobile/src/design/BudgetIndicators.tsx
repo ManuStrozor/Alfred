@@ -6,7 +6,7 @@ import {ATMOSPHERE_FRAME,SKY_RATIO,skyFrame,atmosphereRange} from './atmosphereG
 import {dialGeometry,type RhythmLevel,type ComfortLevel} from '../domain/budgetIndicators';
 
 export function RhythmGauge({level,size=34}:{level:RhythmLevel|null;size?:number}){
- const {light,hideAmounts}=usePresentation(),shown=hideAmounts?null:level;
+ const {light}=usePresentation(),shown=level;
  const color=shown?(light?shown.lightColor:shown.color):light?'#64748b':'#9b9fb5';
  const g=dialGeometry(shown?.speed??0),track=light?'#c5cbd6':'#42475c';
  return <Svg width={size} height={size*.82} viewBox="0 0 144 114" accessible={false} pointerEvents="none">
@@ -29,8 +29,8 @@ const atmosphere:Record<ComfortLevel,{dark:ImageSourcePropType;light:ImageSource
  'Grand soleil':{dark:require('../../assets/weather/bright-sun-dark.jpg'),light:require('../../assets/weather/bright-sun-light.jpg')},
 };
 export function BudgetAtmosphere({levels,offset,pageWidth,cardWidth,activeIndex}:{levels:readonly (ComfortLevel|null)[];offset:Animated.Value;pageWidth:number;cardWidth:number;activeIndex:number}){
- const {light,hideAmounts,reduceMotion}=usePresentation();
- if(hideAmounts||!levels.some(Boolean))return null;
+ const {light,reduceMotion}=usePresentation();
+ if(!levels.some(Boolean))return null;
  const frame=cardWidth>0?skyFrame(cardWidth):{position:'absolute' as const,top:0,left:0,width:'100%' as const,aspectRatio:SKY_RATIO};
  const fixed=reduceMotion||pageWidth<=0||levels.length<2;
  const selected=Math.max(0,Math.min(levels.length-1,activeIndex));

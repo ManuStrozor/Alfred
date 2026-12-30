@@ -1,5 +1,7 @@
 # Budget, paie, météo et répartition
 
+> **Delta 0.13.19** — Le donut, le rythme et le décor météo restent visibles et consultables avec masquage des montants ; seul le texte monétaire est occulté. Voir [interface](../interface.md).
+
 > **Delta 0.13.18** — Le décor n’est plus entraîné par la page : il est fixé à la carte extérieure, aux quatre bords, et les opacités suivent l’offset natif du carrousel. Les points de pagination ne bougent pas, seul le point actif glisse. Proportions 480:380 et confidentialité conservées.
 
 > **Delta 0.13.17** — Chaque page du Budget contient son propre décor météo ; les images à ratio natif 480:380 ne se déforment plus et suivent le défilement horizontal. Le carrousel conserve une hauteur suffisante pendant la transition, puis l’ajuste en douceur. La lecture financière n’est pas changée. La confidentialité masque le décor.
@@ -40,7 +42,7 @@ Références : [Budget et provisions](../budget.md), [Comptes](../comptes.md), [
 ## BUD-05 — donut individuel et zoom (S)
 - Défilement horizontal/pagination et flèches entre comptes budgétaires exclusivement (aucun global visible). Calcul des dépenses BOOK du cycle, non ignorées, non historiques-only, non transferts liés ; plus réserves restantes et Reste. Crédits et provisoires exclus des dépenses ; déficit affiché hors cercle. Règle explicite d'opération prime sur règle de pochette, reste sans règle À classer. Les centimes des parts doivent sommer exactement.
 - Toucher règle : donut de détail avec partitions exclusives par pochette (réserves + part assignée) et catégories d'opérations hors pochettes ; montant total et séparation réserve/dépensé, retour ‹ Répartition. Reste affiche montant/pourcentage/déficit sans zoom. Couleur de pochette si distincte, sinon palette pour détail. Les % entiers visuels peuvent ne pas sommer à 100.
-- Période commune `budgetPeriod` : ancrée à la paie du portefeuille et appliquée même au donut individuel, pas de nouvelle période par compte. Visualisation du compte B ne fait pas changer compte principal ni météo. Lien « Voir les pochettes » → écran qui utilise le sélecteur commun, pas explicitement le compte du donut. Montants masqués : graphique occulté, lien subsiste.
+- Période commune `budgetPeriod` : ancrée à la paie du portefeuille et appliquée même au donut individuel, pas de nouvelle période par compte. Visualisation du compte B ne fait pas changer compte principal ni météo. Lien « Voir les pochettes » → écran qui utilise le sélecteur commun, pas explicitement le compte du donut. Historique 0.12.4 : graphique occulté ; obsolète depuis 0.13.19, le graphique et ses interactions restent visibles.
 - T : [budget-distribution.test.mjs](../../mobile/tests/budget-distribution.test.mjs), [review-092.test.mjs](../../mobile/tests/review-092.test.mjs), [daily-budget.test.mjs](../../mobile/tests/daily-budget.test.mjs). V : 2 comptes homonymes, donut/retour de détail, compte exclu en cours de navigation, aucune double allocation.
 
 ### Delta 0.13.6
