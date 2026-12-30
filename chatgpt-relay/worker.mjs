@@ -104,6 +104,7 @@ export class EncryptedRelay{
  if(op==="commands"&&exact(b,["pair"])){return json({ok:true,command:p.command&&p.command.expires>now&&p.command.base===p.last?p.command:null});}
  if(op==="receipt"&&exact(b,["pair","id","status"])&&idOk(b.id)&&["applied","rejected","conflict","unknown"].includes(b.status)){
   if(p.receipt?.id===b.id&&p.receipt.status===b.status)return json({ok:true});
+  if(p.receipt?.id===b.id&&["expired","superseded"].includes(p.receipt.status)){p.receipt={id:b.id,status:b.status,at:now,late:true};await this.s.put(key,p);return json({ok:true});}
   if(!p.command||p.command.id!==b.id)return fail(409);
   p.receipt={id:b.id,status:b.status,at:now};delete p.command;await this.s.put(key,p);await this.schedule();return json({ok:true});
  }

@@ -9,10 +9,10 @@ const rich=(at=Date.now())=>({schema_version:2,devise:'EUR',genere_le:new Date(a
 async function encrypt(payload,pair,key){
  const nonce=crypto.getRandomValues(new Uint8Array(12)),generated=Date.parse(payload.genere_le),d=payload.jour_budget;
  const k=await crypto.subtle.importKey('raw',Buffer.from(key,'base64url'),'AES-GCM',false,['encrypt']);
- const ciphertext=await crypto.subtle.encrypt({name:'AES-GCM',iv:nonce,additionalData:enc.encode('ALFRED2|'+pair+'|'+generated+'|'+d)},k,enc.encode(JSON.stringify(payload)));
- return {v:2,pair,generated,day:d,nonce:Buffer.from(nonce).toString('base64url'),ciphertext:Buffer.from(ciphertext).toString('base64url')};
+ const ciphertext=await crypto.subtle.encrypt({name:'AES-GCM',iv:nonce,additionalData:enc.encode('ALFRED'+payload.schema_version+'|'+pair+'|'+generated+'|'+d)},k,enc.encode(JSON.stringify(payload)));
+ return {v:payload.schema_version,pair,generated,day:d,nonce:Buffer.from(nonce).toString('base64url'),ciphertext:Buffer.from(ciphertext).toString('base64url')};
 }
-test('real Site handler + relay using synthetic isolated DO and SQLite; persist, stale, queue, auth, receipt, revoke', {skip:!process.env.ALFRED_RELAY_MODULE}, async()=>{
+test('real Site handler + relay using synthetic isolated DO and SQLite; v1 same-pair upgrade to v2, persist, stale, queue, auth, receipt, supersession, revoke', {skip:!process.env.ALFRED_RELAY_MODULE}, async()=>{
  const {default:relay,EncryptedRelay}=await import(process.env.ALFRED_RELAY_MODULE);
  const map=new Map(),storage={get:async k=>structuredClone(map.get(k)),put:async(k,v)=>map.set(k,structuredClone(v)),delete:async k=>map.delete(k),list:async()=>new Map([...map].map(([k,v])=>[k,structuredClone(v)])),setAlarm:async()=>{},deleteAlarm:async()=>{}};
  const object=new EncryptedRelay({storage,blockConcurrencyWhile:fn=>fn()},{SITE_SECRET:secret});
@@ -27,6 +27,12 @@ test('real Site handler + relay using synthetic isolated DO and SQLite; persist,
  try{
   const {code}=await(await reqSite('/api/direct',{consentement:true})).json(),[,pair,claim,key]=code.split('.');
   const {token}=await(await req('claim',{pair,claim},null)).json();
+  const at=Date.now(),d=day(at),end=new Date(Date.parse(d)+86400000).toISOString().slice(0,10);
+  const old={schema_version:1,devise:'EUR',genere_le:new Date(at).toISOString(),jour_budget:d,cycle:{debut:d,fin_exclue:end,mois:d.slice(0,7),estime:true},disponible_centimes:91234,reserves_centimes:0,depensees_centimes:0,total_donut_centimes:91234,jours_restants:1,marge_journaliere_centimes:91234,rythme_unite:'day',rythme:null,confort:null,repartition:['Besoins','Envies','Épargne','Dette','Reste'].map(regle=>({regle,centimes:regle==='Reste'?91234:0,reserves_centimes:0,depensees_centimes:0}))};
+  const legacyEnvelope=await encrypt(old,pair,key);assert.equal((await req('publish',{pair,envelope:legacyEnvelope},token)).status,201);
+  const legacy=await rpc('consulter_budget');assert.equal(legacy.structuredContent.disponible_centimes,91234);
+  assert.equal((await rpc('proposer_modification',{action:'creer_pochette',target:'C1',publication:old.genere_le,name:'Test',cents:10000,rule:'Besoins'})).isError,true);
+  Date.now=()=>realNow()+2000;
   const p=rich(),envelope=await encrypt(p,pair,key);assert.equal((await req('publish',{pair,envelope},token)).status,201);
   const state=await(await req('read',{pair},secret)).json();assert.equal(state.expires,state.pair_expiry);assert.ok(state.expires>Date.now()+86400000);
   assert.equal((await rpc('consulter_budget')).structuredContent.comptes[0].solde_centimes,91234);
@@ -38,6 +44,7 @@ test('real Site handler + relay using synthetic isolated DO and SQLite; persist,
   assert.equal((await rpc('proposer_modification',args,'owner-two')).isError,true);
   const proposed=(await rpc('proposer_modification',args));assert.equal(proposed.isError,false,JSON.stringify(proposed));assert.match(proposed.structuredContent.statut,/confirmer/);
   assert.equal((await rpc('proposer_modification',args)).isError,true);
+  assert.equal((await req('publish',{pair,envelope:legacyEnvelope},token)).status,409);
   const got=(await(await req('commands',{pair},token)).json()).command;assert.equal(got.id,proposed.structuredContent.id);
   const k=await crypto.subtle.importKey('raw',Buffer.from(key,'base64url'),'AES-GCM',false,['decrypt']);
   const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:Buffer.from(got.nonce,'base64url'),additionalData:enc.encode('ALFRED-CMD2|'+pair+'|'+got.id+'|'+got.base+'|'+got.expires)},k,Buffer.from(got.ciphertext,'base64url'));
@@ -47,8 +54,15 @@ test('real Site handler + relay using synthetic isolated DO and SQLite; persist,
   assert.equal((await req('receipt',{pair,id:got.id,status:'applied'},token)).status,200);
   assert.equal((await req('receipt',{pair,id:got.id,status:'applied'},token)).status,200);
   assert.equal((await rpc('etat_modification')).structuredContent.dernier_resultat.status,'applied');
+  const second=await rpc('proposer_modification',args);assert.equal(second.isError,false);
+  Date.now=()=>realNow()+4000;
+  const newer=rich(),newerEnvelope=await encrypt(newer,pair,key);
+  assert.equal((await req('publish',{pair,envelope:newerEnvelope},token)).status,201);
+  assert.equal((await(await req('commands',{pair},token)).json()).command,null);
+  assert.equal((await rpc('etat_modification')).structuredContent.dernier_resultat.status,'superseded');
+  assert.equal((await rpc('proposer_modification',args)).isError,true);
   Date.now=()=>realNow()+2*86400000;
-  const stale=await rpc('consulter_budget');assert.equal(stale.isError,false,JSON.stringify(stale));assert.equal(stale.structuredContent.instantane_ancien,true);assert.ok(stale.structuredContent.anciennete_minutes>=2880);
+  const stale=await rpc('consulter_budget');assert.equal(stale.isError,false,JSON.stringify(stale));assert.equal(stale.structuredContent.instantane_ancien,true);assert.ok(stale.structuredContent.anciennete_minutes>=2879);
   assert.equal((await rpc('proposer_modification',args)).isError,true);
   assert.equal((await reqSite('/api/direct',null,'owner-one','DELETE')).status,200);
   assert.equal((await rpc('consulter_budget')).isError,true);

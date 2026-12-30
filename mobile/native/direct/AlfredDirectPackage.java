@@ -163,7 +163,9 @@ public final class AlfredDirectPackage implements ReactPackage {
   @ReactMethod public void readCommand(Promise promise){perform(promise,()->{
    JSONObject data=stored();if(data==null||data.optLong("pair_expiry")<=System.currentTimeMillis())throw new IllegalStateException();
    String pair=data.getString("pair");JSONObject response=request("commands",new JSONObject().put("pair",pair),data.getString("token"));
-   JSONObject c=response.optJSONObject("command");if(c==null){promise.resolve(null);return;}
+   JSONObject c=response.optJSONObject("command");if(c==null){
+    if(data.has("applying_command")){String id=data.getString("applying_command");recordReceipt(data,id,"unknown");try{request("receipt",new JSONObject().put("pair",pair).put("id",id).put("status","unknown"),data.getString("token"));}catch(Exception ignored){}promise.reject("DIRECT","Une demande précédente a été interrompue ; son résultat local est incertain. Vérifie Alfred avant de republier.");return;}
+    promise.resolve(null);return;}
    String id=c.getString("id");long base=c.getLong("base"),expires=c.getLong("expires");
    if(id.equals(data.optString("finished_command"))){request("receipt",new JSONObject().put("pair",pair).put("id",id).put("status",data.getString("finished_status")),data.getString("token"));promise.resolve(null);return;}
    // A previous app process may have died between local commit and its receipt.

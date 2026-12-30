@@ -38,7 +38,8 @@ import {estimatePurchase} from './src/data/expenseEstimate';
 import {sections,operationList,historyStart,normalizeSearch,hasBankReviewWarning, type Section,type OperationMode} from './src/design/operationList';
 import {movementFields,validCustomRule,customCandidates,isBankMovementCandidate,type CustomMovementRule} from './src/data/customMovementRules';
 import {LiveBankPanel,type BankRefreshHandle} from './LiveBankPanel';
-import {LiveRepository,openLiveRepository} from './src/data/liveBank';
+import {LiveRepository,openLiveRepository,recoverLiveRepository,discardLiveRepository} from './src/data/liveBank';
+import {databaseFailure,isNativeDatabaseFailure,storageDiagnostic,OPEN_STORAGE_MESSAGE,UNCERTAIN_STORAGE_MESSAGE} from './src/data/databaseBoot';
 import { bookOutlook, saveBookRate } from './src/data/savingsBook';
 import { isCivilDate } from './src/domain/dates';
 import { quinzaineStart } from './src/domain/interest';
@@ -804,12 +805,13 @@ function Screen() {
   const insets=useSafeAreaInsets(),[navHeight,setNavHeight]=useState(64),[keyboardOpen,setKeyboardOpen]=useState(false);
   useEffect(()=>{const shown=Keyboard.addListener("keyboardDidShow",()=>setKeyboardOpen(true)),hidden=Keyboard.addListener("keyboardDidHide",()=>setKeyboardOpen(false));return ()=>{shown.remove();hidden.remove();};},[]);
   const repo = useRef<LiveRepository | null>(null), busy = useRef(false);
-  const [snapshot,setSnapshot]=useState<LocalSnapshot|null>(null),[saving,setSaving]=useState(false);
+  const [snapshot,setSnapshot]=useState<LocalSnapshot|null>(null),[saving,setSaving]=useState(false),[bootError,setBootError]=useState('');
+  const mountedScreen=useRef(false),bootFlight=useRef<Promise<void>|null>(null);
   const lifecycle=useRef<LocalBudgetLifecycle<LiveRepository>|null>(null),pendingLocal=useRef(0),refreshNeeded=useRef(false);
   const data=snapshot?.data??null,storedPrefs=snapshot?.prefs??budgetPrefs(null),profile=stableUi(storedPrefs),systemScheme=useColorScheme(),prefs={...storedPrefs,lightTheme:profile.theme==='system'?systemScheme==='light':profile.theme==='light',hideAmounts:profile.hideAmounts,hideNavLabels:profile.hideNavLabels,transLimit:profile.recent},day=snapshot?.day??today();
   const beginLocal=()=>{pendingLocal.current++;busy.current=true;setSaving(true)};
-  const endLocal=()=>{pendingLocal.current--;busy.current=pendingLocal.current>0;setSaving(busy.current)};
-  const install=(instance:LiveRepository)=>{repo.current=instance;lifecycle.current=new LocalBudgetLifecycle(instance,today,s=>{lastCalendarDay.current=s.day;setSnapshot(s);refreshNeeded.current=s.day!==today();void publishDonutWidget(s);});};
+  const endLocal=()=>{pendingLocal.current=Math.max(0,pendingLocal.current-1);busy.current=pendingLocal.current>0;if(mountedScreen.current)setSaving(busy.current)};
+  const install=(instance:LiveRepository)=>{repo.current=instance;lifecycle.current=new LocalBudgetLifecycle(instance,today,s=>{if(!mountedScreen.current||repo.current!==instance)return;lastCalendarDay.current=s.day;setSnapshot(s);refreshNeeded.current=s.day!==today();void publishDonutWidget(s);});};
   useEffect(()=>{if(snapshot)void publishDonutWidget(snapshot);},[systemScheme]);
   const [{loading:pullRefreshing,epoch:pullEpoch},setPullView]=useState({loading:false,epoch:0});
   // One render at the bank decision, never one render per touch sample.
@@ -835,6 +837,39 @@ function Screen() {
   useEffect(()=>{if(!notice)return;const t=setTimeout(()=>setNotice(''),toastTimeout('notice')!);return ()=>clearTimeout(t)},[notice]);
   useEffect(()=>{if(!error)return;setLastError(error);const timeout=toastTimeout('error',importantAlert(error));if(timeout===null)return;const t=setTimeout(()=>setError(''),timeout);return ()=>clearTimeout(t)},[error]);
   const lastCalendarDay=useRef<string|null>(null);
+  const lastStorageIssue=(e:unknown,phase:'refresh'|'mutation',uncertain=false)=>{
+    storageDiagnostic({phase,kind:databaseFailure(e)});
+    if(isNativeDatabaseFailure(e)&&repo.current)discardLiveRepository(repo.current);
+    repo.current=null;lifecycle.current=null;refreshNeeded.current=false;
+    void invalidateDonutWidget();
+    if(mountedScreen.current){setSnapshot(null);setBootError(uncertain?UNCERTAIN_STORAGE_MESSAGE:OPEN_STORAGE_MESSAGE);setError('');}
+  };
+  const initialize=()=>{
+    if(bootFlight.current)return bootFlight.current;
+    beginLocal();setBootError('');closeFeedback();
+    const run=(async()=>{
+      try{
+        let instance=await openLiveRepository();
+        if(!mountedScreen.current)return;
+        install(instance);
+        try{await lifecycle.current!.refresh();}
+        catch(e){
+          // First calendar refresh is idempotent and only local. Recovery is
+          // allowed here once; never replay a user edit or bank import.
+          if(!isNativeDatabaseFailure(e))throw e;
+          storageDiagnostic({phase:'retry',kind:'native-handle'});
+          instance=await recoverLiveRepository(instance);
+          if(!mountedScreen.current)return;
+          install(instance);await lifecycle.current!.refresh();
+        }
+        if(mountedScreen.current){setBootError('');setError('');}
+      }catch(e){if(mountedScreen.current)lastStorageIssue(e,'refresh');}
+      finally{endLocal();}
+    })();
+    bootFlight.current=run;
+    void run.then(()=>{if(bootFlight.current===run)bootFlight.current=null;},()=>{if(bootFlight.current===run)bootFlight.current=null;});
+    return run;
+  };
   const refresh=async(pull=false)=>{
     if(!lifecycle.current||busy.current||(pull&&pullInFlight.current)){if(pull&&!pullInFlight.current)settlePull(false);else if(!pull)refreshNeeded.current=true;return;}
     if(pull){
@@ -847,17 +882,16 @@ function Screen() {
     }
     beginLocal();
     try{await lifecycle.current.refresh();setError('');}
-    catch(e){refreshNeeded.current=true;void invalidateDonutWidget();setError(e instanceof Error?e.message:'Impossible d’actualiser les pochettes.');}
+    catch(e){if(isNativeDatabaseFailure(e)){lastStorageIssue(e,'refresh');}else{refreshNeeded.current=true;void invalidateDonutWidget();storageDiagnostic({phase:'refresh',kind:databaseFailure(e)});setError('Impossible d’actualiser le stockage local. Réessaie dans un instant.');}}
     finally{endLocal();}
   };
   useEffect(()=>{
-    let mounted=true;
-    (async()=>{const instance=await openLiveRepository();if(mounted){install(instance);await refresh();}})()
-      .catch(()=>{if(mounted)setError('Impossible d’ouvrir le stockage local. Ferme et rouvre Alfred.');});
-    const sub=AppState.addEventListener('change',state=>{if(state==='active')void refresh();});
+    mountedScreen.current=true;void initialize();
+    const sub=AppState.addEventListener('change',state=>{if(state==='active'){if(lifecycle.current)void refresh();else if(!busy.current)void initialize();}});
     // A session left open across midnight is updated, even without background/foreground.
-    const timer=setInterval(()=>{if(AppState.currentState==='active'&&(refreshNeeded.current||lastCalendarDay.current!==today())&&!busy.current)void refresh();},15000);
-    return ()=>{mounted=false;sub.remove();clearInterval(timer);repo.current=null;lifecycle.current=null;};
+    // No endless retry timer against an invalid handle or failed cold open.
+    const timer=setInterval(()=>{if(lifecycle.current&&AppState.currentState==='active'&&(refreshNeeded.current||lastCalendarDay.current!==today())&&!busy.current)void refresh();},15000);
+    return ()=>{mountedScreen.current=false;sub.remove();clearInterval(timer);};
   },[]);
   const total=useMemo(()=>data?euroPortfolio(data,day,prefs.paydaySchedule):null,[data,day,prefs.paydaySchedule]),portfolio=useMemo(()=>data&&total?monthlyBudgetPortfolio(data,day,total):null,[data,day,total]),rows=total?.rows??[],budgetRows=portfolio?.rows??[],checkingRows=rows.filter(r=>!isSavingsAccount(r.account)),savingsRows=portfolio?.savingsRows??[];
   useEffect(()=>{if(!widgetRoute||!snapshot)return;const account=widgetRoute.account,allowed=budgetRows.some(r=>r.account.id===account&&!(prefs.hiddenAccountIds??[]).includes(r.account.id)&&(!r.account.id.startsWith('eb:')||Number.isFinite(Date.parse(snapshot.data.bankBalanceReferences?.[r.account.id]?.observedAt??''))));stack.current=[];setAccountSheetId(null);setSection('home');setSelected(allowed?account:undefined);scroll.current?.scrollTo({y:0,animated:false});setWidgetRoute(null);},[snapshot,widgetRoute]);
@@ -877,9 +911,10 @@ function Screen() {
       // mutation whose local re-read might fail (notably hideAmounts).
       await invalidateDonutWidget();
       const result=await lifecycle.current.mutate(fn,bank?undefined:day);
-      if(result.refreshError){refreshNeeded.current=true;setError(result.applied?'Enregistrement effectué. Actualisation locale en attente.':'Impossible d’actualiser les données locales.');return result.applied;}
+      if(isNativeDatabaseFailure(result.mutationError)||isNativeDatabaseFailure(result.refreshError)){lastStorageIssue(result.mutationError??result.refreshError,'mutation',true);return result.applied;}
+      if(result.refreshError){refreshNeeded.current=true;storageDiagnostic({phase:'refresh',kind:databaseFailure(result.refreshError)});setError(result.applied?'Enregistrement effectué. Actualisation locale en attente.':'Impossible d’actualiser les données locales.');return result.applied;}
       if(result.dayChanged){setNotice('Nouvelle journée : vérifie puis confirme à nouveau.');return false;}
-      if(!result.applied){const e=result.mutationError;setError(e instanceof Error?e.message:'Échec de l’enregistrement.');return false;}
+      if(!result.applied){const e=result.mutationError;const raw=e instanceof Error?e.message:'';if(/NativeDatabase|NativeStatement|SQLiteErrorException|SQLITE_|database is locked/i.test(raw)){storageDiagnostic({phase:'mutation',kind:databaseFailure(e)});setError(UNCERTAIN_STORAGE_MESSAGE);}else setError(raw||'Échec de l’enregistrement.');return false;}
       if(!bank)setNotice(message);return true;
     }finally{endLocal();}
   };
@@ -890,7 +925,7 @@ function Screen() {
      try{
        const latest=await lifecycle.current.refresh();
        return await saveChatGptDocument(latest,id);
-     }finally{endLocal();}
+     }catch(e){if(isNativeDatabaseFailure(e)){lastStorageIssue(e,'refresh');throw Error(OPEN_STORAGE_MESSAGE);}throw e;}finally{endLocal();}
    };
 
    const publishChatGptAccount=async(id:string)=>{
@@ -899,11 +934,11 @@ function Screen() {
      try{
        const latest=await lifecycle.current.refresh();
        return await publishChatGptSnapshot(latest,id);
-     }finally{endLocal();}
+     }catch(e){if(isNativeDatabaseFailure(e)){lastStorageIssue(e,'refresh');throw Error(OPEN_STORAGE_MESSAGE);}throw e;}finally{endLocal();}
    };
   const publishRichAccount=async(scope:RichScope)=>{
    if(!lifecycle.current||busy.current||pullInFlight.current)throw Error('Actualisation en cours.');
-   beginLocal();closeFeedback();try{return await publishChatGptRich(await lifecycle.current.refresh(),scope);}finally{endLocal();}
+   beginLocal();closeFeedback();try{return await publishChatGptRich(await lifecycle.current.refresh(),scope);}catch(e){if(isNativeDatabaseFailure(e)){lastStorageIssue(e,'refresh');throw Error(OPEN_STORAGE_MESSAGE);}throw e;}finally{endLocal();}
   };
   const applyRichChange=async(scope:RichScope,cmd:RequestedChange)=>save(async r=>{
    const fresh={data:await r.loadAll(),prefs:budgetPrefs(await r.getPreferencesJson()),day:parisBudgetDay()};
@@ -920,10 +955,10 @@ function Screen() {
   const navigation=tabs;
   return <ThemeProvider value={{light:!!prefs.lightTheme,hideAmounts:!!prefs.hideAmounts,reduceMotion:profile.reduceMotion,cardShadows:profile.cardShadows}}><AlfredSheets><SafeAreaView edges={['top','left','right']} style={{flex:1,backgroundColor:prefs.lightTheme?'#f8fafc':'#0d0d1a'}}><StatusBar style={prefs.lightTheme?'dark':'light'}/>
     {section!=='home'&&<PageHeader title={currentTitle}/>}
-    <PullSurface style={{flex:1}} collapsable={false} pullTop={insets.top} pullEpoch={pullEpoch} pullEnabled={!saving&&!keyboardOpen&&!pullRefreshing} onAlfredPull={e=>{if(e.nativeEvent.phase==='release'&&e.nativeEvent.armed){if(!saving&&!keyboardOpen)void refresh(true);else settlePull(false);}}}>
+    <PullSurface style={{flex:1}} collapsable={false} pullTop={insets.top} pullEpoch={pullEpoch} pullEnabled={!!data&&!saving&&!keyboardOpen&&!pullRefreshing} onAlfredPull={e=>{if(e.nativeEvent.phase==='release'&&e.nativeEvent.armed){if(!saving&&!keyboardOpen)void refresh(true);else settlePull(false);}}}>
     <KeyboardScroll ref={scroll} style={{flex:1}} contentContainerStyle={[s.page,{paddingBottom:keyboardOpen?24:navHeight+34+insets.bottom}]} keyboardShouldPersistTaps="handled" overScrollMode="never" bounces={false}
       accessibilityActions={[{name:"refresh",label:"Synchroniser les comptes bancaires"}]} onAccessibilityAction={e=>{if(e.nativeEvent.actionName==="refresh"&&!saving)void refresh(true)}}>
-      {!data&&(!lastError&&!error?<Text>Ouverture…</Text>:<Card><Text accessibilityRole="alert">{error||lastError}</Text><Link label="Réessayer" disabled={saving} run={()=>{void (async()=>{try{if(!repo.current)install(await openLiveRepository());await refresh()}catch(e){setError(e instanceof Error?e.message:'Impossible d’ouvrir le stockage local. Ferme et rouvre Alfred.')}})()}}/></Card>)}
+      {!data&&(bootError?<Card title="Stockage indisponible"><Text accessibilityRole="alert">{bootError}</Text><Button label="Réessayer" disabled={saving} onPress={()=>{void initialize()}}/></Card>:<Text>Ouverture…</Text>)}
       {section==='home'&&data&&portfolio&&<><BudgetDonut data={data} day={day} prefs={prefs} save={save} saving={saving} monthLabel={monthLabel} portfolio={portfolio} selected={homeScope} sync={pageSync} onPick={chooseScope}/><Card title="Mes comptes">
           {!rows.length&&<Text style={s.note}>Connecte ta banque pour commencer.</Text>}
           {checkingRows.filter(x=>!(prefs.hiddenAccountIds??[]).includes(x.account.id)).map(x=><ListRow key={x.account.id} accessibilityRole="button" onPress={()=>setAccountSheetId(x.account.id)}><BankLogo institution={x.account.id.startsWith('eb:')?x.account.institution:undefined} brands={bankBrands}/><View style={{flex:1,minWidth:0}}><Text style={s.label}>{x.account.name}</Text>{pocketSubtitle(x.view.pockets)&&<Text style={s.muted}>{pocketSubtitle(x.view.pockets)}</Text>}{x.account.excludedFromBudget&&<Text style={s.muted}>{data.bankBalanceReferences?.[x.account.id]?.balanceType==='OTHR'?'Solde bancaire · hors budget':'Hors budget'}</Text>}</View><Text style={s.amount}>{formatEUR(data.bankBalanceReferences?.[x.account.id]?.balanceType==='OTHR'?x.view.real:x.view.unallocatedCents)}</Text><Text>›</Text></ListRow>)}
@@ -932,7 +967,7 @@ function Screen() {
           {!rows.length&&<Button label="Connecter une banque" onPress={()=>navigate('connections')} disabled={saving}/>}
         </Card><AccountCard title="Transactions récentes" rows={budgetRows} selected={homeScope} sync={pageSync} onPick={chooseScope} renderPage={id=>{const txs=recentOperations.filter(t=>t.accountId===id);return <List><OperationRows rows={budgetRows} data={data} day={day} save={save} saving={saving} prefs={prefs} txs={txs.slice(0,prefs.transLimit??5)} pendingRows={pendingRecent}/>{!txs.length&&<EmptyState>Aucune transaction.</EmptyState>}<Link label="Tout afficher" run={()=>navigate('operations',id)}/></List>;}}/></>}
       {/* Keep the same banking component mounted across navigation, including a consent round-trip. */}
-      {data&&repo.current&&<View style={{display:section==='connections'?'flex':'none'}}><LiveBankPanel refreshRef={bankRefresh} onReturn={()=>navigate('connections')} onSyncError={setLastError} onBrands={setBankBrands} visible={section==='connections'} localAccess={fn=>lifecycle.current!.access(fn)} commit={async statement=>{let n=0;const ok=await saveLocal(async r=>{n=await r.importStatement(statement);},'Relevé bancaire actualisé.',true);return ok?n:null;}} commitHistory={async statement=>{let n=0;const ok=await saveLocal(async r=>{n=await r.importHistorical(statement);},'Historique importé. Solde et budget actuels inchangés.',true);return ok?n:null;}} locked={saving}/></View>}
+      {data&&repo.current&&<View style={{display:section==='connections'?'flex':'none'}}><LiveBankPanel refreshRef={bankRefresh} onReturn={()=>navigate('connections')} onSyncError={setLastError} onBrands={setBankBrands} visible={section==='connections'} localAccess={async fn=>{const lane=lifecycle.current;if(!lane)throw Error(OPEN_STORAGE_MESSAGE);try{return await lane.access(fn);}catch(e){if(isNativeDatabaseFailure(e)){lastStorageIssue(e,"refresh");throw Error(OPEN_STORAGE_MESSAGE);}throw e;}}} commit={async statement=>{let n=0;const ok=await saveLocal(async r=>{n=await r.importStatement(statement);},'Relevé bancaire actualisé.',true);return ok?n:null;}} commitHistory={async statement=>{let n=0;const ok=await saveLocal(async r=>{n=await r.importHistorical(statement);},'Historique importé. Solde et budget actuels inchangés.',true);return ok?n:null;}} locked={saving}/></View>}
       {data&&section!=='home'&&!['menu','settings','plans','budget-settings','weather-settings','connections','verification','identity','movements','matching','chatgpt-connection'].includes(section)&&!active&&<Card><Text>Aucun compte pour le moment.</Text><Button label="Connecter une banque" disabled={saving} onPress={()=>navigate('connections')}/></Card>}
       {section==='pockets'&&data&&checkingRows.length===0&&<Card><Text>Aucun compte courant pour les pochettes.</Text><Link label="Connecter une banque" run={()=>navigate('connections')}/></Card>}
       {section==='pockets'&&data&&checkingRows.length>0&&<AccountCard rows={checkingRows} selected={checkingRows.some(r=>r.account.id===scope)?scope:preferred} sync={pageSync} onPick={chooseScope} renderPage={id=>{const row=checkingRows.find(r=>r.account.id===id);return row?<PocketList key={'pockets:'+id} row={row} data={data} day={day} save={save} saving={saving} prefs={prefs}/>:null;}}/>}

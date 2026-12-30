@@ -1,3 +1,4 @@
+import {DatabaseBoot} from "./databaseBoot.ts";
 import { SqliteAlfredRepository, type SqliteDb } from './sqliteRepository.ts';
 import { assertCents } from '../domain/money.ts';
 import { assertCivilDate } from '../domain/dates.ts';
@@ -558,4 +559,18 @@ export class LiveRepository extends SqliteAlfredRepository{
    });return count;
  }
 }
-export async function openLiveRepository(){const SQLite=await import('expo-sqlite');const r=new LiveRepository(await SQLite.openDatabaseAsync('alfred-jalon1.db') as unknown as SqliteDb);await r.enableLive();return r;}
+const liveBoot=new DatabaseBoot(async()=>{
+ const SQLite=await import('expo-sqlite');
+ // Same on-disk database, a new *native connection*, never a new file.
+ return SQLite.openDatabaseAsync('alfred-jalon1.db',{useNewConnection:true});
+},async db=>{
+ const r=new LiveRepository(db as unknown as SqliteDb);
+ await r.enableLive();
+ // Verify the live schema/read path before sharing a repository with the UI.
+ await r.loadAll();await r.getPreferencesJson();return r;
+});
+export const openLiveRepository=()=>liveBoot.get();
+/** Recovery only for an invalid native connection after the awaited call
+ * has settled. No transaction/mutation is replayed here. */
+export const recoverLiveRepository=(repo:LiveRepository)=>liveBoot.recover(repo);
+export const discardLiveRepository=(repo:LiveRepository)=>liveBoot.discardInvalid(repo);

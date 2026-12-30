@@ -272,7 +272,7 @@ async function toolCall(params,request,env) {
       const owner=ownerId(request);if(!owner||!env?.DB)throw Error("Identité ChatGPT ou stockage indisponible.");
       const now=Date.now(),{row,status}=await directState(env,owner,now);
       if(!row||!status?.paired||status.revoked)throw Error("Association active requise.");
-      if(name==="etat_modification"){requireValid(exactKeys(args,[]));data={en_attente:status.command??null,dernier_resultat:status.receipt??null};}
+      if(name==="etat_modification"){requireValid(exactKeys(args,[]));data={en_attente:status.command??null,dernier_resultat:status.receipt??null,message:'Un résultat expired, superseded ou unknown ne confirme pas l’état local. Vérifie Alfred ou republie avant de proposer une nouvelle modification.'};}
       else{
        const record=await loadEffective(env,owner,now);
        if(!record?.direct||record.payload.schema_version!==2||record.payload.jour_budget!==parisDay(now)||Date.parse(record.payload.genere_le)!==status.last)throw Error("Republie l’instantané complet aujourd’hui avant de proposer une modification.");

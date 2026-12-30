@@ -16,11 +16,13 @@ export type LocalMutationResult={applied:boolean;dayChanged:boolean;mutationErro
  * follow a completed action, even a failed multi-step action. A bank statement
  * is already dated by the provider: unlike a manual form it need not be
  * rejected merely because the date changed while the HTTP request was pending. */
+// A Screen may be recreated while its previous local read is settling.
+// All lifecycles sharing the same live repository therefore share one lane.
+const localLanes=new WeakMap<object,Promise<unknown>>();
 export class LocalBudgetLifecycle<R extends Parameters<typeof refreshLocalBudget>[0]>{
- private tail:Promise<unknown>=Promise.resolve();
  private repo:R;private now:()=>string;private publish:(s:LocalSnapshot)=>void;
  constructor(repo:R,now:()=>string,publish:(s:LocalSnapshot)=>void){this.repo=repo;this.now=now;this.publish=publish;}
- private enqueue<T>(f:()=>Promise<T>):Promise<T>{const run=this.tail.then(f,f);this.tail=run.catch(()=>{});return run;}
+ private enqueue<T>(f:()=>Promise<T>):Promise<T>{const prior=localLanes.get(this.repo)??Promise.resolve(),run=prior.then(f,f);localLanes.set(this.repo,run.catch(()=>{}));return run;}
  private async read(){
   let snapshot=await refreshLocalBudget(this.repo,this.now());
   // If midnight occurs inside SQLite reads, publish only a consistent current-day snapshot.

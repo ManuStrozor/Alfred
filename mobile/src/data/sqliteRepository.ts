@@ -41,9 +41,12 @@ export class SqliteAlfredRepository implements AlfredRepository {
   constructor(db: SqliteDb) { this.db = db; }
 
   async migrate(): Promise<void> {
-    await this.db.execAsync('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
+    await this.db.execAsync('PRAGMA busy_timeout = 5000;');
+    await this.db.execAsync('PRAGMA journal_mode = WAL;');
+    await this.db.execAsync('PRAGMA foreign_keys = ON;');
     const rows = await this.db.getAllAsync<{ user_version: number }>('PRAGMA user_version;');
-    let version = rows[0]?.user_version ?? 0;
+    let version = rows[0]?.user_version;
+    if(typeof version!=='number'||!Number.isSafeInteger(version)||version<0||version>MIGRATIONS.at(-1)!.version)throw Error('Version de stockage local non prise en charge.');
     for (const migration of MIGRATIONS) {
       if (migration.version > version) {
         await this.db.withTransactionAsync(async () => {
@@ -56,20 +59,19 @@ export class SqliteAlfredRepository implements AlfredRepository {
   }
 
   async loadAll(): Promise<AlfredData> {
-    const [accounts, rules, pockets, allocations, transactions, assignments, transfers, recurring, periods, salary, openings] =
-      await Promise.all([
-        this.db.getAllAsync<Row>('SELECT * FROM accounts ORDER BY name'),
-        this.db.getAllAsync<Row>('SELECT * FROM savings_rules ORDER BY effective_from'),
-        this.db.getAllAsync<Row>('SELECT * FROM pockets ORDER BY name'),
-        this.db.getAllAsync<Row>('SELECT * FROM pocket_allocations ORDER BY date'),
-        this.db.getAllAsync<Row>('SELECT * FROM transactions ORDER BY date, id'),
-        this.db.getAllAsync<Row>('SELECT * FROM pocket_assignments'),
-        this.db.getAllAsync<Row>('SELECT * FROM transfers ORDER BY date, id'),
-        this.db.getAllAsync<Row>('SELECT * FROM recurring_forecasts ORDER BY label'),
-        this.db.getAllAsync<Row>('SELECT snapshot FROM envelope_periods ORDER BY month'),
-        this.db.getAllAsync<Row>('SELECT account_id,monthly_cents FROM salary_setup'),
-        this.db.getAllAsync<Row>('SELECT * FROM calendar_openings ORDER BY day'),
-      ]);
+    // Expo Android statements share the JNI registry; overlap can release
+    // a statement mid-call (#48995). Await finalization before the next read.
+    const accounts=await this.db.getAllAsync<Row>('SELECT * FROM accounts ORDER BY name');
+    const rules=await this.db.getAllAsync<Row>('SELECT * FROM savings_rules ORDER BY effective_from');
+    const pockets=await this.db.getAllAsync<Row>('SELECT * FROM pockets ORDER BY name');
+    const allocations=await this.db.getAllAsync<Row>('SELECT * FROM pocket_allocations ORDER BY date');
+    const transactions=await this.db.getAllAsync<Row>('SELECT * FROM transactions ORDER BY date, id');
+    const assignments=await this.db.getAllAsync<Row>('SELECT * FROM pocket_assignments');
+    const transfers=await this.db.getAllAsync<Row>('SELECT * FROM transfers ORDER BY date, id');
+    const recurring=await this.db.getAllAsync<Row>('SELECT * FROM recurring_forecasts ORDER BY label');
+    const periods=await this.db.getAllAsync<Row>('SELECT snapshot FROM envelope_periods ORDER BY month');
+    const salary=await this.db.getAllAsync<Row>('SELECT account_id,monthly_cents FROM salary_setup');
+    const openings=await this.db.getAllAsync<Row>('SELECT * FROM calendar_openings ORDER BY day');
 
     const rulesByAccount = new Map<string, SavingsRule[]>();
     for (const r of rules) {
@@ -545,7 +547,7 @@ export class SqliteAlfredRepository implements AlfredRepository {
 /** Ouvre (ou crée) la base locale et applique les migrations. */
 export async function openSqliteRepository(name = 'alfred.db'): Promise<SqliteAlfredRepository> {
   const SQLite = await import('expo-sqlite');
-  const db = await SQLite.openDatabaseAsync(name);
+  const db = await SQLite.openDatabaseAsync(name,{useNewConnection:true});
   const repo = new SqliteAlfredRepository(db as unknown as SqliteDb);
   await repo.migrate();
   return repo;
