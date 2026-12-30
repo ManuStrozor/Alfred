@@ -34,10 +34,10 @@ test('un Modal natif commun et tous les formulaires actifs passent dans BottomSh
 test('relevé et récentes : mêmes lignes comptabilisées et en attente sans variante',()=>{
  const src=read('JalonDeux.tsx'),rows=src.slice(src.indexOf('function OperationRows'),src.indexOf('function History(props'));
  assert.doesNotMatch(rows,/compact/);
- assert.equal((rows.match(/<SwipeRow tapToReveal/g)||[]).length,1);
- assert.match(rows,/s.homeRowIcon/);assert.match(rows,/account.account.name/);assert.match(rows,/pending\?\.date\?\?t.date/);assert.match(rows,/markCustomMovement\(t.id,!ignored\)/);
+ assert.doesNotMatch(rows,/<SwipeRow/);assert.match(rows,/onPress=\{\(\)=>setEditing\(t.id\)\}/);
+ assert.match(rows,/s.homeRowIcon/);assert.match(rows,/account.account.name/);assert.match(rows,/pending\?\.date\?\?t.date/);assert.match(src,/markCustomMovement\(tx.id,!ignored\)/);
  assert.match(src,/<OperationRows rows=\{budgetRows\}/);assert.match(src,/<OperationRows key=\{actionsEpoch\}/);
  assert.equal((src.match(/pendingRows=\{pending(?:InScope|Recent)\}/g)||[]).length,2);
  assert.match(src,/label="Rechercher"/);assert.match(src,/label="Filtres"/);
- assert.match(src,/done=\{\(\)=>setSalaryEditor\(null\)\}/);
+ assert.match(src,/<SalaryCredit tx=\{tx\}/);
 });

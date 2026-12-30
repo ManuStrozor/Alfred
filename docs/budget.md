@@ -1,5 +1,7 @@
 # Budget — reste à vivre, paie, météo, pochettes
 
+> **0.13.17 — présentation seulement.** Les décors de confort (six niveaux, deux thèmes) suivent chaque compte dans le carrousel et respectent le rapport natif de l’image ; aucun changement de marge, rythme, paliers, soldes ni provisions.
+
 > **0.13.16** : règle courante PDNG décrite en 0.13.15 et complétée par le classement/exclusion, la protection des prévisions rapprochées et l'explication du solde ajusté dans le détail compte. Les paragraphes anciens excluant toutes les PDNG ne s'appliquent plus. Aucun nouveau calcul de montant, de paie ou de provision. [Audit](audit-01316.md).
 
 

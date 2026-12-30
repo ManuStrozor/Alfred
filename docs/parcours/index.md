@@ -1,5 +1,7 @@
 # Cartographie des parcours Android — audit 0.12.4
 
+> **Delta 0.13.17** : [Budget](budget.md) et [Pochettes](pochettes-analyse.md) : transition de hauteur stabilisée, image météo solidaire du compte, proportions conservées. [Opérations](operations.md) : appui direct vers panneau nommé, sans rangée d’actions ; titre éditable centré, séparateurs et lien des récentes simplifiés. Calculs et Worker inchangés.
+
 > **Delta 0.13.16** : voir [audit](../audit-01316.md) pour les parcours PDNG/BOOK harmonisés, le panneau solidaire et les chemins historiques retirés de la branche courante.
 
 

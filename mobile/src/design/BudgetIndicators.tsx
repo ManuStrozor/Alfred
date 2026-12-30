@@ -32,9 +32,9 @@ export function BudgetAtmosphere({comfort}:{comfort:ComfortLevel|null}){
  if(!comfort||hideAmounts)return null;
  const a=atmosphere[comfort];
  return <View style={[StyleSheet.absoluteFillObject,{borderRadius:20,overflow:'hidden'}]} pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants">
-  <Image source={light?a.light:a.dark} resizeMode="stretch" fadeDuration={0} style={styles.sky} accessible={false}/>
+  <Image source={light?a.light:a.dark} resizeMode="contain" fadeDuration={0} style={styles.sky} accessible={false}/>
  </View>;
 }
 const styles=StyleSheet.create({
- sky:{position:'absolute',top:0,left:0,width:'100%',height:'46%',maxHeight:340},
+ sky:{position:'absolute',top:0,alignSelf:'center',width:'100%',maxWidth:340*480/380,aspectRatio:480/380},
 });

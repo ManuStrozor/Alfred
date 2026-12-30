@@ -40,7 +40,7 @@ test('fonds statiques par niveau de confort avec masque de confidentialité et c
  assert.match(source,/if\(!comfort\|\|hideAmounts\)return null/);
  assert.match(source,/source=\{light\?a.light:a.dark\}/);
  assert.match(source,/pointerEvents="none" accessible=\{false\} importantForAccessibility="no-hide-descendants"/);
- assert.match(source,/fadeDuration=\{0\}/);assert.match(source,/height:'46%',maxHeight:340/);
+ assert.match(source,/fadeDuration=\{0\}/);assert.match(source,/aspectRatio:480\/380/);
  assert.doesNotMatch(source,/https?:\/\/|Animated|setInterval|requestAnimationFrame/);
- assert.match(read('JalonDeux.tsx'),/<View style=\{s.budgetCard\}>\s*<BudgetAtmosphere comfort=\{homeComfort\}\/>/);
+ assert.match(read('JalonDeux.tsx'),/renderBackground=\{id=><BudgetAtmosphere/);
 });

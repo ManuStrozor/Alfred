@@ -25,7 +25,7 @@ test('interface : titre et montant éditables, règle Épargne, un ajout en bas 
  const list=src.slice(src.indexOf('function PocketList'),src.indexOf('function Expense(')),goal=src.slice(src.indexOf('function GoalForm'),src.indexOf('function RulePicker'));
  assert.doesNotMatch(list,/Mes pochettes/);assert.ok(list.indexOf('＋ Ajouter')>list.indexOf('row.view.pockets.map'));
  assert.match(goal,/saveTransferGoal/);assert.doesNotMatch(goal,/RulePicker|Total à garder|À ajouter par paie/);assert.match(goal,/InlineAmount/);
- assert.match(sheet,/onMoveShouldSetPanResponderCapture/);assert.match(sheet,/Modifier le nom/);
+ assert.match(sheet,/onMoveShouldSetPanResponderCapture/);assert.match(sheet,/editableTitle.placeholder/);assert.doesNotMatch(sheet,/Modifier le nom/);
 });
 
 test('migration 12 désactive uniquement l’alimentation future et préserve le solde réservé et la paie historique',async()=>{

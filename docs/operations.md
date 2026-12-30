@@ -1,5 +1,7 @@
 # Opérations — identité, classement, historique
 
+> **0.13.17 — chemin unique.** Récentes et relevé : toucher le libellé d’une opération, ouvrir directement son panneau nommé, éditer le classement et appliquer, ou confirmer Ignorer/Réintégrer (suppression locale si autorisée) ; associer une paie BOOK éligible via le même panneau. Les PDNG partagent les mêmes commandes que BOOK, hors paie irréversible. Les lignes ne révèlent plus d’actions à droite ni au geste gauche. La référence et les écritures restent inchangées. [Tests](../mobile/tests/release-01317.test.mjs).
+
 > **0.13.16** : le classement automatique et les filtres utilisent `operationData` pour BOOK et PDNG vérifiées. Récurrences, aperçus, vérification, catégories et confirmation de la règle fonctionnent sur la même sélection. Les marques de filtre et les choix explicites sont atomiques et réversibles ; promotion uniquement par référence bancaire sûre. [Audit](audit-01316.md).
 
 

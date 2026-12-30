@@ -1,5 +1,7 @@
 # Opérations et rapprochements
 
+> **Delta 0.13.17** — Récentes et relevé ouvrent la même feuille inférieure en touchant une ligne ; nom dans le titre, formulaire sans carte imbriquée, bouton d’exclusion/réintégration (confirmation), paie éligible ou suppression locale accessibles depuis le panneau. Le geste gauche et la bande d’actions ont été supprimés des opérations uniquement. Pour Tout afficher, texte simple centré, accès tous comptes. La règle PDNG/BOOK de 0.13.16 est conservée.
+
 > **Delta 0.13.0** — OPE-01 : Tout afficher → tous, récente → compte et opération ciblée avec Tout le relevé ; filtres restent disponibles. OPE-05…07 : hub Règles et vérifications, pages d’identité bancaire, classement automatique et déplacements internes ; accès prévisions à rapprocher. Aucune fusion des quatre mécanismes. Les montants des messages natifs d’erreur sont masqués si demandé.
 > La description d’audit ci-dessous demeure un état de référence historique.
 

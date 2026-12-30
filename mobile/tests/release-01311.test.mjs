@@ -79,5 +79,5 @@ test('entrée Android : une seule création et panneau commun direct, confirmati
  assert.match(editor,/<FormPanel/);assert.match(src,/<PocketDetails/);assert.match(editor,/<GoalForm/);assert.match(editor,/<PocketForm/);
  assert.match(editor,/display:confirm\?'none':'flex'/);assert.match(editor,/Confirmer la suppression/);
  assert.match(src,/accountDailyBudget\(data,id,day,prefs.dailyGoalEuros\*100,prefs.paydaySchedule,prefs.weatherThresholds,prefs.operationRules\)/);
- const app=JSON.parse(readFileSync(new URL('../app.json',import.meta.url),'utf8'));assert.equal(app.expo.version,'0.13.16');assert.equal(app.expo.android.versionCode,68);
+ const app=JSON.parse(readFileSync(new URL('../app.json',import.meta.url),'utf8'));assert.equal(app.expo.version,'0.13.17');assert.equal(app.expo.android.versionCode,69);
 });

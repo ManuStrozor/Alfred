@@ -19,21 +19,21 @@ test('recurrences are all detected and can be paginated within each account',()=
  assert.match(page,/setSuggestionLimit\(12\)\},\[scope\]/);
 });
 
-test('Budget and full statement share the same operation action strip, no isolated operation route',()=>{
+test('Budget and full statement share the same operation bottom panel, no isolated operation route',()=>{
  const source=read('JalonDeux.tsx');
  const rows=source.slice(source.indexOf('function OperationRows'),source.indexOf('function History(props'));
  const history=source.slice(source.indexOf('function History(props'),source.indexOf('function PayPeriod'));
  const home=source.slice(source.indexOf('>Transactions récentes</Text>'),source.indexOf("{/* Keep the same banking component"));
- assert.match(rows,/<SwipeRow tapToReveal/);
- assert.match(rows,/markCustomMovement\(t.id,!ignored\)/);
- assert.match(rows,/<HistoryRow/);assert.match(rows,/<SalaryCredit/);
- assert.match(rows,/canEdit=!ignored&&\(t.status==='booked'\|\|!!pending\)/);assert.match(rows,/canIgnore=isBankMovementCandidate\(data,t,!!pending\)/);
+ assert.doesNotMatch(rows,/<SwipeRow/);assert.match(rows,/onPress=\{\(\)=>setEditing\(t.id\)\}/);
+ assert.match(source,/markCustomMovement\(tx.id,!ignored\)/);
+ assert.match(rows,/<HistoryRow/);assert.match(source,/<SalaryCredit tx=\{tx\}/);
+ assert.match(source,/canEdit=!ignored&&\(tx.status==='booked'\|\|!!pending\)/);assert.match(source,/canIgnore=isBankMovementCandidate\(data,tx,!!pending\)/);
  assert.match(history,/<OperationRows key=\{actionsEpoch\}/);
  assert.match(history,/pendingRows=\{pendingInScope\}/);
  assert.match(history,/label="Rechercher"/);assert.match(history,/label="Filtres"/);
  assert.match(home,/<OperationRows rows=\{budgetRows\}[^\n]*txs=/);
  assert.match(home,/txs=\{recentOperations.slice\(0,prefs.transLimit\?\?5\)\}/);
- assert.match(home,/<Link label="Tout afficher" run=\{\(\)=>navigate\('operations',null\)\}/);
+ assert.match(home,/onPress=\{\(\)=>navigate\('operations',null\)\}[^\n]*>Tout afficher<\/Text>/);
  assert.doesNotMatch(source,/Tout le relevé|Opération sélectionnée|initialTx|setFocused/);
 });
 

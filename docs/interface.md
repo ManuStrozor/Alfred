@@ -1,5 +1,7 @@
 # Interface — Organisation, navigation, gestes
 
+> **0.13.17 — rendu et actions.** Le carrousel conserve la hauteur maximale mesurée tant que le défilement natif est en cours, puis ajuste la fenêtre à la page d’arrivée (animation courte, immédiate si mouvements réduits). Les vues restent mesurables dans la surface de défilement ; le calque météo est enfant de chaque page, non interactif, rendu à l’échelle 480:380 sans étirement. Les noms éditables des panneaux sont centrés et directement saisissables sans crayon ; le titre des opérations est leur libellé et le formulaire se trouve directement sur la surface. Les récentes et le relevé ouvrent ce même panneau en un appui, sans bande d’actions ni swipe ; exclusion, réintégration, paie et saisies locales gardent leurs confirmations. « Tout afficher » est un texte centré non souligné ; les séparateurs des pochettes ne précèdent plus la première et séparent la dernière de l’ajout. Voir [tests](../mobile/tests/release-01317.test.mjs). Recette tactile sur APK : compte long → vide → long, gestes rapides, flèches, défilement vertical, thèmes et confidentialité.
+
 > **0.13.16** : fermeture par translation de la surface native complète (pas de croix), accueil et navigation fixes sans ancien profil de mise en page. Cinq préférences d'affichage migrées ; le détail du compte affiche le solde après autorisations. [Audit](audit-01316.md).
 
 
