@@ -1,3 +1,4 @@
+import {budgetTransactions,pendingBudgetRules} from './bankPending.ts';
 import type {AlfredData} from './repositories.ts';
 import {budgetRules,budgetPeriod,inBudgetPeriod,type BudgetRule,type PaydaySchedule} from './dailyBudget.ts';
 import {linkedPlanRule} from './plannedReservations.ts';
@@ -18,7 +19,9 @@ export function budgetDistribution(data:AlfredData,day:string,rules:Record<strin
  const all=monthlyBudgetPortfolio(data,day,euroPortfolio(data,day,schedule));
  const rows=scope?all.rows.filter(r=>r.account.id===scope):all.rows;
  const real=rows.reduce((n,r)=>assertCents(n+r.view.real),0),reserved=rows.reduce((n,r)=>assertCents(n+r.view.totalReservedCents),0);
- const portfolio={rows,real,reserved,available:assertCents(real-reserved)};
+ const effectiveReal=rows.reduce((n,r)=>assertCents(n+r.view.effectiveReal),0);
+ const portfolio={rows,real,effectiveReal,reserved,available:assertCents(effectiveReal-reserved)};
+ operationRules={...operationRules,...pendingBudgetRules(data,day)};
  const period=budgetPeriod(data,day,schedule),from=period.from;
  const eligible=new Set(portfolio.rows.map(r=>r.account.id));
  const history=new Set(data.bankHistoryOnlyIds??[]);
@@ -42,7 +45,7 @@ export function budgetDistribution(data:AlfredData,day:string,rules:Record<strin
   for(const item of view.planned){const rule=category(item.rule);plus(rule,'reserved',item.amount);partition(rule,'reserved',item.amount,undefined,item.label,item.id);}
  }
  let spent=0;
- for(const t of data.transactions){
+ for(const t of budgetTransactions(data,day)){
   if(t.status!=='booked'||t.amountCents>=0||!inBudgetPeriod(period,t,day)||!eligible.has(t.accountId)||history.has(t.id)||ignored.has(t.id)||t.forecastOccurrenceId&&transferIds.has(t.forecastOccurrenceId.slice(0,t.forecastOccurrenceId.lastIndexOf('@'))))continue;
   const amount=assertCents(-t.amountCents);spent=assertCents(spent+amount);
   const explicit=budgetRules.includes(operationRules[t.id]!)?operationRules[t.id]:linkedPlanRule(data,t);
@@ -59,7 +62,7 @@ export function budgetDistribution(data:AlfredData,day:string,rules:Record<strin
  const total=assertCents(assertCents(portfolio.reserved+spent)+Math.max(0,portfolio.available));
  const slices:BudgetSlice[]=[...values].map(([label,v])=>{const amount=assertCents(v.reserved+v.spent);return {label,...v,amount,percent:total>0?Math.round(amount/total*100):null};});
  slices.push({label:'Reste',amount:portfolio.available,percent:total>0&&portfolio.available>=0?Math.round(portfolio.available/total*100):null,reserved:0,spent:0});
- if(slices.reduce((n,x)=>assertCents(n+x.amount),0)!==assertCents(portfolio.real+spent))throw Error('Répartition du cycle incohérente.');
+ if(slices.reduce((n,x)=>assertCents(n+x.amount),0)!==assertCents(portfolio.effectiveReal+spent))throw Error('Répartition du cycle incohérente.');
  const breakdown=Object.fromEntries([...details].map(([label,m])=>[label,[...m].map(([label,cents])=>({label,cents})).sort((a,b)=>b.cents-a.cents)])) as Partial<Record<BudgetSliceLabel,{label:string;cents:number}[]>>;
  const ruleDetails=Object.fromEntries([...partitions].map(([label,m])=>[label,[...m.values()].sort((a,b)=>b.amount-a.amount||a.id.localeCompare(b.id))])) as Partial<Record<BudgetSliceLabel,RuleDetailSlice[]>>;
  for(const slice of slices)if(slice.label!=='Reste'&&(ruleDetails[slice.label]??[]).reduce((sum,x)=>assertCents(sum+x.amount),0)!==slice.amount)throw Error('Détail du cycle incohérent.');

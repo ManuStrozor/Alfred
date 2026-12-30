@@ -30,7 +30,7 @@ export function estimatePurchase(data:AlfredData,accountId:string,pocketId:strin
  const provisional=reservationView(scenario,accountId,day,schedule);
  const realAfter=assertCents(before.real-amount);
  const reservedAfter=provisional.totalReservedCents;
- const availableAfter=assertCents(realAfter-reservedAfter);
+ const availableAfter=assertCents(before.effectiveReal-amount-reservedAfter);
  const pocketAfter=pocket?envelopeFigures(scenario,pocket,day).left:null;
  const current=dailyBudget(data,accountId,day,0,schedule,thresholds,operationRules),remainingDays=current.days;
  const daily=remainingDays?{days:remainingDays,payday:current.payday,before:Math.floor(before.unallocatedCents/remainingDays),after:Math.floor(availableAfter/remainingDays)}:null;

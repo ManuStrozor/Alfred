@@ -1,3 +1,4 @@
+import {budgetTransactions} from './bankPending.ts';
 import {validSymbol,validColor} from '../design/pocketAppearance.ts';
 import type { AlfredData, AlfredRepository } from './repositories.ts';
 import { newId } from './repositories.ts';
@@ -36,10 +37,10 @@ export async function saveGoal(r:AlfredRepository,accountId:string,input:GoalInp
   await r.saveEnvelope(p,isNew,adjustment,day,preferencesJson);
 }
 
-/** Only booked bank debits deliberately linked as savings transfers contribute. Legacy allocations remain intact. */
+/** Booked and verified provisional bank debits deliberately linked as savings transfers contribute. Legacy allocations remain intact. */
 export function confirmedGoalTransfers(d:AlfredData,p:Pocket,day:string){
  const ignored=new Set((d.bankInternalMovements??[]).map(t=>t.id)),history=new Set(d.bankHistoryOnlyIds??[]);
- return d.transactions.filter(t=>t.accountId===p.accountId&&t.source==='bank'&&t.status==='booked'&&t.amountCents<0&&t.date<=day&&!ignored.has(t.id)&&!history.has(t.id)).reduce((n,t)=>t.pocketAssignments.filter(a=>a.pocketId===p.id&&a.goalTransfer).reduce((sum,a)=>assertCents(sum+a.amountCents),n),0);
+ return budgetTransactions(d,day).filter(t=>t.accountId===p.accountId&&t.source==='bank'&&t.status==='booked'&&t.amountCents<0&&t.date<=day&&!ignored.has(t.id)&&!history.has(t.id)).reduce((n,t)=>t.pocketAssignments.filter(a=>a.pocketId===p.id&&a.goalTransfer).reduce((sum,a)=>assertCents(sum+a.amountCents),n),0);
 }
 export async function saveTransferGoal(r:AlfredRepository,accountId:string,input:Omit<GoalInput,'saved'|'step'>,day:string,isNew:boolean,preferencesJson?:string){
  const d=await r.loadAll(),old=d.pockets.find(p=>p.id===input.id&&p.accountId===accountId);

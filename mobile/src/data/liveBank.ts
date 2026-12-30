@@ -7,10 +7,10 @@ import { makeTestCopy, chooseTestCopy, testCopyScenario, type TestCopy } from '.
 import { canClassifyPocketMovement, specificMovementLabel, bankMovementDirection, matchingMovementRule, toEurCandidates } from './bankMovements.ts';
 import {safeMetadata,validCustomRule,customCandidates,customRuleMatches,isBankMovementCandidate,type CustomMovementRule} from './customMovementRules.ts';
 import {validateObservations,validateObservationGap,planBankReconciliation,candidateMatches,type ObservationGap,type BankObservation,type ReconcileState,type ReconcileSlot} from './bankReconcile.ts';
-import {validatePendingRead,nextPendingSnapshot,pendingDisplay,pendingTransaction,pendingDirection,pendingEditForBooked,withoutPendingEdit,setPendingEdit,type PendingRead,type PendingSnapshot,type PendingDisplay,type PendingClassification,type PendingEdit} from './bankPending.ts';
+import {validatePendingRead,nextPendingSnapshot,pendingDisplay,pendingTransaction,pendingDirection,validPendingForecast,pendingEditForBooked,withoutPendingEdit,setPendingEdit,type PendingRead,type PendingSnapshot,type PendingDisplay,type PendingClassification,type PendingEdit} from './bankPending.ts';
 import { reservationView,isSavingsAccount } from './reservation.ts';
 import {envelopeFigures} from './monthly.ts';
-import {budgetPrefs,saveBudgetPrefs,budgetRules,type BudgetRule} from './dailyBudget.ts';
+import {budgetPrefs,saveBudgetPrefs,budgetRules,paydayExpenseBoundary,type BudgetRule} from './dailyBudget.ts';
 import {automaticMatcher,classifyMatched,isMatchable,validMatcher,matcherApplicable,matchingCandidates,matcherFrom,validCategory,type OperationMatcher} from './operationMatching.ts';
 import type { AlfredData,BankBalanceReference } from './repositories.ts';
 import type { Transaction,Transfer } from '../domain/types.ts';
@@ -64,6 +64,7 @@ export class LiveRepository extends SqliteAlfredRepository{
  }
  async loadAll():Promise<AlfredData>{
    const d=await super.loadAll();
+   d.pendingMatchers=budgetPrefs(await this.getPreferencesJson()).operationMatchers;
    const pending=await this.io.getAllAsync<{account_id:string;payload:string}>('SELECT * FROM mb_pending_snapshot');if(pending.length)d.bankPending=Object.fromEntries(pending.map(r=>[r.account_id,JSON.parse(r.payload)]));
    const historyOnly=await this.io.getAllAsync<{transaction_id:string}>('SELECT transaction_id FROM mb_history_only');
    if(historyOnly.length)d.bankHistoryOnlyIds=historyOnly.map(r=>r.transaction_id);
@@ -165,7 +166,7 @@ export class LiveRepository extends SqliteAlfredRepository{
    });
  }
  /** Provisional edits are part of the pending snapshot, never a posting. */
- async editPendingOperation(expected:PendingDisplay,patch:{classification?:PendingClassification;decision?:'exclude'|'include'}){
+ async editPendingOperation(expected:PendingDisplay,patch:{classification?:PendingClassification;decision?:'exclude'|'include';forecast?:PendingEdit['forecast']}){
   await this.io.withTransactionAsync(async()=>{
    const d=await this.loadAll(),row=pendingDisplay(d).find(t=>t.id===expected.id&&t.accountId===expected.accountId),account=d.accounts.find(a=>a.id===expected.accountId&&!a.archivedAt);
    if(!row||!account||pendingDirection(row.cents)!==pendingDirection(expected.cents)||!row.reference&&(row.date!==expected.date||row.label!==expected.label||row.cents!==expected.cents))throw Error('Opération en attente modifiée par la banque. Vérifie le nouvel état.');
@@ -178,6 +179,8 @@ export class LiveRepository extends SqliteAlfredRepository{
      if(isSavingsAccount(account)||row.cents>=0||v.pocketId!==null&&!pocket||pocket?.budgetFrequency==='goal'&&!v.goalTransfer)throw Error('Pochette incompatible.');
     }
    }
+   if(v?.cycle){const b=paydayExpenseBoundary(d,pendingTransaction(row),row.budgetDate??'');if(!b||b.day!==v.cycle.day||b.event.month!==v.cycle.month||typeof v.cycle.inCurrent!=='boolean')throw Error('La période de paie a changé.');}
+   if(patch.forecast){const candidate=pendingTransaction(row);if(row.ignored||row.stale||row.uncertain||!validPendingForecast(d,candidate,{...row.edit,direction:pendingDirection(row.cents),seenAt:'',forecast:patch.forecast})||pendingDisplay(d).some(p=>p.id!==row.id&&!p.ignored&&pendingTransaction(p).forecastOccurrenceId===patch.forecast?.id))throw Error('Rapprochement incompatible.');}
    const snapshot=d.bankPending?.[row.accountId];if(!snapshot)throw Error('Opération en attente indisponible.');
    await this.writePendingSnapshot(row.accountId,setPendingEdit(snapshot,row,patch));
   });
@@ -379,12 +382,13 @@ export class LiveRepository extends SqliteAlfredRepository{
   const snapshot=d.bankPending?.[t.accountId];if(snapshot)d.bankPending={...d.bankPending,[t.accountId]:withoutPendingEdit(snapshot,t.externalId)};
  }
  private pendingPosting(d:AlfredData,t:Transaction,edit:PendingEdit|undefined,historical:boolean):Transaction{
-  const c=edit?.classification;if(!c)return t;
-  const next={...t,categoryId:c.category??undefined};
-  if(c.pocketId!==undefined){
+  const c=edit?.classification;
+  const next={...t,...(c?{categoryId:c.category??undefined}:{})};
+  if(c?.pocketId!==undefined){
    const account=d.accounts.find(a=>a.id===t.accountId),p=d.pockets.find(p=>p.id===c.pocketId&&p.accountId===t.accountId&&!p.archivedAt);
    next.pocketAssignments=!historical&&account&&!isSavingsAccount(account)&&t.amountCents<0&&p&&(p.budgetFrequency!=='goal'||c.goalTransfer)?[{pocketId:p.id,amountCents:-t.amountCents,...(p.budgetFrequency==='goal'?{goalTransfer:true}:{})}]:[];
   }
+  const forecast=!historical&&validPendingForecast(d,next,edit);if(forecast)next.forecastOccurrenceId=forecast;
   return next;
  }
  /** Apply explicit provisional metadata before any automatic matching. */
@@ -402,6 +406,12 @@ export class LiveRepository extends SqliteAlfredRepository{
    d.bankInternalMovements=[...(d.bankInternalMovements??[]),t];return false;
   }
   d.transactions.push(t);
+  const cycle=edit?.classification?.cycle;
+  if(cycle?.day===t.date&&!historical){const b=paydayExpenseBoundary(d,t,day);if(b&&b.event.month===cycle.month&&b.inCurrent!==cycle.inCurrent){
+   const e=b.event,previous=b.historical?e.historicalPreviousToday??[]:e.previousToday,ids=cycle.inCurrent?previous.filter(id=>id!==t.id):[...previous,t.id];
+   const corrected=b.historical?{...e,historicalPreviousToday:ids}:{...e,previousToday:ids};
+   await this.insertPeriod(corrected);d.renewals=d.renewals?.map(x=>x.accountId===e.accountId&&x.month===e.month?corrected:x);
+  }}
   if(!historical&&!edit?.classification){const classified=await this.applyFreshMatcher(d,t,day,resolveEnvelope(d.pockets,t.accountId,t.label,'','auto').ambiguous);d.transactions=d.transactions.map(v=>v.id===classified.id?classified:v);}
   return true;
  }

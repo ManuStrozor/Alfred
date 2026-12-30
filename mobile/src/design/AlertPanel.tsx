@@ -1,7 +1,8 @@
 import React,{createContext,useContext,useEffect,useLayoutEffect,useRef,useState,useSyncExternalStore,type ReactNode} from 'react';
-import {ActivityIndicator,Animated,Modal,PanResponder,Easing} from 'react-native';
+import {ActivityIndicator,Animated,Modal,PanResponder,Easing,Platform} from 'react-native';
 import {createSheetStack} from './sheetStack';
 import {createSheetMotion,SHEET_NATIVE_DRIVER,sheetWantsDrag} from './sheetMotion';
+import {SheetSurface} from './SheetSurface';
 import {KeyboardScroll} from './KeyboardScroll';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {Text,View,Pressable,TextInput,usePresentation} from './nativeTheme';
@@ -58,7 +59,8 @@ function SheetLayer({title,editableTitle,children,close,dismissible=true,active,
   },
  },{isTop:()=>latest.current.isTop(),dismissible:()=>latest.current.dismissible,close:()=>latest.current.close()});
  const motion=motionRef.current,finish=motion.dismiss;
- useLayoutEffect(()=>{if(!active)return;dismiss.current=finish;motion.activate();
+ const [sheetEpoch,setSheetEpoch]=useState(0),nativeEpoch=useRef(0);
+ useLayoutEffect(()=>{if(!active)return;dismiss.current=finish;const epoch=++nativeEpoch.current;setSheetEpoch(epoch);motion.activate();
   return ()=>{if(dismiss.current===finish)dismiss.current=null;motion.deactivate();};
  },[active,dismiss,motion,finish]);
  const pan=useRef(PanResponder.create({
@@ -72,10 +74,12 @@ function SheetLayer({title,editableTitle,children,close,dismissible=true,active,
  return <View style={{position:'absolute',top:0,left:0,right:0,bottom:0,justifyContent:'flex-end',display:active?'flex':'none'}} accessibilityElementsHidden={!active} importantForAccessibility={active?'auto':'no-hide-descendants'}>
     <Pressable accessibilityRole="button" accessibilityLabel="Fermer le panneau" disabled={!dismissible} onPress={finish} style={{position:'absolute',top:0,left:0,right:0,bottom:0,backgroundColor:'rgba(0,0,0,0.58)'}}/>
     <Animated.View style={{transform:[{translateY:offset}],maxHeight:'88%'}}>
-     <View accessibilityViewIsModal style={{backgroundColor:'#242435',borderTopLeftRadius:28,borderTopRightRadius:28,borderWidth:1,borderColor:'#3e3d50',maxHeight:'100%',paddingHorizontal:20,paddingBottom:Math.max(20,insets.bottom+12),gap:12}}>
-      <View style={{marginHorizontal:-20,gap:4}}><View {...pan.panHandlers} style={{height:44,alignItems:'center',justifyContent:'center'}}><View style={{width:36,height:4,borderRadius:3,backgroundColor:'#64647d'}}/></View><View {...(!editableTitle?pan.panHandlers:{})} style={{paddingHorizontal:20,paddingBottom:8,flexDirection:'row',alignItems:'center',gap:10,minHeight:52}}>{dismissible&&<Pressable accessibilityRole="button" accessibilityLabel="Fermer le panneau" onPress={finish} style={{width:44,height:44,borderRadius:22,alignItems:'center',justifyContent:'center',backgroundColor:'#222238'}}><Text style={{fontSize:27}}>×</Text></Pressable>}{editableTitle?<><TextInput ref={titleRef} accessibilityLabel={editableTitle.placeholder} placeholder={editableTitle.placeholder} value={editableTitle.value} onChangeText={editableTitle.set} editable={dismissible} style={{flex:1,fontWeight:'700',fontSize:21,minHeight:44}}/><Pressable accessibilityRole="button" accessibilityLabel="Modifier le nom" onPress={()=>titleRef.current?.focus()} style={{minWidth:44,minHeight:44,justifyContent:'center',alignItems:'center'}}><Text style={{fontSize:20}}>✎</Text></Pressable></>:!!title&&<Text accessibilityRole="header" style={{flex:1,fontWeight:'700',fontSize:21}}>{title}</Text>}</View></View>
+     <SheetSurface collapsable={false} style={{maxHeight:'100%',flexShrink:1}} sheetEnabled={active&&dismissible} sheetEpoch={sheetEpoch} onAlfredSheet={e=>{if(e.nativeEvent.epoch===nativeEpoch.current&&latest.current.isTop())finish();}}>
+     <View accessibilityViewIsModal style={{backgroundColor:'#242435',borderTopLeftRadius:28,borderTopRightRadius:28,borderWidth:1,borderColor:'#3e3d50',maxHeight:'100%',flexShrink:1,paddingHorizontal:20,paddingBottom:Math.max(20,insets.bottom+12),gap:12}}>
+      <View style={{marginHorizontal:-20,gap:4}}><View {...(Platform.OS==='android'?{}:pan.panHandlers)} collapsable={false} style={{height:44,alignItems:'center',justifyContent:'center'}}><View style={{width:36,height:4,borderRadius:3,backgroundColor:'#64647d'}}/></View><View {...(Platform.OS!=='android'&&!editableTitle?pan.panHandlers:{})} style={{paddingHorizontal:20,paddingBottom:8,flexDirection:'row',alignItems:'center',gap:10,minHeight:52}}>{editableTitle?<><TextInput ref={titleRef} accessibilityLabel={editableTitle.placeholder} placeholder={editableTitle.placeholder} value={editableTitle.value} onChangeText={editableTitle.set} editable={dismissible} style={{flex:1,fontWeight:'700',fontSize:21,minHeight:44}}/><Pressable accessibilityRole="button" accessibilityLabel="Modifier le nom" onPress={()=>titleRef.current?.focus()} style={{minWidth:44,minHeight:44,justifyContent:'center',alignItems:'center'}}><Text style={{fontSize:20}}>✎</Text></Pressable></>:!!title&&<Text accessibilityRole="header" style={{flex:1,fontWeight:'700',fontSize:21}}>{title}</Text>}</View></View>
       <KeyboardScroll keyboardShouldPersistTaps="handled" style={{flexGrow:0,flexShrink:1}} contentContainerStyle={{gap:12,paddingBottom:4}}>{children}</KeyboardScroll>
      </View>
+     </SheetSurface>
     </Animated.View>
   </View>;
 }

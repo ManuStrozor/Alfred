@@ -1,4 +1,5 @@
 import { balanceAt } from '../domain/forecast.ts';
+import {pendingCashProjection} from './bankPending.ts';
 import {plannedExpenseReserves} from './plannedReservations.ts';
 import type {PaydaySchedule} from './dailyBudget.ts';
 import { protectedFuture } from './provisions.ts';
@@ -21,11 +22,12 @@ export function reservationView(data: AlfredData, accountId: string, today: Civi
   const bankReference=data.bankBalanceReferences?.[accountId];
   if(bankReference&&today<bankReference.asOf)throw Error('Le solde disponible bancaire n’est pas un solde historique.');
   const real = bankReference ? assertCents(bankReference.amountCents) : balanceAt(toForecastInput(data), accountId, today);
+  const effectiveReal=assertCents(real+pendingCashProjection(data,accountId,today));
   const balances=pockets.map(p=>({pocketId:p.id,balanceCents:envelopeFigures(data,p,today).left}));
   const pocketReservedCents=balances.reduce((n,b,i)=>assertCents(n+Math.max(0,b.balanceCents)+protectedFuture(data,pockets[i]!,today)),0);
   const planned=plannedExpenseReserves(data,accountId,today,schedule),plannedReservedCents=planned.reduce((n,x)=>assertCents(n+x.amount),0);
   const totalReservedCents=assertCents(pocketReservedCents+plannedReservedCents);
-  return {real,pockets,balances,totalReservedCents,planned,plannedReservedCents,unallocatedCents:assertCents(real-totalReservedCents)};
+  return {real,effectiveReal,pockets,balances,totalReservedCents,planned,plannedReservedCents,unallocatedCents:assertCents(effectiveReal-totalReservedCents)};
 }
 
 /** Montant final, non un ajout : ressaisir la même valeur ne crée pas de ligne. */
@@ -59,7 +61,8 @@ export function euroPortfolio(data: AlfredData, day: CivilDate,schedule?:PaydayS
   const rows = accounts.map(account => ({ account, view: reservationView(data, account.id, day,schedule) }));
   const real = rows.reduce((sum, row) => assertCents(sum + row.view.real), 0);
   const reserved = rows.reduce((sum, row) => assertCents(sum + row.view.totalReservedCents), 0);
-  return { rows, real, reserved, available: assertCents(real - reserved) };
+  const effectiveReal=rows.reduce((n,r)=>assertCents(n+r.view.effectiveReal),0);
+  return { rows, real, effectiveReal, reserved, available: assertCents(effectiveReal - reserved) };
 }
 
 export async function createTestAccount(repo: AlfredRepository, name: string, cents: number, day: CivilDate) {
@@ -115,5 +118,6 @@ export function monthlyBudgetPortfolio(data:AlfredData,day:CivilDate,full=euroPo
  const rows=full.rows.filter(r=>!isSavingsAccount(r.account)&&!r.account.excludedFromBudget),savingsRows=full.rows.filter(r=>isSavingsAccount(r.account));
  const real=rows.reduce((n,r)=>assertCents(n+r.view.real),0),reserved=rows.reduce((n,r)=>assertCents(n+r.view.totalReservedCents),0);
  const savings=savingsRows.filter(r=>data.bankBalanceReferences?.[r.account.id]?.balanceType!=='OTHR').reduce((n,r)=>assertCents(n+r.view.real),0);
- return {rows,savingsRows,real,reserved,available:assertCents(real-reserved),savings};
+ const effectiveReal=rows.reduce((n,r)=>assertCents(n+r.view.effectiveReal),0);
+ return {rows,savingsRows,real,effectiveReal,reserved,available:assertCents(effectiveReal-reserved),savings};
 }

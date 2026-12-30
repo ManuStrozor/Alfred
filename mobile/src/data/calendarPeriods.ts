@@ -13,7 +13,7 @@ export function dueOpenings(d:AlfredData,day:string):CalendarOpening[]{
     const when=latestBoundary(p.schedule,day);
     if(!when || (d.calendarOpenings??[]).some(e=>e.pocketId===p.id&&e.day>=when))continue;
     const raw=rawFunding(d,p.id,when);
-    result.push({pocketId:p.id,day:when,target:p.budgetCents??raw,rawFunding:raw,...(p.budgetFrequency==='yearly'?{annualRelease:true,legacyCents:legacyAvailable(d,p,preceding(when))}:{})});
+    result.push({pocketId:p.id,day:when,target:p.budgetCents??raw,rawFunding:raw,...(p.budgetFrequency==='yearly'?{annualRelease:true,legacyCents:legacyAvailable({...d,bankPending:undefined},p,preceding(when))}:{})});
   }
   return result;
 }

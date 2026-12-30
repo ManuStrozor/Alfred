@@ -1,3 +1,4 @@
+import {budgetTransactions,pendingPreviousIds} from './bankPending.ts';
 import type { AlfredData } from './repositories.ts';
 import { nextPay, annualInstalment, annualCredits, preceding } from './provisions.ts';
 import { nextBoundary } from '../domain/calendar.ts';
@@ -44,9 +45,9 @@ export function envelopeFigures(d: AlfredData, p: Pocket, day: string) {
     }
     for(const e of pay)for(const credit of e.goals??[])if(credit.id===p.id)add(provisionDay(e)+'1',credit.amount);
     let spent=0;
-    for(const t of d.transactions.filter(t=>t.amountCents<0&&t.accountId===p.accountId&&t.date<=day)){
+    for(const t of budgetTransactions(d,day).filter(t=>t.amountCents<0&&t.accountId===p.accountId&&t.date<=day)){
       const e=events.get(t.date);for(const a of t.pocketAssignments)if(a.pocketId===p.id&&(!a.goalTransfer||t.status==='booked'&&t.source==='bank'&&!d.bankHistoryOnlyIds?.includes(t.id)&&!d.bankInternalMovements?.some(x=>x.id===t.id))){
-        spent=assertCents(spent+a.amountCents);add(t.date+(e&&!(e.provisionPreviousToday??e.previousToday).includes(t.id)?'2':'0'),-a.amountCents);
+        spent=assertCents(spent+a.amountCents);add(t.date+(e&&![...(e.provisionPreviousToday??e.previousToday),...pendingPreviousIds(d,p.accountId,t.date,e.month)].includes(t.id)?'2':'0'),-a.amountCents);
       }
     }
     let left=0;for(const at of [...delta.keys()].sort())left=Math.max(0,assertCents(left+delta.get(at)!));
@@ -59,8 +60,8 @@ export function envelopeFigures(d: AlfredData, p: Pocket, day: string) {
   const scheduled=calendar&&(!event||calendar.day>event.day)?calendar:undefined;
   const boundaryDay=scheduled?.day??event?.day;
   const opening=scheduled??event?.pockets.find(x=>x.id===p.id);
-  const before=new Set(scheduled?[]:event?.previousToday);
-  const spent = d.transactions.filter(t => t.amountCents < 0 && t.date <= day &&
+  const before=new Set(scheduled?[]:[...(event?.previousToday??[]),...(event?pendingPreviousIds(d,p.accountId,event.day,event.month):[])]);
+  const spent = budgetTransactions(d,day).filter(t => t.amountCents < 0 && t.date <= day &&
       (!boundaryDay || t.date > boundaryDay || (t.date === boundaryDay && !before.has(t.id))))
     .reduce((n,t) => t.pocketAssignments.filter(a => a.pocketId === p.id)
       .reduce((sum,a) => assertCents(sum + a.amountCents), n), 0);
@@ -74,6 +75,8 @@ const dateLimit=(day:string)=>monthEnd(addMonths(monthKeyOf(day),3));
 export const legacyAvailable=(d:AlfredData,p:Pocket,day:string)=> (d.calendarOpenings??[]).some(e=>e.pocketId===p.id&&e.annualRelease&&e.day<=day)?0:Math.max(0,envelopeFigures(d,p,day).left);
 /** A confirmation is a virtual period boundary, never a bank posting. */
 export function planMonthly(d: AlfredData, accountId: string, day: string, month: string, until=nextPay(day), linked?:{id:string;confirmedOn:string}):MonthlyRenewal|null {
+  // Durable period funding must never rely on a reversible authorization.
+  d={...d,bankPending:undefined};
   assertCivilDate(day);
   assertCivilDate(until);
   if(until<=day || until>dateLimit(day))throw Error('Choisis la prochaine paie dans les trois mois qui suivent.');

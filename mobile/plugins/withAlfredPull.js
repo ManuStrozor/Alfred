@@ -16,7 +16,7 @@ module.exports=function withAlfredPull(config){
    if(pkg!=='fr.manu.alfred.banque')throw Error('Le composant Alfred attend le package historique');
    const dest=path.join(c.modRequest.platformProjectRoot,'app/src/main/java',...pkg.split('.'));
    await fs.mkdir(dest,{recursive:true});
-   for(const name of ['PullGesture.java','PullTrace.java','AlfredPullPackage.java'])await fs.copyFile(path.join(c.modRequest.projectRoot,'native/pull',name),path.join(dest,name));
+   for(const name of ['PullGesture.java','PullTrace.java','AlfredPullPackage.java','SheetGesture.java','AlfredSheetManager.java'])await fs.copyFile(path.join(c.modRequest.projectRoot,'native/pull',name),path.join(dest,name));
    return c;
  }]);
 };

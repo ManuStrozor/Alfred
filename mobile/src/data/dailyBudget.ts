@@ -1,6 +1,7 @@
 import type {AlfredData,AlfredRepository} from './repositories.ts';
 import {assertCents} from '../domain/money.ts';
 import {assertCivilDate,inclusiveDays,addDays,monthKeyOf,monthStart,addMonths,dateInMonth} from '../domain/dates.ts';
+import {budgetTransactions,pendingBudgetRules,pendingPreviousIds,pendingDisplay} from './bankPending.ts';
 import {reservationView} from './reservation.ts';
 import {lastPay,annualInstalment} from './provisions.ts';
 import {weatherForRatio,validWeatherThresholds,type WeatherThresholds} from '../domain/budget.ts';
@@ -207,9 +208,9 @@ export function budgetPeriod(data:AlfredData,day:string,schedule?:PaydaySchedule
   from=start<end?start:reference;
  }
  const event=cycle?.kind==='confirmed'&&id?lastPay(data,id,reference):undefined;
- const previousIds=new Set(historical?.historicalPreviousToday??(event?.day===from?event.previousToday:[]));
+ const previousIds=new Set([...(historical?.historicalPreviousToday??(event?.day===from?event.previousToday:[])),...pendingPreviousIds(data,id,from,historical?.month??event?.month??'')]);
  const closingEvent=(data.renewals??[]).find(e=>e.accountId===id&&(e.historicalCreditDay??e.day)===end);
- const closingIds=new Set(closingEvent?.historicalPreviousToday??closingEvent?.previousToday??[]);
+ const closingIds=new Set([...(closingEvent?.historicalPreviousToday??closingEvent?.previousToday??[]),...pendingPreviousIds(data,id,end,closingEvent?.month??'')]);
  const month=historical?.month??event?.month??(cycle&&cycle.kind!=='calendar'?monthKeyOf(cycle.end):monthKeyOf(from));
  return {from,end,month,estimated:historical?false:cycle?.estimated??true,calendar:!historical&&(!cycle||cycle.kind==='calendar'),previousIds,closingIds};
 }
@@ -220,14 +221,16 @@ export function inBudgetPeriod(period:ReturnType<typeof budgetPeriod>,t:{id:stri
  * no time of day: this is a local allocation choice, not a change to the posting.
  * Use the same previousToday snapshot in monthly envelopes and budgetPeriod. */
 export function paydayExpenseBoundary(data:AlfredData,t:Transaction,today:string){
- if(t.status!=='booked'||t.amountCents>=0||t.date>today||!data.transactions.some(x=>x.id===t.id&&x.accountId===t.accountId)||data.bankInternalMovements?.some(x=>x.id===t.id))return null;
+ const p=t.status==='pending'?pendingDisplay(data).find(x=>x.id===t.id&&!x.ignored):undefined;
+ if((t.status!=='booked'&&!p)||t.amountCents>=0||t.date>today||(!p&&!data.transactions.some(x=>x.id===t.id&&x.accountId===t.accountId))||data.bankInternalMovements?.some(x=>x.id===t.id))return null;
  const a=data.accounts.find(x=>x.id===t.accountId&&!x.archivedAt&&x.currency==='EUR');
  if(!a||t.forecastOccurrenceId&&data.recurring.some(f=>f.kind==='transfer'&&t.forecastOccurrenceId!.startsWith(f.id+'@')))return null;
  const events=(data.renewals??[]).filter(e=>e.accountId===t.accountId&&(e.historicalCreditDay??e.day)===t.date&&e.until);
  if(events.length!==1)return null;
  const event=events[0]!,historical=event.historicalCreditDay===t.date&&(event.historicalUntil??event.until!)<=today;
  if(!historical&&(t.date<a.openingDate||data.bankHistoryOnlyIds?.includes(t.id)))return null;
- return {event,day:t.date,historical,inCurrent:!(historical?event.historicalPreviousToday??[]:event.previousToday).includes(t.id)};
+ const decision=p?.edit?.classification?.cycle;
+ return {event,day:t.date,historical,inCurrent:decision?.day===t.date&&decision.month===event.month?decision.inCurrent:!(historical?event.historicalPreviousToday??[]:event.previousToday).includes(t.id)};
 }
 export async function setPaydayExpensePeriod(r:AlfredRepository,id:string,accountId:string,payDay:string,targetMonth:string,today:string,inCurrent:boolean){
  const data=await r.loadAll(),t=data.transactions.find(x=>x.id===id&&x.accountId===accountId);
@@ -275,7 +278,7 @@ function initialCycleBudget(data:AlfredData,accountId:string,day:string,cycle:No
  // Explicitly planned exceptional cashflows are part of the opening plan,
  // whether realized or not. Do not separately count unrelated bank credits,
  // which could be salary or a transfer.
- const matched=new Set(data.transactions.filter(t=>t.status==='booked'&&t.date<=day&&!data.bankHistoryOnlyIds?.includes(t.id)).map(t=>t.forecastOccurrenceId));
+ const matched=new Set(budgetTransactions(data,day).filter(t=>t.status==='booked'&&t.date<=day&&!data.bankHistoryOnlyIds?.includes(t.id)).map(t=>t.forecastOccurrenceId));
  const extra=data.recurring.filter(f=>f.id.startsWith('flow-')&&f.accountId===accountId&&f.kind!=='transfer'&&!f.pocketId)
   .flatMap(f=>generateOccurrences(f,cycle.start,addDays(cycle.end,-1))).filter(o=>o.amountCents<0||matched.has(o.id)).reduce((n,o)=>assertCents(n+o.amountCents),0);
  return {initial:income>0?assertCents(income-planned+extra):null,income,planned,extra,source:received!==undefined?'linked' as const:'estimated' as const};
@@ -288,10 +291,11 @@ export function savingsRhythmAdjustment(data:AlfredData,accountId:string,day:str
  if(!account||data.salary?.accountId!==accountId)return 0;
  const period=budgetPeriod(data,day,schedule),history=new Set(data.bankHistoryOnlyIds??[]),ignored=new Set((data.bankInternalMovements??[]).map(t=>t.id));
  const observed=data.bankBalanceReferences?.[accountId]?.asOf??day;
+ const transactions=budgetTransactions(data,day);operationRules={...operationRules,...pendingBudgetRules(data,day)};
  const eligible=(t:Transaction)=>t.accountId===accountId&&t.status==='booked'&&t.source!=='adjustment'&&t.date>=account.openingDate&&t.date<=observed&&inBudgetPeriod(period,t,day)&&!history.has(t.id)&&!ignored.has(t.id);
  let extra=0;
  const explicitDebits=new Set<string>(),explicitCredits=new Set<string>();
- for(const t of data.transactions){
+ for(const t of transactions){
   if(!eligible(t)||(operationRules[t.id]!=='Épargne'&&!t.pocketAssignments.some(a=>a.goalTransfer))||t.id===schedule?.linkedCreditId||t.payConfirmed||t.forecastOccurrenceId)continue;
   if(t.amountCents<0){
    // Assigned cents can already have released a pocket reserve; never add them twice.
@@ -299,8 +303,8 @@ export function savingsRhythmAdjustment(data:AlfredData,accountId:string,day:str
     if(!a.goalTransfer)return assertCents(n+Math.max(0,a.amountCents));
     const p=data.pockets.find(p=>p.id===a.pocketId);if(!p)return n;
     // Compare the remaining virtual reserve before/after this linked transfer; its unreserved part is extra saving, not consumption.
-    const before=data.transactions.filter(x=>x.date<t.date||x.date===t.date&&x.id<t.id||!x.pocketAssignments.some(z=>z.goalTransfer&&z.pocketId===p.id));
-    const left=envelopeFigures({...data,transactions:before},p,t.date).left,after=envelopeFigures({...data,transactions:[...before,t]},p,t.date).left;
+    const before=transactions.filter(x=>x.date<t.date||x.date===t.date&&x.id<t.id||!x.pocketAssignments.some(z=>z.goalTransfer&&z.pocketId===p.id));
+    const left=envelopeFigures({...data,bankPending:undefined,transactions:before},p,t.date).left,after=envelopeFigures({...data,bankPending:undefined,transactions:[...before,t]},p,t.date).left;
     return assertCents(n+Math.min(a.amountCents,Math.max(0,left-after)));
    },0);
    const free=Math.max(0,-t.amountCents-assigned);

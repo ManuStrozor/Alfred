@@ -37,7 +37,7 @@ test('active Android entry exposes label/count settings and never creates an emp
  assert.match(s,/Masquer les libellés de navigation.*selected=\{draft.hideNavLabels\}/);
  assert.match(s,/Nombre de transactions récentes.*selected=\{draft.recent===n\}.*set\(\{recent:n\}\)/);
  assert.match(s,/const navigation=tabs;/);assert.match(s,/!prefs.hideNavLabels&&<Text/);
- assert.match(s,/pendingRecent.slice\(0,prefs.transLimit\?\?5\)/);
+ assert.match(s,/recentOperations.slice\(0,prefs.transLimit\?\?5\)/);
  assert.match(s,/hasBankReviewWarning\(data.bankReferenceGaps,scope\)&&<View style=\{s.card\}><Text accessibilityRole="alert"/);
  assert.doesNotMatch(s,/section==='operations'&&data&&<View style=\{s.card\}/);
  assert.match(s,/section==='operations'&&shared&&<History/);

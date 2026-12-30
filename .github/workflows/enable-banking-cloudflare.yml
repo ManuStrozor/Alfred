@@ -55,8 +55,9 @@ jobs:
         working-directory: mobile
         run: |
           mkdir -p "$RUNNER_TEMP/alfred-pull-test"
-          javac -d "$RUNNER_TEMP/alfred-pull-test" native/pull/PullGesture.java native/pull/PullGestureTest.java
+          javac -d "$RUNNER_TEMP/alfred-pull-test" native/pull/PullGesture.java native/pull/PullGestureTest.java native/pull/SheetGesture.java native/pull/SheetGestureTest.java
           java -cp "$RUNNER_TEMP/alfred-pull-test" fr.manu.alfred.banque.PullGestureTest
+          java -cp "$RUNNER_TEMP/alfred-pull-test" fr.manu.alfred.banque.SheetGestureTest
       - name: Tests et typage mobile
         working-directory: mobile
         run: npm ci && npm run typecheck && npm test
@@ -76,6 +77,8 @@ jobs:
           grep -Fq 'WindowCompat.setDecorFitsSystemWindows(window, false)' android/app/src/main/java/fr/manu/alfred/banque/MainActivity.kt
           grep -Fq 'add(AlfredPullPackage())' android/app/src/main/java/fr/manu/alfred/banque/MainApplication.kt
           cmp native/pull/PullGesture.java android/app/src/main/java/fr/manu/alfred/banque/PullGesture.java
+          cmp native/pull/SheetGesture.java android/app/src/main/java/fr/manu/alfred/banque/SheetGesture.java
+          cmp native/pull/AlfredSheetManager.java android/app/src/main/java/fr/manu/alfred/banque/AlfredSheetManager.java
           cmp native/pull/PullTrace.java android/app/src/main/java/fr/manu/alfred/banque/PullTrace.java
           cmp native/pull/AlfredPullPackage.java android/app/src/main/java/fr/manu/alfred/banque/AlfredPullPackage.java
           grep -Fq 'android:autoVerify="true"' android/app/src/main/AndroidManifest.xml

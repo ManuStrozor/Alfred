@@ -51,3 +51,6 @@ Les règles `operationMatchers`, les identifiants en revue `matchingReviewIds` e
 
 ### 0.13.1
 Migration additive v11 : `recurring_forecasts.budget_rule` nullable ; anciens éléments inchangés. Snapshots de paie historiques documentaires en JSON, distincts des provisions ; les comptes et les transactions sont conservés.
+
+### 0.13.15 — Projection réversible des PDNG
+Aucune migration destructrice. `mb_pending_snapshot` conserve le JSON par compte, classification, décision et éventuellement lien de prévision/choix de borne de cycle. Les transactions BOOK persistées restent séparées : le calcul commun crée des lignes projetées exclusivement en mémoire, pour l'implication financière et non pour les mutations de registre. Les choix expirent comme avant et ne se transmettent que par référence bancaire fiable sous les contraintes de conservation. Aucune avance irréversible de paie ou de provision basée sur la projection. [bankPending.ts](../mobile/src/data/bankPending.ts), [liveBank.ts](../mobile/src/data/liveBank.ts).

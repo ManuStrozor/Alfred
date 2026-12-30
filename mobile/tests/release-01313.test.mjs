@@ -18,7 +18,7 @@ function harness(){
 }
 function ready(){const h=harness();h.motion.activate();h.complete();return h;}
 
-test('Un seul driver sur la valeur animée et quatre entrées de fermeture communes',()=>{
+test('Un seul driver sur la valeur animée et trois entrées de fermeture communes',()=>{
  const src=read('src/design/AlertPanel.tsx');
  assert.equal(SHEET_NATIVE_DRIVER,true);
  const calls=[...src.matchAll(/useNativeDriver:\s*([\w]+)/g)].map(m=>m[1]);
@@ -26,7 +26,7 @@ test('Un seul driver sur la valeur animée et quatre entrées de fermeture commu
  assert.match(src,/const motion=motionRef.current,finish=motion.dismiss/);
  assert.match(src,/dismiss.current=finish/);
  assert.match(src,/onRequestClose=\{\(\)=>dismiss.current\?\.\(\)\}/);
- assert.equal((src.match(/onPress=\{finish\}/g)||[]).length,2);
+ assert.equal((src.match(/onPress=\{finish\}/g)||[]).length,1);
  assert.match(src,/onPanResponderRelease:\(_,g\)=>motion.release\(g.dy,g.vy\)/);
  assert.match(src,/onPanResponderTerminate:motion.cancel/);
 });
@@ -43,7 +43,7 @@ test('Glissement court ou annulé revient à zéro, déplacement négatif borné
  h.motion.begin();h.motion.move(50);h.motion.cancel();assert.equal(h.kinds().at(-1),'settle');h.complete();
  h.motion.begin();h.motion.move(100);h.motion.release(100,0);assert.equal(h.kinds().at(-1),'close');h.complete();assert.equal(h.closed(),1);
 });
-test('Un panneau non fermable refuse retour, croix, extérieur et glissement',()=>{
+test('Un panneau non fermable refuse retour, extérieur et glissement',()=>{
  const h=ready();h.lock();h.motion.dismiss();h.motion.begin();h.motion.move(120);h.motion.release(120,1);
  assert.equal(h.motion.canDrag(),false);assert.deepEqual(h.kinds(),['open']);assert.equal(h.closed(),0);
 });

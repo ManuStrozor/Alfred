@@ -29,10 +29,10 @@ test('Budget and full statement share the same operation action strip, no isolat
  assert.match(rows,/<HistoryRow/);assert.match(rows,/<SalaryCredit/);
  assert.match(rows,/canEdit=!ignored&&\(t.status==='booked'\|\|!!pending\)/);assert.match(rows,/canIgnore=isBankMovementCandidate\(data,t,!!pending\)/);
  assert.match(history,/<OperationRows key=\{actionsEpoch\}/);
- assert.match(history,/pendingRows=\{pendingRows.slice\(0,limit\)\}/);
+ assert.match(history,/pendingRows=\{pendingInScope\}/);
  assert.match(history,/label="Rechercher"/);assert.match(history,/label="Filtres"/);
  assert.match(home,/<OperationRows rows=\{budgetRows\}[^\n]*txs=/);
- assert.match(home,/pendingRows=\{pendingRecent.slice\(0,prefs.transLimit\?\?5\)\}/);
+ assert.match(home,/txs=\{recentOperations.slice\(0,prefs.transLimit\?\?5\)\}/);
  assert.match(home,/<Link label="Tout afficher" run=\{\(\)=>navigate\('operations',null\)\}/);
  assert.doesNotMatch(source,/Tout le relevé|Opération sélectionnée|initialTx|setFocused/);
 });

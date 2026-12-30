@@ -283,9 +283,9 @@ test('instantané PDNG séparé : répétition, absence de référence, échec, 
  const row={reference:'B'.repeat(43),date:day,label:'CARREFOUR',cents:-5000,metadata:{}};
  const noRef={...row,reference:null,date:null};
  const base=avail(100000);await r.importStatement({...base,pendingRead:p([row,noRef,noRef])});await saveEnvelope(r,id,{id:'courses',name:'Courses',budget:20000,frequency:'once',words:['Carrefour']},day,true);
- let d=await r.loadAll();assert.equal(d.transactions.length,0);assert.equal(pendingDisplay(d).length,3);assert.equal(reservationView(d,id,day).unallocatedCents,80000);
+ let d=await r.loadAll();assert.equal(d.transactions.length,0);assert.equal(pendingDisplay(d).length,3);assert.equal(reservationView(d,id,day).unallocatedCents,95000);
  const pending=avail(95000,[],'2026-12-25T11:00:00Z');await r.importStatement({...pending,pendingRead:p([row,noRef,noRef],'2026-12-25T11:00:00Z')});await r.importStatement({...pending,pendingRead:p([row,noRef,noRef],'2026-12-25T11:00:00Z')});
- d=await r.loadAll();assert.equal(pendingDisplay(d).length,3);assert.equal(d.transactions.length,0);assert.equal(reservationView(d,id,day).unallocatedCents,75000);
+ d=await r.loadAll();assert.equal(pendingDisplay(d).length,3);assert.equal(d.transactions.length,0);assert.equal(reservationView(d,id,day).unallocatedCents,90000);
  const booked=avail(95000,[e(-5000)],'2026-12-25T12:00:00Z');
  assert.equal(await r.importStatement({...booked,pendingRead:{status:'unavailable',observedAt:'2026-12-25T12:00:00Z',reason:'unavailable'}}),1);
  d=await r.loadAll();assert.equal(pendingDisplay(d).length,2);assert.ok(pendingDisplay(d).every(x=>x.stale));assert.equal(d.transactions.length,1);assert.equal(reservationView(d,id,day).unallocatedCents,80000);
@@ -352,7 +352,7 @@ test('mandat SDDM stable prioritaire; absence du mandat demande une décision, a
  assert.equal(matchingCandidates({...d,bankMetadata:{new:{mandate_evidence:'Z'.repeat(43)}}},{...future,label:'Netflix'},[rule]).length,0);
 });
 
-test('classement PDNG modifiable, persiste au refresh puis BOOK par référence exacte sans consommation anticipée',async()=>{
+test('classement PDNG modifiable, réservation consommée immédiatement puis une seule fois après BOOK',async()=>{
  const {pendingDisplay}=await import('../src/data/bankPending.ts'),{budgetPrefs}=await import('../src/data/dailyBudget.ts');const r=await setup();
  const p=(rows,observedAt)=>({status:'complete',observedAt,rows}),at='2026-12-25T10:00:00Z',later='2026-12-25T11:00:00Z',book='2026-12-25T12:00:00Z';
  const row={reference:e(-100).id,date:day,label:'Marchand',cents:-100,metadata:{}};
@@ -360,7 +360,7 @@ test('classement PDNG modifiable, persiste au refresh puis BOOK par référence 
  await saveEnvelope(r,id,{id:'chosen',name:'Courses',budget:20000,frequency:'once',words:[]},day,true);
  let d=await r.loadAll();let shown=pendingDisplay(d)[0];
  await r.editPendingOperation(shown,{classification:{pocketId:'chosen',budgetRule:'Besoins',category:'Courses'}});
- d=await r.loadAll();assert.equal(d.transactions.length,0);assert.equal(reservationView(d,id,day).totalReservedCents,20000);
+ d=await r.loadAll();assert.equal(d.transactions.length,0);assert.equal(reservationView(d,id,day).totalReservedCents,19900);
  await r.importStatement({...avail(99900,[],later),pendingRead:p([{...row,cents:-120}],later)});
  shown=pendingDisplay(await r.loadAll())[0];assert.equal(shown.edit.classification.pocketId,'chosen');assert.equal(shown.cents,-120);
  const settled={...avail(99880,[{...e(-120),label:'Libellé bancaire final'}],book),pendingRead:p([row],book)};

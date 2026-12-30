@@ -9,7 +9,7 @@
 | `node --test bank-worker/tests/*.test.mjs sandbox/enable-banking/adapter.test.mjs` | Contrats Worker et adaptateur simulé |
 | `python3 bank-worker/tests/activation_test.py` | Activation locale fictive et sans clé/déploiement |
 | `cd bank-worker && npx --yes --package workerd@1.20261223.1 workerd test tests/workerd-compat.capnp` | Régression runtime Cloudflare (versions épinglées à vérifier dans workflow) |
-| `cd mobile && javac -d /tmp/alfred-pull-test native/pull/PullGesture.java native/pull/PullGestureTest.java && java -cp /tmp/alfred-pull-test fr.manu.alfred.banque.PullGestureTest` | Automate natif et géométrie de traction, sans émulateur |
+| `cd mobile && javac -d /tmp/alfred-pull-test native/pull/PullGesture.java native/pull/PullGestureTest.java && java -cp /tmp/alfred-pull-test fr.manu.alfred.banque.PullGestureTest` | Automate natif et géométrie de traction, sans émulateur (CI ajoute SheetGestureTest pour les panneaux) |
 | root `npm test` | GAS historique (Jest), si périmètre GAS touché seulement |
 
 Source d'autorité pour la liste exacte : [mobile/package.json](../mobile/package.json) et [enable-banking-cloudflare.yml](../.github/workflows/enable-banking-cloudflare.yml). Les tests Node n'émulent pas l'APK ni la banque réelle ; le workflow exécute aussi wrangler dry-run et serveur HTTPS local avec faux jeton : pas de production. Utiliser uniquement données synthétiques ; aucune activation de consentement réel.
@@ -39,3 +39,5 @@ Version Android 0.13.12 (code64). Worker inchangé. Migration SQLite additive 12
 ### 0.13.13 — Correctif fermeture des panneaux
 
 Android 0.13.13 (code65), Worker inchangé, aucune migration. Correctif du driver mélangé et du cycle de vie des panneaux ; tests dédiés `release-01313.test.mjs` (driver simulé et contrat de raccordement). Validation physique du retour, croix, extérieur et glissement requise sur APK signé.
+
+0.13.15 : le workflow vérifie en plus l'automate Java de fermeture et les fichiers natifs copiés au prebuild. Aucun émulateur Android dans le workflow privé ; la validation tactile physique reste séparée.

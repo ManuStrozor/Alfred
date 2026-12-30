@@ -1,3 +1,5 @@
+import {budgetTransactions,pendingBudgetRules,pendingDisplay} from './bankPending.ts';
+import type {LiveRepository} from './liveBank.ts';
 import type {AlfredData,AlfredRepository} from './repositories.ts';
 import {linkedPlanRule} from './plannedReservations.ts';
 import {newId} from './repositories.ts';
@@ -14,11 +16,11 @@ export function extras(d:AlfredData){return d.recurring.filter(isExtra);}
 export function cashflowOccurrences(d:AlfredData,from:string,to:string){
  return extras(d).flatMap(f=>generateOccurrences(f,from,to)).sort((a,b)=>a.date.localeCompare(b.date)||a.id.localeCompare(b.id));
 }
-export function linkedFlow(d:AlfredData,o:ForecastOccurrence){
- return d.transactions.find(t=>t.forecastOccurrenceId===o.id&&t.status==='booked'&&!d.bankHistoryOnlyIds?.includes(t.id));
+export function linkedFlow(d:AlfredData,o:ForecastOccurrence,day?:string){
+ return (day?budgetTransactions(d,day):d.transactions).find(t=>t.forecastOccurrenceId===o.id&&t.status==='booked'&&!d.bankHistoryOnlyIds?.includes(t.id));
 }
 export function remainingCashflows(d:AlfredData,from:string,to:string,accountId?:string){
- const ignored=new Set(d.bankHistoryOnlyIds??[]),linked=new Set(d.transactions.filter(t=>t.status==='booked'&&!ignored.has(t.id)).map(t=>t.forecastOccurrenceId));
+ const ignored=new Set(d.bankHistoryOnlyIds??[]),linked=new Set(budgetTransactions(d,to).filter(t=>t.status==='booked'&&!ignored.has(t.id)).map(t=>t.forecastOccurrenceId));
  return cashflowOccurrences(d,from,to).filter(o=>(!accountId||o.accountId===accountId)&&!linked.has(o.id));
 }
 /** Only explicit, non-pocket extra cashflows can be entered here. No actual
@@ -33,7 +35,7 @@ export async function saveCashflow(r:AlfredRepository,f:RecurringForecast,editin
   if(!prev||!isExtra(prev))throw Error('Prévision introuvable.');
   // A dated identity is immutable once matched; stop/recreate instead of
   // changing a realized financial fact.
-  if(d.transactions.concat(d.bankInternalMovements??[]).some(t=>t.forecastOccurrenceId?.startsWith(f.id+'@')))throw Error('Prévision déjà rapprochée : conserve son historique.');
+  if([...d.transactions,...(d.bankInternalMovements??[]),...pendingDisplay(d).map(p=>p.classified!)].some(t=>t?.forecastOccurrenceId?.startsWith(f.id+'@')))throw Error('Prévision déjà rapprochée : conserve son historique.');
   await r.updateRecurring(f);
  }else{
   if(prev)throw Error('Prévision déjà enregistrée.');
@@ -49,7 +51,7 @@ export async function setCashflowBudgetRule(r:AlfredRepository,id:string,rule:Re
 export async function eraseCashflow(r:AlfredRepository,id:string){
  const d=await r.loadAll();
  if(!extras(d).some(f=>f.id===id))throw Error('Prévision introuvable.');
- if(d.transactions.concat(d.bankInternalMovements??[]).some(t=>t.forecastOccurrenceId?.startsWith(id+'@')))throw Error('Dissocie les opérations rapprochées avant de supprimer la prévision.');
+ if([...d.transactions,...(d.bankInternalMovements??[]),...pendingDisplay(d).map(p=>p.classified!)].some(t=>t?.forecastOccurrenceId?.startsWith(id+'@')))throw Error('Dissocie les opérations rapprochées avant de supprimer la prévision.');
  await r.deleteRecurring(id);
 }
 export async function stopCashflow(r:AlfredRepository,id:string,day:string){
@@ -62,7 +64,7 @@ export async function stopCashflow(r:AlfredRepository,id:string,day:string){
 }
 export function matchingCashflowCredits(d:AlfredData,o:ForecastOccurrence,day:string,salaryCreditId?:string){
  const after=addDays(o.date,-31),before=addDays(o.date,31);
- return d.transactions.filter(t=>t.accountId===o.accountId&&t.amountCents===o.amountCents&&t.date>=after&&t.date<=before&&t.date<=day&&t.status==='booked'&&!t.forecastOccurrenceId&&!t.payConfirmed&&t.id!==salaryCreditId&&!d.renewals?.some(e=>e.salaryCreditId===t.id)&&t.pocketAssignments.length===0&&!d.bankHistoryOnlyIds?.includes(t.id)&&(t.source==='bank'||t.source==='manual'));
+ return budgetTransactions(d,day).filter(t=>t.accountId===o.accountId&&t.amountCents===o.amountCents&&t.date>=after&&t.date<=before&&t.date<=day&&t.status==='booked'&&!t.forecastOccurrenceId&&!t.payConfirmed&&t.id!==salaryCreditId&&!d.renewals?.some(e=>e.salaryCreditId===t.id)&&t.pocketAssignments.length===0&&!d.bankHistoryOnlyIds?.includes(t.id)&&(t.source==='bank'||t.source==='manual'));
 }
 export async function linkCashflow(r:AlfredRepository,occurrenceId:string,txId:string,day:string,salaryCreditId?:string,undo=false){
  const d=await r.loadAll();assertCivilDate(day);salaryCreditId=budgetPrefs(await r.getPreferencesJson()).paydaySchedule?.linkedCreditId??salaryCreditId;
@@ -70,10 +72,12 @@ export async function linkCashflow(r:AlfredRepository,occurrenceId:string,txId:s
  const f=extras(d).find(f=>f.id===occurrenceId.slice(0,split));
  const o=f&&generateOccurrences(f,date,date).find(o=>o.id===occurrenceId);
  if(!o)throw Error('Échéance introuvable.');
- const linked=linkedFlow(d,o);
- if(undo){if(linked?.id!==txId)throw Error('Lien introuvable.');await r.setExpenseLink(txId,o.id,null);return;}
+ const linked=linkedFlow(d,o,day);
+ const pending=pendingDisplay(d).find(p=>p.id===txId);
+ const write=async(next:string|null)=>{if(pending){const live=r as LiveRepository;await live.editPendingOperation(pending,{forecast:next?{id:next,amount:o.amountCents}:null});}else await r.setExpenseLink(txId,undo?o.id:null,next);};
+ if(undo){if(linked?.id!==txId)throw Error('Lien introuvable.');await write(null);return;}
  if(linked||!matchingCashflowCredits(d,o,day,salaryCreditId).some(t=>t.id===txId))throw Error('Choisis une opération du même compte, montant et sens, non rapprochée et hors pochettes.');
- await r.setExpenseLink(txId,null,o.id);
+ await write(o.id);
 }
 export async function recordManualCredit(r:AlfredRepository,accountId:string,label:string,cents:number,date:string,today:string,id=newId('credit')){
  assertCivilDate(date);assertCivilDate(today);assertCents(cents);
@@ -110,7 +114,8 @@ export function portfolioOutlook(d:AlfredData,day:string,count:number,schedule?:
 export function monthlyAnalysis(d:AlfredData,month:string,accountId:string|null,day:string,pocketRules:Record<string,string>={},operationRules:Record<string,string>={},period?:ReturnType<typeof budgetPeriod>){
  const from=monthStart(month),to=monthEnd(month)<day?monthEnd(month):day;
  const ids=new Set(d.accounts.filter(a=>a.currency==='EUR'&&(accountId?a.id===accountId:!isSavingsAccount(a)&&!a.excludedFromBudget)).map(a=>a.id));
- const tx=d.transactions.filter(t=>ids.has(t.accountId)&&(period?inBudgetPeriod(period,t,day):t.date>=from&&t.date<=to)&&t.status==='booked');
+ operationRules={...operationRules,...pendingBudgetRules(d,day)};
+ const tx=budgetTransactions(d,day).filter(t=>ids.has(t.accountId)&&(period?inBudgetPeriod(period,t,day):t.date>=from&&t.date<=to)&&t.status==='booked');
  const out=new Map<string,number>(),categories=new Map<string,number>(),rules=new Map<string,number>();let income=0,expense=0,history=0;
  const plus=(map:Map<string,number>,key:string,n:number)=>map.set(key,assertCents((map.get(key)??0)+n));
  for(const t of tx){

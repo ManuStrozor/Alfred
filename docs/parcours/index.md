@@ -61,3 +61,6 @@ Budget : un seul encart (total global et donut par compte distincts), anneau fin
 
 
 **Delta 0.13.14 :** le bandeau des panneaux inférieurs est plus facile à saisir, sans interception des champs ni du scroll ; les alertes bancaires séparent réussite, avertissement et échec ; les opérations en attente sont modifiables et ignorables dans les récentes et le relevé, sans créer d’écriture comptable, avec report du classement sur une référence stable. Voir [interface](../interface.md), [opérations](../operations.md) et [banques](../banques.md).
+
+### 0.13.15
+Panneaux inférieurs sans croix, geste natif Android depuis la poignée ou le contenu au sommet, fermeture également par Retour/extérieure. Relevé et récentes unifiés pour BOOK/PDNG ; impact budgétaire immédiat des PDNG vérifiées sans double comptage. Voir [interface](../interface.md), [opérations](../operations.md), [budget](../budget.md).

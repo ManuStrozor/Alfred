@@ -43,6 +43,6 @@ test('identités provisoires stables par référence et isolées pour les observ
  snapshot=nextPendingSnapshot(snapshot,p([], '2027-04-04T10:00:00Z'));assert.equal(pendingEditForBooked(snapshot,reference,-100,'2027-04-04T10:00:00Z'),undefined);
 });
 test('le relevé et les récentes utilisent le même SwipeRow et FormPanel ; pas de paie provisoire',()=>{
- const src=read('JalonDeux.tsx');assert.match(src,/pendingRows.map\(pendingTransaction\)/);assert.match(src,/pending\?r.editPendingOperation/);assert.match(src,/if\(pending\)\{await r.editPendingOperation/);assert.match(src,/salaryEligible=!pending/);assert.match(src,/const boundary=pending\?undefined/);
- assert.doesNotMatch(src,/function PendingLine/);assert.match(src,/pendingRows=\{pendingRecent.slice/);
+ const src=read('JalonDeux.tsx');assert.match(src,/pendingRecent.map\(pendingTransaction\)/);assert.match(src,/pending\?r.editPendingOperation/);assert.match(src,/if\(pending\)\{await r.editPendingOperation/);assert.match(src,/salaryEligible=!pending/);assert.match(src,/const boundary=pending&&!pending.date\?null:paydayExpenseBoundary/);
+ assert.doesNotMatch(src,/function PendingLine/);assert.match(src,/pendingRows=\{pendingRecent\}/);
 });
