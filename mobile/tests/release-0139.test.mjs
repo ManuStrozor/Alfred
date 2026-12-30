@@ -63,5 +63,5 @@ test('entrée réelle : couleur de carte par compte actif, aucune fuite de confi
  assert.match(src,/comfortLevel\(accountDailyBudget\(data,comfortRow.account.id,day/);assert.match(src,/!prefs.hideAmounts\?comfortLevel/);
  assert.match(visual,/if\(!comfort\|\|hideAmounts\)return null/);assert.match(visual,/pointerEvents="none"/);assert.match(visual,/hideAmounts\?null:level/);assert.doesNotMatch(visual,/Animated|setInterval|requestAnimationFrame/);
  assert.match(src,/<BottomSheet title="Paliers de confort"/);assert.match(src,/saveAccountComfortThresholds/);assert.doesNotMatch(src,/weather\?\.icon|afterWeather\?\.icon/);
- const app=JSON.parse(read('app.json'));assert.equal(app.expo.version,'0.13.12');assert.equal(app.expo.android.versionCode,64);
+ const app=JSON.parse(read('app.json'));assert.equal(app.expo.version,'0.13.13');assert.equal(app.expo.android.versionCode,65);
 });

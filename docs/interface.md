@@ -79,3 +79,7 @@ Le panneau Rythme informe de la référence et de l’épargne neutralisée dans
 
 ### 0.13.12 — Pochettes et objectifs
 Ajout après la liste, nom et montant modifiables dans l’en-tête du panneau, bouton rouge de suppression confirmé. Fermeture par croix supérieure gauche, retour Android, dehors ou glissement de l’en-tête. Le brouillon n’est jamais enregistré à la fermeture.
+
+### 0.13.13 — Fermeture des panneaux (correctif)
+
+Le panneau partagé ne mélange plus les drivers natif/JS sur la même valeur animée : ouverture, fermeture et retour de glissement utilisent tous le driver natif. Le contrôleur [sheetMotion.ts](../mobile/src/design/sheetMotion.ts), indépendant de React Native, invalide les callbacks interrompus ou recouverts par une autre couche. Retour Android, croix, clic hors panneau et geste vers le bas partagent la fermeture ; glissement insuffisant/annulé revient à zéro. Fermeture sans enregistrement, doublons et couches non fermables protégés. Les messages ont une identité propre même si leurs titres coïncident. Les changements de pochettes 0.13.12 restent en place, données et Worker inchangés. Tests de cycle de vie avec driver simulé et vérification de l’adaptateur ; validation tactile Android physique à réaliser.

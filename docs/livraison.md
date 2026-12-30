@@ -35,3 +35,7 @@ Dernier run signé, source et tests dans [Décisions](decisions.md). Pour une no
 
 ### 0.13.12 — Pochettes et objectifs
 Version Android 0.13.12 (code64). Worker inchangé. Migration SQLite additive 12 ; tests de progression, migration et panneau.
+
+### 0.13.13 — Correctif fermeture des panneaux
+
+Android 0.13.13 (code65), Worker inchangé, aucune migration. Correctif du driver mélangé et du cycle de vie des panneaux ; tests dédiés `release-01313.test.mjs` (driver simulé et contrat de raccordement). Validation physique du retour, croix, extérieur et glissement requise sur APK signé.

@@ -1,6 +1,7 @@
 import React,{createContext,useContext,useEffect,useLayoutEffect,useRef,useState,useSyncExternalStore,type ReactNode} from 'react';
 import {ActivityIndicator,Animated,Modal,PanResponder,Easing} from 'react-native';
 import {createSheetStack} from './sheetStack';
+import {createSheetMotion,SHEET_NATIVE_DRIVER} from './sheetMotion';
 import {KeyboardScroll} from './KeyboardScroll';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {Text,View,Pressable,TextInput,usePresentation} from './nativeTheme';
@@ -8,6 +9,7 @@ import {Text,View,Pressable,TextInput,usePresentation} from './nativeTheme';
 export type AlertKind='notice'|'error'|'progress';
 type Choice={text:string;style?:'default'|'cancel'|'destructive';onPress?:()=>void;selected?:boolean};
 type Message={title:string;message:string;choices:Choice[];kind?:AlertKind};
+let nextMessageId=0;
 let present:((message:Message)=>void)|undefined;
 /** Active Android app's single choice/confirmation channel. Closing never
  * invokes a choice. Native permission/OS dialogs are unaffected. */
@@ -36,26 +38,36 @@ function SheetOutlet({store}:{store:ReturnType<typeof sheetStore>}){
  const top=entries.at(-1),dismiss=useRef<(()=>void)|null>(null);
  if(!top)return null;
  return <Modal transparent visible animationType="none" statusBarTranslucent navigationBarTranslucent onRequestClose={()=>dismiss.current?.()}>
-  <View style={{flex:1}}>{entries.map(e=><SheetLayer key={e.id} {...e} active={e.id===top.id} dismiss={dismiss}/>)}</View>
+  <View style={{flex:1}}>{entries.map(e=><SheetLayer key={e.id} {...e} active={e.id===top.id} isTop={()=>store.snapshot().at(-1)?.id===e.id} dismiss={dismiss}/>)}</View>
  </Modal>;
 }
-function SheetLayer({title,editableTitle,children,close,dismissible=true,active,dismiss}:SheetProps&{active:boolean;dismiss:React.RefObject<(()=>void)|null>}){
+function SheetLayer({title,editableTitle,children,close,dismissible=true,active,isTop,dismiss}:SheetProps&{active:boolean;isTop:()=>boolean;dismiss:React.RefObject<(()=>void)|null>}){
  const {reduceMotion}=usePresentation(),insets=useSafeAreaInsets(),offset=useRef(new Animated.Value(400)).current;
  const titleRef=useRef<React.ElementRef<typeof import('react-native').TextInput>>(null);
- const closing=useRef(false),latest=useRef({close,dismissible,reduceMotion});latest.current={close,dismissible,reduceMotion};
- const finish=()=>{if(!latest.current.dismissible||closing.current)return;closing.current=true;
-  Animated.timing(offset,{toValue:700,duration:latest.current.reduceMotion?0:170,easing:Easing.in(Easing.quad),useNativeDriver:false}).start(({finished})=>{if(finished)latest.current.close();else closing.current=false});};
- useEffect(()=>{if(!active)return;dismiss.current=finish;closing.current=false;
-  Animated.timing(offset,{toValue:0,duration:reduceMotion?0:230,easing:Easing.out(Easing.cubic),useNativeDriver:true}).start();
-  return ()=>{if(dismiss.current===finish)dismiss.current=null;};
- },[active,reduceMotion]);
+ const latest=useRef({close,dismissible,reduceMotion,isTop});latest.current={close,dismissible,reduceMotion,isTop};
+ const motionRef=useRef<ReturnType<typeof createSheetMotion>|null>(null);
+ if(!motionRef.current)motionRef.current=createSheetMotion({
+  stop:()=>offset.stopAnimation(),
+  move:y=>offset.setValue(y),
+  animate:(kind,complete)=>{
+   const reduced=latest.current.reduceMotion;
+   const animation=kind==='settle'&&!reduced
+    ?Animated.spring(offset,{toValue:0,useNativeDriver:SHEET_NATIVE_DRIVER})
+    :Animated.timing(offset,{toValue:kind==='close'?700:0,duration:reduced?0:kind==='close'?170:230,easing:kind==='close'?Easing.in(Easing.quad):Easing.out(Easing.cubic),useNativeDriver:SHEET_NATIVE_DRIVER});
+   animation.start(({finished})=>complete(finished));
+  },
+ },{isTop:()=>latest.current.isTop(),dismissible:()=>latest.current.dismissible,close:()=>latest.current.close()});
+ const motion=motionRef.current,finish=motion.dismiss;
+ useLayoutEffect(()=>{if(!active)return;dismiss.current=finish;motion.activate();
+  return ()=>{if(dismiss.current===finish)dismiss.current=null;motion.deactivate();};
+ },[active,dismiss,motion,finish]);
  const pan=useRef(PanResponder.create({
-  onMoveShouldSetPanResponderCapture:(_,g)=>latest.current.dismissible&&g.dy>8&&Math.abs(g.dy)>Math.abs(g.dx),
-  onPanResponderGrant:()=>{offset.stopAnimation();},
+  onMoveShouldSetPanResponderCapture:(_,g)=>motion.canDrag()&&g.dy>8&&Math.abs(g.dy)>Math.abs(g.dx),
+  onPanResponderGrant:motion.begin,
   onPanResponderTerminationRequest:()=>false,
-  onPanResponderMove:(_,g)=>offset.setValue(Math.max(0,g.dy)),
-  onPanResponderRelease:(_,g)=>{if(g.dy>80||g.dy>25&&g.vy>.9)finish();else Animated.spring(offset,{toValue:0,useNativeDriver:true}).start();},
-  onPanResponderTerminate:()=>Animated.spring(offset,{toValue:0,useNativeDriver:true}).start(),
+  onPanResponderMove:(_,g)=>motion.move(g.dy),
+  onPanResponderRelease:(_,g)=>motion.release(g.dy,g.vy),
+  onPanResponderTerminate:motion.cancel,
  })).current;
  return <View style={{position:'absolute',top:0,left:0,right:0,bottom:0,justifyContent:'flex-end',display:active?'flex':'none'}} accessibilityElementsHidden={!active} importantForAccessibility={active?'auto':'no-hide-descendants'}>
     <Pressable accessibilityRole="button" accessibilityLabel="Fermer le panneau" disabled={!dismissible} onPress={finish} style={{position:'absolute',top:0,left:0,right:0,bottom:0,backgroundColor:'rgba(0,0,0,0.58)'}}/>
@@ -82,12 +94,12 @@ export function AlertPanel({kind,message,close}:{kind:AlertKind;message:string;c
 }
 /** A single host arbitrates interactive choices over transient feedback. */
 export function AlfredMessageHost({feedback}:{feedback?:ReactNode}){
- const [dialog,setDialog]=useState<Message|null>(null),latch=useRef(false);
- useEffect(()=>{present=m=>{latch.current=false;setDialog(m);};return ()=>{present=undefined;};},[]);
+ const [dialog,setDialog]=useState<(Message&{id:number})|null>(null),current=useRef<number|null>(null);
+ useEffect(()=>{present=m=>{const id=++nextMessageId;current.current=id;setDialog({...m,id});};return ()=>{present=undefined;current.current=null;};},[]);
  if(!dialog)return <>{feedback}</>;
- const close=()=>{if(latch.current)return;latch.current=true;setDialog(null);};
- return <BottomSheet key={dialog.title} title={dialog.title} close={close}>
+ const close=()=>{if(current.current!==dialog.id)return;current.current=null;setDialog(null);};
+ return <BottomSheet key={dialog.id} title={dialog.title} close={close}>
   {!!dialog.message&&<Text style={{textAlign:'center',lineHeight:22}}>{dialog.message}</Text>}
-  {dialog.choices.filter(choice=>choice.style!=='cancel'||!!choice.onPress).map((choice,i)=><SheetButton key={i} text={choice.text} destructive={choice.style==='destructive'} selected={choice.selected} run={()=>{if(latch.current)return;close();choice.onPress?.();}}/>)}
+  {dialog.choices.filter(choice=>choice.style!=='cancel'||!!choice.onPress).map((choice,i)=><SheetButton key={i} text={choice.text} destructive={choice.style==='destructive'} selected={choice.selected} run={()=>{if(current.current!==dialog.id)return;close();choice.onPress?.();}}/>)}
  </BottomSheet>;
 }
