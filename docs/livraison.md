@@ -1,5 +1,7 @@
 # Qualité, compilation, signature et déploiement
 
+> **0.13.18 (code70)** — [Tests](../mobile/tests/release-01318.test.mjs) : largeur extérieure mesurée pour plusieurs formats Android, échelle des douze JPEG, opacités et points continus, retour/interruption, masquage, mouvements réduits, raccordement natif. Pas d’émulateur ni de capture d’APK dans le pipeline courant. Recette après signature : vérifier sur téléphone bords et arrondis, soleil circulaire, lisibilité du mois, fondu aller-retour des comptes, points immobiles, deux thèmes, longueurs différentes des pochettes. Worker inchangé.
+
 > **0.13.17 (code69)** — présentation et navigation uniquement, sans migration ni changement Worker. [Tests](../mobile/tests/release-01317.test.mjs) : hauteur long/court, calque météo par compte, séparateurs, titres et accès direct au panneau. Vérifier physiquement les transitions et le clavier, puis la signature protégée selon la procédure.
 
 > **0.13.16** : le seul pipeline Android courant de la branche est `enable-banking-cloudflare.yml`. Les workflows Android historiques restent consultables dans leurs anciens commits/branches ; signature protégée séparée inchangée. [Audit](audit-01316.md).

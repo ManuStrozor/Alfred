@@ -1,7 +1,8 @@
 import React from 'react';
-import {StyleSheet,Image,type ImageSourcePropType} from 'react-native';
+import {Animated,Image,type ImageSourcePropType} from 'react-native';
 import Svg,{Path,Line,Circle} from 'react-native-svg';
 import {View,usePresentation} from './nativeTheme';
+import {ATMOSPHERE_FRAME,SKY_RATIO,skyFrame,atmosphereRange} from './atmosphereGeometry';
 import {dialGeometry,type RhythmLevel,type ComfortLevel} from '../domain/budgetIndicators';
 
 export function RhythmGauge({level,size=34}:{level:RhythmLevel|null;size?:number}){
@@ -27,14 +28,20 @@ const atmosphere:Record<ComfortLevel,{dark:ImageSourcePropType;light:ImageSource
  'Soleil':{dark:require('../../assets/weather/sun-dark.jpg'),light:require('../../assets/weather/sun-light.jpg')},
  'Grand soleil':{dark:require('../../assets/weather/bright-sun-dark.jpg'),light:require('../../assets/weather/bright-sun-light.jpg')},
 };
-export function BudgetAtmosphere({comfort}:{comfort:ComfortLevel|null}){
- const {light,hideAmounts}=usePresentation();
- if(!comfort||hideAmounts)return null;
- const a=atmosphere[comfort];
- return <View style={[StyleSheet.absoluteFillObject,{borderRadius:20,overflow:'hidden'}]} pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants">
-  <Image source={light?a.light:a.dark} resizeMode="contain" fadeDuration={0} style={styles.sky} accessible={false}/>
+export function BudgetAtmosphere({levels,offset,pageWidth,cardWidth,activeIndex}:{levels:readonly (ComfortLevel|null)[];offset:Animated.Value;pageWidth:number;cardWidth:number;activeIndex:number}){
+ const {light,hideAmounts,reduceMotion}=usePresentation();
+ if(hideAmounts||!levels.some(Boolean))return null;
+ const frame=cardWidth>0?skyFrame(cardWidth):{position:'absolute' as const,top:0,left:0,width:'100%' as const,aspectRatio:SKY_RATIO};
+ const fixed=reduceMotion||pageWidth<=0||levels.length<2;
+ const selected=Math.max(0,Math.min(levels.length-1,activeIndex));
+ return <View style={[ATMOSPHERE_FRAME,{borderRadius:20,overflow:'hidden'}]} collapsable={false} pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants">
+  {levels.map((comfort,i)=>{
+   if(fixed&&i!==selected)return null;
+   const a=comfort?atmosphere[comfort]:null,range=atmosphereRange(i,pageWidth);
+   const opacity=!fixed&&range?offset.interpolate({...range,extrapolate:'clamp'}):1;
+   return <Animated.View key={i} style={[ATMOSPHERE_FRAME,{backgroundColor:light?'#eef0f4':'#191928',opacity}]} pointerEvents="none" collapsable={false}>
+    {a&&<Image source={light?a.light:a.dark} resizeMode="contain" fadeDuration={0} style={frame} accessible={false}/>}
+   </Animated.View>;
+  })}
  </View>;
 }
-const styles=StyleSheet.create({
- sky:{position:'absolute',top:0,alignSelf:'center',width:'100%',maxWidth:340*480/380,aspectRatio:480/380},
-});

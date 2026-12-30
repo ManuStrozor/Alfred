@@ -34,15 +34,15 @@ test('la fenêtre animée masque seulement au repos ; glissement et flèches par
  assert.match(c,/clearTimeout\(timer.current\)/);
  assert.match(c,/target.current\?\?page/);
 });
-test('décor de chaque compte attaché à son contenu, non interactif, image sans déformation',()=>{
+test('décor sans déformation, désormais fixe et progressif sur la carte entière',()=>{
  const j=read('JalonDeux.tsx'),c=read('src/design/AccountCarousel.tsx'),b=read('src/design/BudgetIndicators.tsx');
- assert.match(j,/renderBackground=\{id=><BudgetAtmosphere/);
+ assert.match(j,/<BudgetAtmosphere levels=\{levels\}/);
  assert.doesNotMatch(j,/homeComfort|setComfortScope/);
- assert.match(c,/renderBackground\?\.\(account.id\)/);
+ assert.doesNotMatch(c,/renderBackground/);
  assert.match(b,/resizeMode="contain"/);
- assert.match(b,/aspectRatio:480\/380/);
- assert.doesNotMatch(b,/resizeMode="stretch"/);
- assert.match(b,/if\(!comfort\|\|hideAmounts\)return null/);
+ assert.match(b,/skyFrame\(cardWidth\)/);
+ assert.doesNotMatch(b,/resizeMode="stretch"|maxWidth/);
+ assert.match(b,/if\(hideAmounts\|\|!levels.some\(Boolean\)\)return null/);
 });
 test('pochettes : séparateur seulement après une ligne ou avant ajout non vide ; titres centrés sans crayon',()=>{
  const j=read('JalonDeux.tsx'),list=j.slice(j.indexOf('function PocketList'),j.indexOf('function Expense(')),sheet=read('src/design/AlertPanel.tsx');

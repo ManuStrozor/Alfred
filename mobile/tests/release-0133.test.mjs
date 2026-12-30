@@ -42,7 +42,7 @@ test('Analyse keeps projection and the plans link; Budget removes redundant sync
  const outlook=source.slice(source.indexOf('function Outlook'),source.indexOf('function DisplaySettings'));
  assert.match(outlook,/portfolioOutlook\(data,day/);assert.match(outlook,/Gérer les revenus et dépenses prévus/);
  assert.doesNotMatch(outlook,/Hypothèses|setHelp/);
- const card=source.slice(source.indexOf('<View style={s.budgetCard}>'),source.indexOf('>Mes comptes</Text>'));
+ const card=source.slice(source.indexOf('function BudgetDonut(props'),source.indexOf('function DailyBudgetCard'));
  assert.doesNotMatch(card,/label="Synchroniser"|refresh\(true\)/);
  assert.match(source,/onAlfredPull=\{e=>\{if\(e.nativeEvent.phase==='release'&&e.nativeEvent.armed\)/);
  assert.match(source,/accessibilityActions=\{\[\{name:"refresh"/);

@@ -3,6 +3,7 @@ import {KeyboardScroll} from './src/design/KeyboardScroll';
 import {AlertPanel,AlfredMessageHost,AlfredSheets,BottomSheet,showAlfredMessage} from './src/design/AlertPanel';
 import {ringSegments,ringHit} from './src/design/chartRing';
 import {AccountCarousel} from './src/design/AccountCarousel';
+import {carouselIndex} from './src/design/carouselGeometry';
 import {cardSurface} from './src/design/cardSurface';
 import {BudgetAtmosphere,RhythmGauge} from './src/design/BudgetIndicators';
 import {rhythmLevel,comfortLevel,RHYTHM_LEVELS,COMFORT_LEVELS,DEFAULT_COMFORT_THRESHOLDS,validComfortThresholds} from './src/domain/budgetIndicators';
@@ -37,7 +38,7 @@ import { quinzaineStart } from './src/domain/interest';
 import { bookTransfer, eraseTransfer, previewTransfer } from './src/data/bookedTransfers';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Constants from 'expo-constants';
-import { Switch, AppState, BackHandler, Keyboard, Platform, ScrollView, StyleSheet,useColorScheme } from 'react-native';
+import { Animated, Switch, AppState, BackHandler, Keyboard, Platform, ScrollView, StyleSheet,useColorScheme } from 'react-native';
 import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg,{Path,Rect,Line,Circle} from 'react-native-svg';
 import { StatusBar } from 'expo-status-bar';
@@ -591,10 +592,19 @@ function BudgetDonutPage({data,day,prefs,scope,weather}:{data:AlfredData;day:str
  </>}
  </View>;
 }
-function BudgetDonut(props:{data:AlfredData;day:string;prefs:BudgetPrefs;save:Save;saving:boolean}){
- const rows=monthlyBudgetPortfolio(props.data,props.day,euroPortfolio(props.data,props.day,props.prefs.paydaySchedule)).rows;
- const scopes=rows.map(r=>({id:r.account.id,name:r.account.name}));
- return <AccountCarousel scopes={scopes} initialId={props.prefs.mainAccountId} renderBackground={id=><BudgetAtmosphere comfort={props.prefs.hideAmounts?null:comfortLevel(accountDailyBudget(props.data,id,props.day,0,props.prefs.paydaySchedule,props.prefs.weatherThresholds).margin,accountComfortThresholds(props.prefs,id))}/> } renderPage={id=>{const row=rows.find(r=>r.account.id===id);return row?<BudgetDonutPage {...props} scope={id} weather={<DailyBudgetCard row={row} {...props}/>}/>:null;}}/>;
+function BudgetDonut(props:{data:AlfredData;day:string;prefs:BudgetPrefs;save:Save;saving:boolean;monthLabel:string;portfolio:ReturnType<typeof monthlyBudgetPortfolio>}){
+ const {data,day,prefs,monthLabel,portfolio}=props,budgetRows=portfolio.rows;
+ const scopes=budgetRows.map(r=>({id:r.account.id,name:r.account.name})),ids=scopes.map(s=>s.id);
+ const offset=useRef(new Animated.Value(0)).current,[pageWidth,setPageWidth]=useState(0),[cardWidth,setCardWidth]=useState(0),[active,setActive]=useState<string|undefined>(undefined);
+ const activeIndex=carouselIndex(ids,active??prefs.mainAccountId);
+ const levels=ids.map(id=>prefs.hideAmounts?null:comfortLevel(accountDailyBudget(data,id,day,0,prefs.paydaySchedule,prefs.weatherThresholds).margin,accountComfortThresholds(prefs,id)));
+ return <View style={s.budgetCard} onLayout={e=>setCardWidth(e.nativeEvent.layout.width)}>
+  <BudgetAtmosphere levels={levels} offset={offset} pageWidth={pageWidth} cardWidth={cardWidth} activeIndex={activeIndex}/>
+  <Text accessibilityRole="header" style={s.budgetMonth}>{monthLabel}</Text>
+  <AccountCarousel scopes={scopes} initialId={props.prefs.mainAccountId} motionOffset={offset} onViewport={setPageWidth} onActive={setActive} renderPage={id=>{const row=budgetRows.find(r=>r.account.id===id);return row?<BudgetDonutPage {...props} scope={id} weather={<DailyBudgetCard row={row} {...props}/>}/>:null;}}/>
+         {(budgetRows.length!==1||prefs.hideAmounts)&&<View style={[s.row,s.budgetTotals]}><Text style={s.label}>Budget disponible · Tous les comptes</Text><Text style={[s.amount,!prefs.hideAmounts&&portfolio.available<0&&{color:'#f87171'}]}>{formatEUR(portfolio.available)}</Text></View>}
+         <View style={s.row}><Text style={s.heroSub}>{portfolio.effectiveReal!==portfolio.real?'Solde après opérations':'Solde'+(budgetRows.length>1?' total':'')} · {formatEUR(portfolio.effectiveReal)}</Text><Text style={s.heroSub}>Réservé{budgetRows.length>1?' total':''} · {formatEUR(portfolio.reserved)}</Text></View>
+  </View>;
 }
 function DailyBudgetCard({row,data,day,prefs,save,saving}:Shared&{prefs:BudgetPrefs}){
  const id=row.account.id,v=accountDailyBudget(data,id,day,prefs.dailyGoalEuros*100,prefs.paydaySchedule,prefs.weatherThresholds,prefs.operationRules),unit=accountRhythm(prefs,id),isPay=data.salary?.accountId===id;
@@ -929,12 +939,7 @@ function Screen() {
     <KeyboardScroll ref={scroll} style={{flex:1}} contentContainerStyle={[s.page,{paddingBottom:keyboardOpen?24:navHeight+34+insets.bottom}]} keyboardShouldPersistTaps="handled" overScrollMode="never" bounces={false}
       accessibilityActions={[{name:"refresh",label:"Synchroniser les comptes bancaires"}]} onAccessibilityAction={e=>{if(e.nativeEvent.actionName==="refresh"&&!saving)void refresh(true)}}>
       {!data&&(!lastError&&!error?<Text>Ouverture…</Text>:<View style={s.card}><Text accessibilityRole="alert">{error||lastError}</Text><Link label="Réessayer" disabled={saving} run={()=>{void (async()=>{try{if(!repo.current)install(await openLiveRepository());await refresh()}catch(e){setError(e instanceof Error?e.message:'Impossible d’ouvrir le stockage local. Ferme et rouvre Alfred.')}})()}}/></View>)}
-      {section==='home'&&data&&portfolio&&<><View style={s.budgetCard}>
-         <Text accessibilityRole="header" style={s.budgetMonth}>{monthLabel}</Text>
- <BudgetDonut data={data} day={day} prefs={prefs} save={save} saving={saving}/>
-         {(budgetRows.length!==1||prefs.hideAmounts)&&<View style={[s.row,s.budgetTotals]}><Text style={s.label}>Budget disponible · Tous les comptes</Text><Text style={[s.amount,!prefs.hideAmounts&&portfolio.available<0&&{color:'#f87171'}]}>{formatEUR(portfolio.available)}</Text></View>}
-         <View style={s.row}><Text style={s.heroSub}>{portfolio.effectiveReal!==portfolio.real?'Solde après opérations':'Solde'+(budgetRows.length>1?' total':'')} · {formatEUR(portfolio.effectiveReal)}</Text><Text style={s.heroSub}>Réservé{budgetRows.length>1?' total':''} · {formatEUR(portfolio.reserved)}</Text></View>
- </View><View style={{gap:8}}><Text accessibilityRole="header" style={s.homeSectionTitle}>Mes comptes</Text><View style={s.card}>
+      {section==='home'&&data&&portfolio&&<><BudgetDonut data={data} day={day} prefs={prefs} save={save} saving={saving} monthLabel={monthLabel} portfolio={portfolio}/><View style={{gap:8}}><Text accessibilityRole="header" style={s.homeSectionTitle}>Mes comptes</Text><View style={s.card}>
           {!rows.length&&<Text style={s.note}>Connecte ta banque pour commencer.</Text>}
           {checkingRows.filter(x=>!(prefs.hiddenAccountIds??[]).includes(x.account.id)).map(x=><Pressable key={x.account.id} accessibilityRole="button" onPress={()=>setAccountSheetId(x.account.id)} style={s.txLine}><BankLogo institution={x.account.id.startsWith('eb:')?x.account.institution:undefined} brands={bankBrands}/><View style={{flex:1,minWidth:0}}><Text style={s.label}>{x.account.name}</Text>{pocketSubtitle(x.view.pockets)&&<Text style={s.muted}>{pocketSubtitle(x.view.pockets)}</Text>}{x.account.excludedFromBudget&&<Text style={s.muted}>{data.bankBalanceReferences?.[x.account.id]?.balanceType==='OTHR'?'Solde bancaire · hors budget':'Hors budget'}</Text>}</View><Text style={s.amount}>{formatEUR(data.bankBalanceReferences?.[x.account.id]?.balanceType==='OTHR'?x.view.real:x.view.unallocatedCents)}</Text><Text>›</Text></Pressable>)}
           {!!savingsRows.length&&<><View style={s.row}><Text style={s.cardTitle}>Épargne réelle</Text><Text style={s.amount}>{formatEUR(displayedSavings)}</Text></View>{savingsRows.filter(x=>!duplicateSavings.has(x.account.id)&&!(prefs.hiddenAccountIds??[]).includes(x.account.id)).map(x=><Pressable key={x.account.id} accessibilityRole="button" onPress={()=>setAccountSheetId(x.account.id)} style={s.txLine}><BankLogo institution={x.account.id.startsWith('eb:')?x.account.institution:undefined} brands={bankBrands}/><Text style={{flex:1}}>{x.account.name}{data.bankBalanceReferences?.[x.account.id]?.balanceType==='OTHR'?' · hors total':''}</Text><Text style={s.amount}>{formatEUR(x.view.real)}</Text><Text>›</Text></Pressable>)}</>}

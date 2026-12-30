@@ -1,5 +1,7 @@
 # Pochettes, estimation, analyse et prévisions
 
+> **Delta 0.13.18** — Les points de pagination restent fixes ; le point actif suit le déplacement horizontal, sans changement de la hauteur stabilisée pendant le geste.
+
 > **Delta 0.13.17** — La fenêtre horizontale réserve la hauteur maximale durant la transition compte long → compte vide ou inverse, puis s’adapte à la page finale. Les flèches et les mouvements réduits restent disponibles. Les traits séparent les pochettes consécutives et la dernière de l’ajout, jamais avant la première ni dans l’état vide. Le nom éditable centré s’édite directement, sans crayon.
 
 > **Delta 0.13.7** — Pochettes deuxième onglet, carrousel natif par compte courant (principal ou contexte), gestes réservés aux lignes, aucun sélecteur redondant ; Estimer déplacé dans Outils du menu.

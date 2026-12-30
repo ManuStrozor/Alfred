@@ -37,10 +37,10 @@ test('fonds statiques par niveau de confort avec masque de confidentialité et c
   assert.ok(line,level);
   for(const theme of ['dark','light'])assert.ok(line.includes(theme+":require('../../assets/weather/"+skies[i]+"-"+theme+".jpg')"));
  });
- assert.match(source,/if\(!comfort\|\|hideAmounts\)return null/);
+ assert.match(source,/if\(hideAmounts\|\|!levels.some\(Boolean\)\)return null/);
  assert.match(source,/source=\{light\?a.light:a.dark\}/);
  assert.match(source,/pointerEvents="none" accessible=\{false\} importantForAccessibility="no-hide-descendants"/);
- assert.match(source,/fadeDuration=\{0\}/);assert.match(source,/aspectRatio:480\/380/);
- assert.doesNotMatch(source,/https?:\/\/|Animated|setInterval|requestAnimationFrame/);
- assert.match(read('JalonDeux.tsx'),/renderBackground=\{id=><BudgetAtmosphere/);
+ assert.match(source,/fadeDuration=\{0\}/);assert.match(source,/skyFrame\(cardWidth\)/);
+ assert.doesNotMatch(source,/https?:\/\/|setInterval|requestAnimationFrame/);
+ assert.match(read('JalonDeux.tsx'),/<BudgetAtmosphere levels=\{levels\}/);
 });

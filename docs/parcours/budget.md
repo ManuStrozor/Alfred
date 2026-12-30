@@ -1,5 +1,7 @@
 # Budget, paie, météo et répartition
 
+> **Delta 0.13.18** — Le décor n’est plus entraîné par la page : il est fixé à la carte extérieure, aux quatre bords, et les opacités suivent l’offset natif du carrousel. Les points de pagination ne bougent pas, seul le point actif glisse. Proportions 480:380 et confidentialité conservées.
+
 > **Delta 0.13.17** — Chaque page du Budget contient son propre décor météo ; les images à ratio natif 480:380 ne se déforment plus et suivent le défilement horizontal. Le carrousel conserve une hauteur suffisante pendant la transition, puis l’ajuste en douceur. La lecture financière n’est pas changée. La confidentialité masque le décor.
 
 > **Delta 0.13.7** — BUD-05 : deux niveaux du donut maximum, toucher une catégorie/pochette ouvre le détail des parts d'opérations et réserves en panneau. Centre retour direct, petites cibles élargies dans la couronne invisible, tailles exactes. Carrousel commun natif.
