@@ -12,7 +12,7 @@ test('recurrences are all detected and can be paginated within each account',()=
  assert.equal(suggestions.filter(x=>x.example.accountId==='A').length,15);
  assert.ok(suggestions.every(x=>x.count===2));
  const screen=read('JalonDeux.tsx'),page=screen.slice(screen.indexOf('function MatchingPage'),screen.indexOf('function OperationRows'));
- assert.match(page,/Récurrences repérées · \{suggestions.length\}/);
+ assert.match(page,/\{suggestions.length\} récurrence/);
  assert.match(page,/suggestions\.slice\(0,suggestionLimit\)/);
  assert.match(page,/suggestions.length>suggestionLimit&&<Link label="Afficher plus"/);
  assert.match(page,/setSuggestionLimit\(n=>n\+12\)/);
@@ -23,7 +23,7 @@ test('Budget and full statement share the same operation bottom panel, no isolat
  const source=read('JalonDeux.tsx');
  const rows=source.slice(source.indexOf('function OperationRows'),source.indexOf('function History(props'));
  const history=source.slice(source.indexOf('function History(props'),source.indexOf('function PayPeriod'));
- const home=source.slice(source.indexOf('>Transactions récentes</Text>'),source.indexOf("{/* Keep the same banking component"));
+ const home=source.slice(source.indexOf('<AccountCard title="Transactions récentes"'),source.indexOf("{/* Keep the same banking component"));
  assert.doesNotMatch(rows,/<SwipeRow/);assert.match(rows,/onPress=\{\(\)=>setEditing\(t.id\)\}/);
  assert.match(source,/markCustomMovement\(tx.id,!ignored\)/);
  assert.match(rows,/<HistoryRow/);assert.match(source,/<SalaryCredit tx=\{tx\}/);
@@ -32,8 +32,8 @@ test('Budget and full statement share the same operation bottom panel, no isolat
  assert.match(history,/pendingRows=\{pendingInScope\}/);
  assert.match(history,/label="Rechercher"/);assert.match(history,/label="Filtres"/);
  assert.match(home,/<OperationRows rows=\{budgetRows\}[^\n]*txs=/);
- assert.match(home,/txs=\{recentOperations.slice\(0,prefs.transLimit\?\?5\)\}/);
- assert.match(home,/onPress=\{\(\)=>navigate\('operations',null\)\}[^\n]*>Tout afficher<\/Text>/);
+ assert.match(home,/txs=\{txs.slice\(0,prefs.transLimit\?\?5\)\}/);
+ assert.match(home,/<Link label="Tout afficher" run=\{\(\)=>navigate\('operations',id\)\}/);
  assert.doesNotMatch(source,/Tout le relevé|Opération sélectionnée|initialTx|setFocused/);
 });
 

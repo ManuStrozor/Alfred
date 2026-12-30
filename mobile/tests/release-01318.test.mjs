@@ -79,8 +79,8 @@ test('pagination centrée, rail immobile et point actif continu : aucun saut au 
 test('raccordement réel RN : dimensions extérieures et un seul offset natif pour fond fixe et pagination',()=>{
  const j=read('JalonDeux.tsx'),c=read('src/design/AccountCarousel.tsx'),b=read('src/design/BudgetIndicators.tsx');
  const card=j.slice(j.indexOf('function BudgetDonut(props'),j.indexOf('function DailyBudgetCard'));
- assert.match(card,/<View style=\{s.budgetCard\} onLayout=\{e=>setCardWidth\(e.nativeEvent.layout.width\)\}/);
- assert.ok(card.indexOf('<BudgetAtmosphere')<card.indexOf('<Text accessibilityRole="header"'));
+ assert.match(card,/<Card onLayout=\{e=>setCardWidth\(e.nativeEvent.layout.width\)\}/);
+ assert.ok(card.indexOf('<BudgetAtmosphere')<card.indexOf('<CardTitle>'));
  assert.ok(card.indexOf('<BudgetAtmosphere')<card.indexOf('<AccountCarousel'));
  assert.match(card,/cardWidth=\{cardWidth\}/);
  assert.match(card,/offset=\{offset\}/);assert.match(card,/motionOffset=\{offset\}/);
@@ -96,6 +96,6 @@ test('raccordement réel RN : dimensions extérieures et un seul offset natif po
  assert.match(c,/transform:\[\{translateX:dotPosition\}\]/);
  assert.match(c,/scopes.length>1&&<View pointerEvents="none"/);
  const record=c.slice(c.indexOf('const record='),c.indexOf('if(!scopes.length)return null'));
- assert.doesNotMatch(record,/set[A-Z]|setState/);
+ assert.doesNotMatch(record.split('useEffect(()=>sync?.subscribe')[0],/set[A-Z]|setState/);
  assert.equal((j.match(/<AccountCarousel/g)||[]).length,2);
 });

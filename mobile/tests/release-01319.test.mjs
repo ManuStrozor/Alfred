@@ -44,12 +44,12 @@ test('le rendu des graphiques et des indicateurs de confort et rythme reste ind�
  assert.doesNotMatch(from('BudgetDonut(props','DailyBudgetCard'),/hideAmounts/);
  assert.match(from('DailyBudgetCard','WeatherSettings'),/Ratio : /);
  assert.match(from('DailyBudgetCard','WeatherSettings'),/RhythmGauge level=\{pace\}/);
- assert.match(from('ExpenseEstimator','ChartRing'),/RhythmGauge|Rythme/);
+ assert.match(from('ExpenseEstimator','BudgetDonutPage'),/RhythmGauge|Rythme/);
  assert.doesNotMatch(b,/hideAmounts/);
  assert.match(b,/shown=level/);
- assert.match(j,/<Progress amount=\{g.saved\}/);assert.match(j,/<Progress amount=\{goal\?goal.saved/);assert.doesNotMatch(from('Progress','confirmAction'),/hidden|hideAmounts/);
+ assert.match(j,/<Progress amount=\{g.saved\}/);assert.match(j,/<Progress amount=\{goal\?goal.saved/);assert.doesNotMatch(read('src/design/Charts.tsx'),/hidden|hideAmounts/);
  assert.match(j,/\{!!projected.length&&<ForecastChart/);
- assert.match(j,/<View style=\{\{height:6,borderRadius:5,backgroundColor:'#292843',overflow:'hidden'\}\}/);
+ assert.match(j,/<Progress amount=\{x.cents\} total=\{a.expense\}/);
  assert.match(j,/formatEUR\(x.cents\)/);
 });
 test('tous les formulaires actifs distinguent montants explicites de taux et durées',()=>{
@@ -59,8 +59,8 @@ test('tous les formulaires actifs distinguent montants explicites de taux et dur
  assert.equal(financial.length,11);
  for(const [,label,props] of financial)assert.match(props,/\bmonetary\b/,label);
  for(const [,label,props] of fields.filter(m=>/Nombre de mois|Taux annuel|\(%\)/.test(m[1])))assert.doesNotMatch(props,/\bmonetary\b/,label);
- assert.match(j,/<TextInput monetary ref=\{input\}/);
- assert.match(j,/monetary=\{monetary\} keyboardType=\{numeric/);
+ assert.match(read('src/design/components.tsx'),/<TextInput monetary accessibilityLabel=\{label\}/);
+ assert.match(read('src/design/components.tsx'),/monetary=\{monetary\} keyboardType=\{numeric/);
  const n=read('src/design/nativeTheme.tsx');
  assert.match(n,/\{\.\.\.p\} \{\.\.\.accessible\(p,mode.hideAmounts\)\} secureTextEntry=\{privacy.secureTextEntry\}/);
  assert.match(n,/privacy.masked\?\{text:'Montant masqué'\}/);
@@ -73,9 +73,9 @@ test('tous les formulaires actifs distinguent montants explicites de taux et dur
 test('toutes les surfaces montants, erreurs et labels accessibles suivent le filtre central',()=>{
  const j=read('JalonDeux.tsx'),n=read('src/design/nativeTheme.tsx'),a=read('src/design/AlertPanel.tsx');
  for(const name of ['Figures','PocketDetails','HistoryRow','OperationRows','ExpenseEstimator','ChartRing','DailyBudgetCard','AccountDetails','MonthlyAnalysis','Outlook']){
-  const start=j.indexOf('function '+name);assert.ok(start>=0,name);
-  const end=j.indexOf('\nfunction ',start+1);
-  assert.match(j.slice(start,end<0?undefined:end),/formatEUR\(/,name);
+  const source=name==='ChartRing'?read('src/design/Charts.tsx'):j;const start=source.indexOf('function '+name);assert.ok(start>=0,name);
+  const end=source.indexOf('\nfunction ',start+1);
+  assert.match(source.slice(start,end<0?undefined:end),/formatEUR\(/,name);
  }
  assert.match(j,/accessibilityLabel=\{x.label\+' · '\+formatEUR\(x.amount\)\}/);
  assert.match(j,/prefs.hideAmounts\?maskMoneyText\(lastError\):lastError/);

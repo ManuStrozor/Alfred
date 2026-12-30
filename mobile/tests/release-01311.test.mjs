@@ -75,9 +75,9 @@ test('entrée Android : une seule création et panneau commun direct, confirmati
  assert.equal((list.match(/label="＋ Ajouter"/g)||[]).length,1);
  assert.match(list,/onPress=\{\(\)=>open\(p.id\)\}/);
  assert.doesNotMatch(list,/setDetail|▾|▴|PocketRule|<FormPanel/);
- assert.match(list,/<PocketEditor/);assert.match(list,/<SwipeRow/);
+ assert.match(list,/<PocketEditor/);assert.doesNotMatch(list,/<SwipeRow/);assert.match(list,/<ListRow/);
  assert.match(editor,/<FormPanel/);assert.match(src,/<PocketDetails/);assert.match(editor,/<GoalForm/);assert.match(editor,/<PocketForm/);
  assert.match(editor,/display:confirm\?'none':'flex'/);assert.match(editor,/Confirmer la suppression/);
  assert.match(src,/accountDailyBudget\(data,id,day,prefs.dailyGoalEuros\*100,prefs.paydaySchedule,prefs.weatherThresholds,prefs.operationRules\)/);
- const app=JSON.parse(readFileSync(new URL('../app.json',import.meta.url),'utf8'));assert.equal(app.expo.version,'0.13.19');assert.equal(app.expo.android.versionCode,71);
+ const app=JSON.parse(readFileSync(new URL('../app.json',import.meta.url),'utf8'));assert.equal(app.expo.version,'0.14.0');assert.equal(app.expo.android.versionCode,72);
 });

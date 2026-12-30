@@ -2,7 +2,7 @@ import React,{createContext,useContext,type ReactNode} from 'react';
 import {Text as NativeText,TextInput as NativeInput,View as NativeView,Pressable as NativePressable,StyleSheet,type TextProps,type TextInputProps,type ViewProps,type PressableProps} from 'react-native';
 import {InputFocusContext} from './KeyboardScroll';
 import {maskMoneyText,displayMoneyText,monetaryInputPrivacy} from './privacy';
-type ThemeValue={light:boolean;hideAmounts:boolean;reduceMotion?:boolean};
+type ThemeValue={light:boolean;hideAmounts:boolean;reduceMotion?:boolean;cardShadows?:boolean};
 const Theme=createContext<ThemeValue>({light:false,hideAmounts:false});
 export const usePresentation=()=>useContext(Theme);
 function masked(children:ReactNode):ReactNode{

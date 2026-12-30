@@ -7,8 +7,8 @@ const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
 test('Accueil sans titre, mois du cycle dans la carte et autres pages avec titre seulement',()=>{
  const src=read('JalonDeux.tsx'),home=src.slice(src.indexOf('function BudgetDonut(props'),src.indexOf('function DailyBudgetCard'));
  assert.doesNotMatch(src,/>ALFRED<|section==='home'&&<View style=\{s.header\}/);
- assert.match(src,/section!=='home'&&<View style=\{s.header\}/);
- assert.match(home,/s\.budgetCard/);assert.match(home,/s\.budgetMonth\}>\{monthLabel\}/);
+ assert.match(src,/section!=='home'&&<PageHeader/);
+ assert.match(home,/<Card onLayout/);assert.match(home,/<CardTitle>\{monthLabel\}/);
  assert.match(src,/budgetMonthLabel\(day,dailyBudget\(data,dailyRow.account.id,day,0,prefs.paydaySchedule\).payday\)/);
  assert.equal((src.match(/<BudgetDonut /g)||[]).length,1);
 });
@@ -28,9 +28,9 @@ test('anneau du compte, total portefeuille distinct, détails et météo sans ch
 });
 
 test('Les actions d’origine et la limite de récentes sont conservées sous la présentation compacte',()=>{
- const src=read('JalonDeux.tsx');assert.match(src,/s.homeSectionTitle\}>Mes comptes/);assert.match(src,/s.homeSectionTitle\}>Transactions récentes/);
- assert.match(src,/pocketSubtitle\(x.view.pockets\)/);assert.match(src,/prefs.transLimit\?\?5/);assert.match(src,/onPress=\{\(\)=>navigate\('operations',null\)\}[^\n]*>Tout afficher<\/Text>/);
+ const src=read('JalonDeux.tsx');assert.match(src,/<Card title="Mes comptes"/);assert.match(src,/<AccountCard title="Transactions récentes"/);
+ assert.match(src,/pocketSubtitle\(x.view.pockets\)/);assert.match(src,/prefs.transLimit\?\?5/);assert.match(src,/<Link label="Tout afficher" run=\{\(\)=>navigate\('operations',id\)\}/);
  assert.match(src,/<View style=\{s.homeRowIcon\}/);assert.match(src,/markCustomMovement\(tx.id,!ignored\)/);
  assert.match(src,/prefs.hideNavLabels/);
- const app=JSON.parse(read('app.json'));assert.equal(app.expo.version,'0.13.19');assert.equal(app.expo.android.versionCode,71);
+ const app=JSON.parse(read('app.json'));assert.equal(app.expo.version,'0.14.0');assert.equal(app.expo.android.versionCode,72);
 });

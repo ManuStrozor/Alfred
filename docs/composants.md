@@ -1,0 +1,23 @@
+# Architecture de présentation Android 0.14.0
+
+Point d’entrée : `mobile/jalon2.js` → `JalonDeux.tsx`. Le moteur financier, les écritures et les migrations, le Worker et les protocoles bancaires sont indépendants de la présentation. Une carte ne calcule ni ne modifie les données.
+
+## Carte des pages
+
+- **Budget** : cycle et donut (comptes), Mes comptes (liste), Transactions récentes (comptes synchronisés au donut ; Tout afficher ouvre le compte).
+- **Pochettes** : liste par compte, panneau de détail/édition/suppression, ajout en fin de liste.
+- **Analyse** : Synthèse du cycle (compte, période indépendante) + Prévisionnel (compte synchronisé, courbe et liste) → Prévisions (revenus et dépenses prévus, données historiques conditionnelles).
+- **Menu** : Mon budget → Opérations, Règles et vérifications → Identité bancaire, Classement automatique (règles, récurrences, éventuels cas à vérifier), Déplacements internes. Outils → Estimer. Organisation → Réglages du budget, Rythme et confort, Connexions bancaires, Paramètres.
+
+Les pages secondaires restent accessibles par le retour Android et les onglets ; aucun lien Retour en haut à droite. Les comptes sont modifiables depuis Mes comptes. Les formulaires restent dans le panneau inférieur ; aucune action financière au simple glissement.
+
+## Contrats de composants
+
+- [components.tsx](../mobile/src/design/components.tsx) : Card (titre intérieur centré facultatif, surface commune, ombre optionnelle en paramètres), List et ListRow (espacement et zone tactile, sans séparateurs), EmptyState, Button/Link (action remplie vs consultation centrée non soulignée), Field, InlineAmount, SearchField, Radio, Toggle, IconAction, PageHeader.
+- [AccountCarousel](../mobile/src/design/AccountCarousel.tsx) et [carouselSync](../mobile/src/design/carouselSync.ts) : pagination native, dimensions indépendantes, coordonnées fractionnelles par identifiant de compte, propriétaire unique du geste ; aucune boucle de rétroaction. Les cartes d’une même page partagent le bus ; le cycle est un axe distinct. Le décor Budget et les points suivent l'offset.
+- [AlertPanel](../mobile/src/design/AlertPanel.tsx) : une pile de panneaux, une seule modale, actions et confirmations unifiées, titre éditable compact, clavier et gestes natifs conservés.
+- [Charts](../mobile/src/design/Charts.tsx), [BudgetIndicators](../mobile/src/design/BudgetIndicators.tsx) : anneau, courbe, progression, jauge et décor, indépendants du calcul.
+- [nativeTheme](../mobile/src/design/nativeTheme.tsx) et [uiProfile](../mobile/src/design/uiProfile.ts) : thèmes, masquage strict des valeurs, mouvements réduits, ombres opt-in. Anciennes préférences lisibles.
+- [DateSelector](../mobile/src/design/DateSelector.tsx), [KeyboardScroll](../mobile/src/design/KeyboardScroll.tsx), [PullSurface](../mobile/src/design/PullSurface.tsx) : dates adaptées, focus et synchronisation bancaire explicite.
+
+Validation CI : tests de coordonnées de pagination, changement de propriétaire, préférences compatibles, points d’entrée et invariants financiers. Les gestes, le rendu des cartes et TalkBack doivent encore être vérifiés sur un appareil Android ; les assertions de code ne sont pas un test de rendu.

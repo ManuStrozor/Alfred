@@ -2,15 +2,17 @@ import React,{createContext,useEffect,useLayoutEffect,useRef,useState,useContext
 import {Animated,Easing,ScrollView,useWindowDimensions,type NativeSyntheticEvent,type NativeScrollEvent} from 'react-native';
 import {View,Text,Pressable,usePresentation} from './nativeTheme';
 import {pageIndex,carouselIndex,carouselHeight,alignedPage,PAGINATION_DOT,PAGINATION_STEP,paginationWidth,paginationRange} from './carouselGeometry';
+import {frameAt,framePosition,type CarouselSync} from './carouselSync';
 type Scope={id:string;name:string};
 // Pocket rows own their horizontal gesture; the account heading and card
 // background remain available for native paging.
 const RowGestureContext=createContext<(active:boolean)=>void>(()=>{});
 export const useCarouselRowGesture=()=>useContext(RowGestureContext);
 
-export function AccountCarousel({scopes,initialId,onPick,renderPage,motionOffset,onViewport,onActive}:{scopes:Scope[];initialId?:string|null;onPick?:(id:string)=>void;renderPage:(id:string)=>ReactNode;motionOffset?:Animated.Value;onViewport?:(width:number)=>void;onActive?:(id:string|undefined)=>void}){
+export function AccountCarousel({scopes,initialId,onPick,renderPage,motionOffset,onViewport,onActive,sync}:{scopes:Scope[];initialId?:string|null;onPick?:(id:string)=>void;renderPage:(id:string)=>ReactNode;motionOffset?:Animated.Value;onViewport?:(width:number)=>void;onActive?:(id:string|undefined)=>void;sync?:CarouselSync}){
  const {reduceMotion}=usePresentation(),{fontScale}=useWindowDimensions(),headerHeight=Math.max(44,Math.ceil(46*fontScale)),ids=scopes.map(s=>s.id),identity=JSON.stringify(ids);
  const [width,setWidth]=useState(0),[chosen,setChosen]=useState(()=>scopes[carouselIndex(ids,initialId)]?.id),[rowOwns,setRowOwns]=useState(false),[heights,setHeights]=useState<Record<string,number>>({});
+ const owner=useRef({}).current;
  const localOffset=useRef(new Animated.Value(0)).current,scrollX=motionOffset??localOffset;
  const scroll=useRef<ScrollView>(null),offsetKey=useRef(''),latest=useRef(chosen),height=useRef(new Animated.Value(0)).current;
  const busy=useRef(false),dragging=useRef(false),target=useRef<number|null>(null),position=useRef(0),timer=useRef<ReturnType<typeof setTimeout>|null>(null),sized=useRef(false);
@@ -34,13 +36,14 @@ export function AccountCarousel({scopes,initialId,onPick,renderPage,motionOffset
   if(alignedPage(x,o.width,o.ids.length)===null||Math.abs(position.current-index*o.width)>1)scroll.current?.scrollTo({x:index*o.width,animated:false});
   busy.current=false;target.current=null;position.current=index*o.width;scrollX.setValue(position.current);
   if(latest.current!==id){latest.current=id;setChosen(id);o.onPick?.(id);}
-  setRowOwns(false);
+  setRowOwns(false);sync?.emit(owner,frameAt(o.ids,index,true));
   adjust(carouselHeight(o.ids,o.heights,id,false),true);
  };
  // Android programmatic scrolls and slow drags do not always emit a momentum
  // end. Debounce only after release; actual scroll events postpone the fallback.
  const awaitStop=()=>{clearTimer();timer.current=setTimeout(()=>{if(!dragging.current&&busy.current){const o=options.current;const x=target.current===null?position.current:target.current*o.width;settle(x);}},180);};
  const moveTo=(index:number,animated:boolean,notify:boolean)=>{
+  if(notify)sync?.claim(owner);
   if(!scopes.length)return;
   const i=Math.max(0,Math.min(scopes.length-1,index)),id=scopes[i]!.id;
   clearTimer();dragging.current=false;
@@ -51,23 +54,32 @@ export function AccountCarousel({scopes,initialId,onPick,renderPage,motionOffset
   }else{
    busy.current=false;target.current=null;latest.current=id;setChosen(id);position.current=i*width;scrollX.setValue(position.current);
    if(width)scroll.current?.scrollTo({x:i*width,animated:false});
-   adjust(carouselHeight(ids,heights,id,false),notify);if(notify)onPick?.(id);
+   adjust(carouselHeight(ids,heights,id,false),notify);if(notify){sync?.emit(owner,frameAt(ids,i,true));onPick?.(id);}
   }
  };
  useEffect(()=>{if(!ids.includes(latest.current??'')){moveTo(carouselIndex(ids,initialId),false,false);}},[identity]);
  useEffect(()=>{if(initialId&&ids.includes(initialId)&&initialId!==latest.current){moveTo(carouselIndex(ids,initialId),false,false);}},[initialId]);
  const align=()=>{const key=width+':'+identity;if(width>0&&offsetKey.current!==key){offsetKey.current=key;clearTimer();dragging.current=false;busy.current=false;target.current=null;position.current=page*width;scrollX.setValue(position.current);scroll.current?.scrollTo({x:page*width,animated:false});adjust(activeHeight,false);}};
  useEffect(()=>{if(width&&offsetKey.current&&offsetKey.current!==width+':'+identity)align();},[identity,width]);
- const record=(e:NativeSyntheticEvent<NativeScrollEvent>)=>{position.current=e.nativeEvent.contentOffset.x;if(busy.current&&!dragging.current)awaitStop();};
+ const record=(e:NativeSyntheticEvent<NativeScrollEvent>)=>{position.current=e.nativeEvent.contentOffset.x;if(sync?.owns(owner)&&width)sync.emit(owner,frameAt(ids,position.current/width));if(busy.current&&!dragging.current&&(!sync||sync.owns(owner)))awaitStop();};
+ useEffect(()=>sync?.subscribe(owner,frame=>{
+  const o=options.current,index=framePosition(o.ids,frame);
+  if(index===null||!o.width)return;
+  clearTimer();dragging.current=false;target.current=null;const x=index*o.width;
+  position.current=x;scrollX.setValue(x);scroll.current?.scrollTo({x,animated:false});
+  busy.current=!frame.settled;adjust(frame.settled?carouselHeight(o.ids,o.heights,o.ids[Math.round(index)],false):o.maxHeight,frame.settled);
+  if(frame.settled){const id=o.ids[Math.round(index)];latest.current=id;setChosen(id);}
+ }),[sync,owner,scrollX]);
+
  if(!scopes.length)return null;
  return <View style={{gap:6}} onLayout={e=>{const w=e.nativeEvent.layout.width;if(w>0&&w!==width){offsetKey.current='';setHeights({});sized.current=false;scrollX.setValue(page*w);setWidth(w);onViewport?.(w);}}}>
   {width>0&&<Animated.View style={[{overflow:'hidden'},maxHeight?{height}:undefined]}>
   <Animated.ScrollView key={width} ref={scroll} horizontal pagingEnabled nestedScrollEnabled disableIntervalMomentum snapToInterval={width} decelerationRate="fast" scrollEnabled={!rowOwns&&scopes.length>1} showsHorizontalScrollIndicator={false} contentContainerStyle={{alignItems:'flex-start'}} style={{flexGrow:0,flexShrink:0,minHeight:maxHeight}} onContentSizeChange={(w)=>{if(w>=width*scopes.length-1)align();}} scrollEventThrottle={16}
-   onScrollBeginDrag={()=>{target.current=null;dragging.current=true;begin();}}
+   onScrollBeginDrag={()=>{sync?.claim(owner);target.current=null;dragging.current=true;begin();}}
    onScroll={Animated.event([{nativeEvent:{contentOffset:{x:scrollX}}}],{useNativeDriver:true,listener:record})}
-   onMomentumScrollBegin={()=>{if(!dragging.current){begin();awaitStop();}}}
-   onMomentumScrollEnd={e=>{const x=e.nativeEvent.contentOffset.x;if(!busy.current||dragging.current)return;if(target.current!==null&&alignedPage(x,width,scopes.length)!==target.current){awaitStop();return;}settle(x);}}
-   onScrollEndDrag={e=>{dragging.current=false;position.current=e.nativeEvent.contentOffset.x;awaitStop();}}>
+   onMomentumScrollBegin={()=>{if(sync&&!sync.owns(owner))return;if(!dragging.current){begin();awaitStop();}}}
+   onMomentumScrollEnd={e=>{const x=e.nativeEvent.contentOffset.x;if(!busy.current||dragging.current||sync&&!sync.owns(owner))return;if(target.current!==null&&alignedPage(x,width,scopes.length)!==target.current){awaitStop();return;}settle(x);}}
+   onScrollEndDrag={e=>{if(sync&&!sync.owns(owner))return;dragging.current=false;position.current=e.nativeEvent.contentOffset.x;awaitStop();}}>
    {scopes.map((account,i)=><View key={account.id} importantForAccessibility={page===i?'auto':'no-hide-descendants'} accessibilityElementsHidden={page!==i} style={{width,paddingHorizontal:1,alignSelf:'flex-start'}} onLayout={e=>{const h=e.nativeEvent.layout.height;if(h>0)setHeights(old=>old[account.id]===h?old:{...old,[account.id]:h});}}>
     <View style={{height:headerHeight,justifyContent:'center',paddingHorizontal:46}}><Text accessibilityLabel={account.name+' · '+(i+1)+' sur '+scopes.length} numberOfLines={2} adjustsFontSizeToFit minimumFontScale={.85} style={{textAlign:'center',fontSize:19,fontWeight:'700'}}>{account.name}</Text></View>
     {scopes.length>1&&<View style={{height:PAGINATION_DOT+8}}/>}

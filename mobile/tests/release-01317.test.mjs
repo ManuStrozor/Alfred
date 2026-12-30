@@ -46,10 +46,10 @@ test('décor sans déformation, désormais fixe et progressif sur la carte enti�
 });
 test('pochettes : séparateur seulement après une ligne ou avant ajout non vide ; titres centrés sans crayon',()=>{
  const j=read('JalonDeux.tsx'),list=j.slice(j.indexOf('function PocketList'),j.indexOf('function Expense(')),sheet=read('src/design/AlertPanel.tsx');
- assert.match(list,/row.view.pockets.map\(\(p,i\)/);
- assert.match(list,/i===0&&\{borderTopWidth:0,paddingTop:0\}/);
- assert.match(list,/!!row.view.pockets.length&&<View style=\{\{height:StyleSheet.hairlineWidth/);
- assert.ok(list.indexOf('height:StyleSheet.hairlineWidth')<list.indexOf('＋ Ajouter'));
+ assert.match(list,/row.view.pockets.map\(p=>/);
+ assert.doesNotMatch(list,/borderTopWidth|hairlineWidth/);
+ assert.match(list,/<ListRow/);
+ assert.ok(list.indexOf('row.view.pockets.map')<list.indexOf('＋ Ajouter'));
  assert.match(sheet,/editableTitle.set[^\n]*textAlign:'center'/);
  assert.doesNotMatch(sheet,/Modifier le nom|✎/);
 });
@@ -66,5 +66,5 @@ test('appui récent ou relevé : un seul panneau nommé, actions internes sans s
  assert.match(panel,/salaryEligible&&<SalaryCredit/);
  assert.match(panel,/ManualEdit/);
  assert.match(panel,/confirmAction/);
- assert.match(j,/color:prefs.lightTheme\?'#0f172a':'#ffffff'[^\n]*>Tout afficher<\/Text>/);
+ assert.match(j,/<Link label="Tout afficher" run=\{\(\)=>navigate\('operations',id\)\}/);assert.match(read('src/design/components.tsx'),/color:'#ebebf4',fontWeight:'600',textAlign:'center'/);
 });

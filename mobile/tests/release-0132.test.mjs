@@ -36,10 +36,10 @@ test('active Android entry exposes label/count settings and never creates an emp
  assert.match(s,/Masquer les libellés de navigation.*selected=\{draft.hideNavLabels\}/);
  assert.match(s,/Nombre de transactions récentes.*selected=\{draft.recent===n\}.*set\(\{recent:n\}\)/);
  assert.match(s,/const navigation=tabs;/);assert.match(s,/!prefs.hideNavLabels&&<Text/);
- assert.match(s,/recentOperations.slice\(0,prefs.transLimit\?\?5\)/);
- assert.match(s,/hasBankReviewWarning\(data.bankReferenceGaps,scope\)&&<View style=\{s.card\}><Text accessibilityRole="alert"/);
+ assert.match(s,/txs.slice\(0,prefs.transLimit\?\?5\)/);
+ assert.match(s,/hasBankReviewWarning\(data.bankReferenceGaps,scope\)&&<Card><Text accessibilityRole="alert"/);
  assert.doesNotMatch(s,/section==='operations'&&data&&<View style=\{s.card\}/);
- assert.match(s,/section==='operations'&&shared&&<History/);
+ assert.match(s,/section==='operations'&&shared&&<AccountCard/);
 });
 
 test('selected bank always has its own confirmed disconnect, independently from advanced or expiry',()=>{

@@ -40,10 +40,10 @@ test('pagination : compte principal, arrondi, bornage et restauration de préfé
 });
 
 test('entrée Android : détail unique comptes, création manuelle retirée, actions et données préservées',()=>{
- const src=read('JalonDeux.tsx'),bank=read('LiveBankPanel.tsx'),details=src.slice(src.indexOf('function AccountDetails'),src.indexOf('function AccountSelector'));
+ const src=read('JalonDeux.tsx'),bank=read('LiveBankPanel.tsx'),details=src.slice(src.indexOf('function AccountDetails'),src.indexOf('function Screen'));
  assert.doesNotMatch(src,/navigate\('accounts'|section==='accounts'|createTestAccount|createBook|Ajouter un compte manuel/);
  assert.match(src,/setAccountSheetId\(x.account.id\)/);assert.match(src,/<AccountDetails key=\{accountSheetId\}/);assert.match(details,/<BottomSheet/);assert.match(details,/<AccountDisplay/);assert.match(details,/deleteAccountCascade\(active.account.id,'SUPPRIMER'\)/);assert.match(details,/typed detail=/);
- assert.match(src,/Comptes masqués ou doublons exclus/);assert.match(src,/<BankLogo institution=\{x.account.id.startsWith\('eb:'\)\?x.account.institution/);assert.match(bank,/mergeBrands\(brandsRef.current,connections,banks\)/);assert.match(bank,/onBrands\?\.\(next\)/);assert.match(bank,/cardSurface/);
+ assert.match(src,/Comptes masqués ou doublons exclus/);assert.match(src,/<BankLogo institution=\{x.account.id.startsWith\('eb:'\)\?x.account.institution/);assert.match(bank,/mergeBrands\(brandsRef.current,connections,banks\)/);assert.match(bank,/onBrands\?\.\(next\)/);assert.match(bank,/<Card title="Banques connectées"/);
  assert.match(src,/const tabs=\[\{id:'home',label:'Budget'\},\{id:'pockets',label:'Pochettes'\},\{id:'forecast',label:'Analyse'\},\{id:'menu',label:'Menu'\}/);assert.match(src,/\['Outils',\[\['estimate','Estimer','wallet'\]/);
  const menu=src.slice(src.indexOf("{section==='menu'&&"),src.indexOf("{section==='settings'&&"));
  assert.doesNotMatch(menu,/\['pockets'|\['accounts'/);
@@ -53,10 +53,10 @@ test('entrée Android : carte partagée, carrousel natif, deux donuts et détail
  const src=read('JalonDeux.tsx'),car=read('src/design/AccountCarousel.tsx'),row=read('src/design/SwipeRow.tsx'),theme=read('src/design/nativeTheme.tsx');
  assert.match(src,/budgetCard:cardSurface/);assert.match(src,/card:cardSurface/);assert.match(theme,/'#191928':'#eef0f4'/);
  assert.equal((src.match(/<AccountCarousel/g)||[]).length,2);
- assert.match(src,/commonScope=\['operations'/);assert.match(src,/initialId=\{props.prefs.mainAccountId\}/);
+ assert.match(src,/<AccountCard title="Relevé"/);assert.match(src,/initialId=\{props.selected\?\?props.prefs.mainAccountId\}/);
  assert.match(car,/horizontal pagingEnabled nestedScrollEnabled disableIntervalMomentum snapToInterval=\{width\}/);assert.match(car,/animated:!!animated&&!reduceMotion/);assert.match(car,/scrollEnabled=\{!rowOwns/);assert.match(row,/ownCarousel\(true\)/);assert.match(row,/onTouchCancel=\{\(\)=>ownCarousel\(false\)\}/);
  const page=src.slice(src.indexOf('function BudgetDonutPage'),src.indexOf('function BudgetDonut(props'));
  assert.match(page,/if\(!level&&entry.children.length\)/);assert.match(page,/<BottomSheet title=\{selectedDetail.label\}/);assert.match(page,/selectedDetail.children.map/);assert.doesNotMatch(page,/setPath|for\(const id of path\)/);assert.match(page,/setRule\(null\)/);
  assert.match(read('src/design/AlertPanel.tsx'),/<KeyboardScroll keyboardShouldPersistTaps/);
- const app=JSON.parse(read('app.json'));assert.equal(app.expo.version,'0.13.19');assert.equal(app.expo.android.versionCode,71);
+ const app=JSON.parse(read('app.json'));assert.equal(app.expo.version,'0.14.0');assert.equal(app.expo.android.versionCode,72);
 });

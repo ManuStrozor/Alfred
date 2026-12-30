@@ -5,6 +5,7 @@ import {createSheetMotion,SHEET_NATIVE_DRIVER,sheetWantsDrag} from './sheetMotio
 import {SheetSurface} from './SheetSurface';
 import {KeyboardScroll} from './KeyboardScroll';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
+import {Button} from './components';
 import {Text,View,Pressable,TextInput,usePresentation} from './nativeTheme';
 
 export type AlertKind='notice'|'warning'|'error'|'progress';
@@ -75,7 +76,7 @@ function SheetLayer({title,editableTitle,children,close,dismissible=true,active,
     <Animated.View style={{transform:[{translateY:offset}],maxHeight:'88%'}}>
      <SheetSurface collapsable={false} style={{maxHeight:'100%',flexShrink:1}} sheetEnabled={active&&dismissible} sheetEpoch={sheetEpoch} onAlfredSheet={e=>{if(e.nativeEvent.epoch===nativeEpoch.current&&latest.current.isTop())finish();}}>
      <View accessibilityViewIsModal style={{backgroundColor:'#242435',borderTopLeftRadius:28,borderTopRightRadius:28,borderWidth:1,borderColor:'#3e3d50',maxHeight:'100%',flexShrink:1,paddingHorizontal:20,paddingBottom:Math.max(20,insets.bottom+12),gap:12}}>
-      <View style={{marginHorizontal:-20,gap:4}}><View {...(Platform.OS==='android'?{}:pan.panHandlers)} collapsable={false} style={{height:44,alignItems:'center',justifyContent:'center'}}><View style={{width:36,height:4,borderRadius:3,backgroundColor:'#64647d'}}/></View><View {...(Platform.OS!=='android'&&!editableTitle?pan.panHandlers:{})} style={{paddingHorizontal:20,paddingBottom:8,flexDirection:'row',alignItems:'center',gap:10,minHeight:52}}>{editableTitle?<><TextInput accessibilityLabel={editableTitle.placeholder} placeholder={editableTitle.placeholder} value={editableTitle.value} onChangeText={editableTitle.set} editable={dismissible} style={{flex:1,fontWeight:'700',fontSize:21,minHeight:44,textAlign:'center'}}/></>:!!title&&<Text accessibilityRole="header" style={{flex:1,fontWeight:'700',fontSize:21,textAlign:'center'}}>{title}</Text>}</View></View>
+      <View style={{marginHorizontal:-20,gap:4}}><View {...(Platform.OS==='android'?{}:pan.panHandlers)} collapsable={false} style={{height:44,alignItems:'center',justifyContent:'center'}}><View style={{width:36,height:4,borderRadius:3,backgroundColor:'#64647d'}}/></View><View {...(Platform.OS!=='android'&&!editableTitle?pan.panHandlers:{})} style={{paddingHorizontal:20,paddingBottom:0,flexDirection:'row',alignItems:'center',gap:10,minHeight:32}}>{editableTitle?<><TextInput accessibilityLabel={editableTitle.placeholder} placeholder={editableTitle.placeholder} value={editableTitle.value} onChangeText={editableTitle.set} editable={dismissible} style={{flex:1,fontWeight:'700',fontSize:21,minHeight:32,paddingVertical:0,textAlign:'center'}}/></>:!!title&&<Text accessibilityRole="header" style={{flex:1,fontWeight:'700',fontSize:21,textAlign:'center'}}>{title}</Text>}</View></View>
       <KeyboardScroll keyboardShouldPersistTaps="handled" style={{flexGrow:0,flexShrink:1}} contentContainerStyle={{gap:12,paddingBottom:4}}>{children}</KeyboardScroll>
      </View>
      </SheetSurface>
@@ -83,7 +84,7 @@ function SheetLayer({title,editableTitle,children,close,dismissible=true,active,
   </View>;
 }
 function SheetButton({text,run,destructive=false,selected=false}:{text:string;run:()=>void;destructive?:boolean;selected?:boolean}){
- return <Pressable accessibilityRole="button" accessibilityState={{selected}} onPress={run} style={{alignSelf:'stretch',alignItems:'center',justifyContent:'center',minHeight:48,borderRadius:24,backgroundColor:selected?'#292843':'#222238',borderColor:selected?'#818cf8':'#3e3d50',borderWidth:1}}><Text style={{color:destructive?'#f87171':'#a5b4fc',fontWeight:'700'}}>{text}</Text></Pressable>;
+ return <Button label={text} onPress={run} destructive={destructive} selected={selected} secondary={!destructive&&!selected}/>;
 }
 export function AlertPanel({kind,message,close}:{kind:AlertKind;message:string;close:()=>void}){
  const {light}=usePresentation(),error=kind==='error',warning=kind==='warning',progress=kind==='progress',color=error?(light?'#b91c1c':'#f87171'):warning?(light?'#92400e':'#fbbf24'):light?'#047857':'#34d399';
