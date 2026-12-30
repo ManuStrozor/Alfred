@@ -1,0 +1,103 @@
+// Independent encrypted relay. No bank bindings, no raw budget, no CORS, no logs.
+// Service secret exists only in this Worker and the private Site.
+const DAY=86400000,PAIR_TTL=90*DAY,CLAIM_TTL=10*60000,MAX_BODY=24000;
+const idOk=s=>typeof s==="string"&&/^[A-Za-z0-9_-]{22}$/.test(s);
+const secretOk=s=>typeof s==="string"&&/^[A-Za-z0-9_-]{43}$/.test(s);
+const digestOk=s=>typeof s==="string"&&/^[a-f0-9]{64}$/.test(s);
+const enc=new TextEncoder();
+const json=(v,status=200)=>new Response(JSON.stringify(v),{status,headers:{"Content-Type":"application/json","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
+const fail=(status=400)=>json({ok:false},status);
+function exact(o,keys){return o&&typeof o==="object"&&!Array.isArray(o)&&Object.keys(o).length===keys.length&&keys.every(k=>Object.hasOwn(o,k));}
+function b64(a){return btoa(String.fromCharCode(...a)).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/g,"");}
+function token(){return b64(crypto.getRandomValues(new Uint8Array(32)));}
+async function digest(s){return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",enc.encode(s))),x=>x.toString(16).padStart(2,"0")).join("");}
+function equal(a,b){if(typeof a!=="string"||typeof b!=="string"||a.length!==b.length)return false;let d=0;for(let i=0;i<a.length;i++)d|=a.charCodeAt(i)^b.charCodeAt(i);return d===0;}
+async function isService(r,env){const auth=r.headers.get("Authorization")||"";return secretOk(env.SITE_SECRET)&&auth.startsWith("Bearer ")&&equal(await digest(auth.slice(7)),await digest(env.SITE_SECRET));}
+function parisDay(ms){const p=Object.fromEntries(new Intl.DateTimeFormat("en-CA",{timeZone:"Europe/Paris",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date(ms)).map(x=>[x.type,x.value]));return p.year+"-"+p.month+"-"+p.day;}
+function nextParisDay(now){const d=parisDay(now);let l=now,h=now+30*3600000;while(h-l>1){let m=Math.floor((l+h)/2);if(parisDay(m)===d)l=m;else h=m;}return h;}
+async function bounded(r){if(Number(r.headers.get("content-length"))>MAX_BODY||!r.body)throw Error();let size=0,chunks=[];const reader=r.body.getReader();for(;;){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>MAX_BODY){await reader.cancel();throw Error();}chunks.push(value);}const all=new Uint8Array(size);let offset=0;for(const c of chunks){all.set(c,offset);offset+=c.length;}return JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(all));}
+function envelopeOK(e,now){
+ return exact(e,["v","pair","generated","day","nonce","ciphertext"])&&e.v===1&&idOk(e.pair)&&Number.isSafeInteger(e.generated)&&e.generated>now-DAY&&e.generated<=now+300000&&e.day===parisDay(now)&&parisDay(e.generated)===e.day&&typeof e.nonce==="string"&&/^[A-Za-z0-9_-]{16}$/.test(e.nonce)&&typeof e.ciphertext==="string"&&/^[A-Za-z0-9_-]{23,21867}$/.test(e.ciphertext);
+}
+const serviceRoutes=new Set(["create","read","revoke"]);
+const appRoutes=new Set(["claim","publish","disconnect"]);
+export default {async fetch(r,env){
+ const path=new URL(r.url).pathname;
+ if(r.method!=="POST"||!path.startsWith("/v1/"))return fail(404);
+ const op=path.slice(4);
+ if(!serviceRoutes.has(op)&&!appRoutes.has(op))return fail(404);
+ if(!secretOk(env.SITE_SECRET)||!env.RELAY)return fail(503);
+ if(serviceRoutes.has(op)&&!await isService(r,env))return fail(401);
+ let body;try{body=await bounded(r);}catch{return fail(400);}
+ if(!idOk(body?.pair))return fail(400);
+ // One serialised SQLite DO prevents arbitrary attacker-created object IDs.
+ const stub=env.RELAY.get(env.RELAY.idFromName("alfred-relay-v1"));
+ return stub.fetch(new Request("https://relay.internal/"+op,{method:"POST",headers:{"Authorization":r.headers.get("Authorization")||"","Content-Type":"application/json"},body:JSON.stringify(body)}));
+}};
+export class EncryptedRelay{
+ constructor(state,env){this.state=state;this.env=env;this.s=state.storage;}
+ async fetch(request){try{
+ // Queue whole request (crypto awaits do not interleave claim or publish).
+ return await this.state.blockConcurrencyWhile(()=>this.handle(request));
+ }catch{return fail(503);}}
+ async schedule(){const all=await this.s.list();let next=Infinity;const now=Date.now();for(const [k,p] of all){
+  if(k==="rate")continue;
+  const deadline=p.pair_expiry;
+  if(deadline<=now){await this.s.delete(k);continue;}
+  next=Math.min(next,deadline);
+  if(p.envelope){if(p.expires<=now){delete p.envelope;delete p.expires;await this.s.put(k,p);}else next=Math.min(next,p.expires);}
+ }if(next!==Infinity)await this.s.setAlarm(next);else await this.s.deleteAlarm();}
+ async alarm(){await this.state.blockConcurrencyWhile(()=>this.schedule());}
+ async handle(r){
+ const op=new URL(r.url).pathname.slice(1),now=Date.now();
+ if(serviceRoutes.has(op)&&!await isService(r,this.env))return fail(401);
+ if(!serviceRoutes.has(op)&&!appRoutes.has(op))return fail(404);
+ const b=await bounded(r);if(!idOk(b?.pair))return fail(400);
+ const key="p:"+b.pair;let p=await this.s.get(key);
+ if(op==="create"){
+  if(!exact(b,["pair","claim_hash"])||!digestOk(b.claim_hash)||p)return fail(409);
+  // Only service creates storage; bounded number of outstanding pairs.
+  await this.schedule();if((await this.s.list({prefix:"p:",limit:128})).size>=128)return fail(429);
+  p={claim_hash:b.claim_hash,claim_expiry:now+CLAIM_TTL,pair_expiry:now+PAIR_TTL,last:0,attempts:0,revoked:false};
+  await this.s.put(key,p);await this.schedule();return json({ok:true,claim_expiry:p.claim_expiry,pair_expiry:p.pair_expiry},201);
+ }
+ if(!p)return fail(404);
+ // Read retains watermark even after clear/revoke until pair lifetime expires.
+ if(p.pair_expiry<=now){await this.s.delete(key);return fail(404);}
+ if(op==="read"&&exact(b,["pair"])){
+  if(p.envelope&&p.expires<=now){delete p.envelope;delete p.expires;await this.s.put(key,p);}
+  return json({ok:true,last:p.last,paired:!!p.token_hash&&!p.revoked,revoked:p.revoked,claim_expiry:p.claim_expiry,pair_expiry:p.pair_expiry,envelope:p.envelope??null,expires:p.expires??null,stored:p.last_write??null});
+ }
+ if(op==="revoke"){
+  if(!exact(b,["pair"]))return fail(400);
+  delete p.envelope;delete p.expires;
+  p.revoked=true;delete p.token_hash;delete p.claim_hash;
+  // Keep the tombstone until pair expiry, even for an unclaimed pair.
+  if(p.revoked)p.claim_expiry=p.pair_expiry;
+  await this.s.put(key,p);await this.schedule();return json({ok:true,last:p.last});
+ }
+ if(p.revoked)return fail(401);
+ if(op==="claim"){
+  if(!exact(b,["pair","claim"])||!secretOk(b.claim)||!p.claim_hash||p.claim_expiry<=now||p.attempts>=5)return fail(401);
+  p.attempts++;
+  if(!equal(await digest(b.claim),p.claim_hash)){await this.s.put(key,p);return fail(401);}
+  const credential=token();p.token_hash=await digest(credential);delete p.claim_hash;p.attempts=0;
+  await this.s.put(key,p);await this.schedule();return json({ok:true,token:credential,pair_expiry:p.pair_expiry});
+ }
+ const auth=r.headers.get("Authorization")||"";
+ if(!p.token_hash||!auth.startsWith("Bearer ")||!secretOk(auth.slice(7))||!equal(await digest(auth.slice(7)),p.token_hash))return fail(401);
+ if(op==="disconnect"&&exact(b,["pair"])){
+  p.revoked=true;p.claim_expiry=p.pair_expiry;delete p.token_hash;delete p.envelope;delete p.expires;
+  await this.s.put(key,p);await this.schedule();return json({ok:true});
+ }
+ if(op!=="publish"||!exact(b,["pair","envelope"])||!envelopeOK(b.envelope,now)||b.envelope.pair!==b.pair)return fail(400);
+ const e=b.envelope;
+ // Older or equal generation cannot overwrite a newer publication, even if a different nonce.
+ if(e.generated<=p.last||(p.nonces??[]).includes(e.nonce))return fail(409);
+ // Bound authorised write frequency; changing budget does not trigger a write.
+ if(p.last_write&&now-p.last_write<1000)return fail(429);
+ p.nonces=[...(p.nonces??[]),e.nonce].slice(-256);p.last=e.generated;p.last_write=now;p.envelope=e;p.expires=Math.min(e.generated+DAY,now+DAY,nextParisDay(now));if(p.expires<=now)return fail(400);
+ await this.s.put(key,p);await this.schedule();return json({ok:true,expires:p.expires},201);
+ }
+}
+export {digest,parisDay,nextParisDay,envelopeOK};

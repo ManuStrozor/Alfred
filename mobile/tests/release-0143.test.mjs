@@ -1,0 +1,27 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
+test('direct publication remains explicit, shares the canonical projection and refresh, retains mask and manual export',()=>{
+ const ui=read('src/design/ChatGptConnector.tsx'),entry=read('JalonDeux.tsx');
+ assert.match(ui,/chatGptProjection\(snapshot,accountId,new Date\(\)\)/);
+ assert.match(ui,/direct\.publish\(JSON\.stringify\(chatGptProjection/);
+ assert.match(ui,/label="Publier sur ChatGPT" disabled=\{locked\|\|masked\|\|!available\|\|association!=='active'\}/);
+ assert.match(ui,/if\(locked\|\|masked\|\|!selected\|\|!available\|\|association!=='active'\)return/);
+ assert.match(entry,/const publishChatGptAccount=async[\s\S]*?lifecycle.current.refresh\(\)[\s\S]*?publishChatGptSnapshot\(latest,id\)/);
+ assert.match(ui,/label="Exporter un instantané JSON"/);
+ assert.match(ui,/secureTextEntry autoCorrect=\{false\}/);
+ assert.match(ui,/setCode\(''\);setDirectBusy\(true\);setPairSheet\(false\)/);
+});
+test('native module: fixed TLS relay, claim secret and key separation, no logging, Keystore encrypted storage and strict expiry',()=>{
+ const n=read('native/direct/AlfredDirectPackage.java'),c=read('native/direct/DirectCipher.java'),p=read('plugins/withAlfredExport.js');
+ assert.match(n,/https:\/\/alfred-chatgpt-relay\.manustrozor\.workers\.dev\/v1\//);
+ assert.match(n,/c\.setInstanceFollowRedirects\(false\)/);
+ assert.match(n,/AndroidKeyStore/);assert.match(n,/setKeySize\(256\)/);assert.match(n,/prefs\.edit\(\)\.putString\("sealed"/);
+ assert.match(n,/request\("claim",new JSONObject\(\)\.put\("pair",parts\[1\]\)\.put\("claim",parts\[2\]\),null\)/);
+ assert.match(n,/new SecureRandom\(\)/);assert.match(n,/rng\.nextBytes\(iv\)/);assert.match(n,/DirectCipher\.encrypt\(key,iv,raw,pair,generation,budgetDay\)/);
+ assert.match(n,/request\("publish",new JSONObject\(\)\.put\("pair",pair\)\.put\("envelope",envelope\),data\.getString\("token"\)\)/);
+ assert.match(c,/ALFRED1\|/);assert.match(c,/AES\/GCM\/NoPadding/);
+ assert.doesNotMatch(n,/Log\.|siwc_bypass|enablebanking|OAI-Sites-Authorization/);
+ assert.match(p,/AlfredDirectPackage/);assert.match(p,/DirectCipher/);
+});

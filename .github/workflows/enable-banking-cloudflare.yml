@@ -2,7 +2,7 @@ name: Alfred Cloudflare — build privé non signé
 on:
   push:
     branches: [android/alfred-build]
-    paths: ['mobile/**','bank-worker/**','.github/workflows/enable-banking-cloudflare.yml']
+    paths: ['mobile/**','bank-worker/**','chatgpt-relay/**','.github/workflows/enable-banking-cloudflare.yml']
 permissions: {contents: write}
 concurrency: {group: alfred-cf-bank-build-stable, cancel-in-progress: false}
 jobs:
@@ -51,6 +51,26 @@ jobs:
           done
           grep -q '"status":"none"' "$RUNNER_TEMP/alfred-status.json" || { cat "$RUNNER_TEMP/alfred-dev.log"; exit 1; }
           test "$(curl -ksS -X POST -H 'Content-Type: application/json' -d '{}' -o /dev/null -w '%{http_code}' https://127.0.0.1:8789/api/status)" = 401
+      - name: Tester les contrats de publication chiffrée
+        run: node --test chatgpt-relay/worker.test.mjs
+      - name: Valider le relais dans Cloudflare local sans accès de production
+        working-directory: chatgpt-relay
+        env: {WRANGLER_SEND_METRICS: 'false'}
+        run: |
+          set -euo pipefail
+          cli="$(mktemp -d)"
+          npm install --prefix "$cli" --no-audit --no-fund wrangler@4.177.0
+          "$cli/node_modules/.bin/wrangler" deploy --dry-run --outdir "$RUNNER_TEMP/alfred-relay-dry"
+          fake="$(node -e "process.stdout.write('S'.repeat(43))")"
+          "$cli/node_modules/.bin/wrangler" dev --local --ip 127.0.0.1 --port 8790 --persist-to "$RUNNER_TEMP/alfred-relay-local" --var SITE_SECRET:"$fake" >"$RUNNER_TEMP/alfred-relay-local.log" 2>&1 &
+          p=$!; trap 'kill "$p" 2>/dev/null || true' EXIT
+          node runtime-check.mjs || { cat "$RUNNER_TEMP/alfred-relay-local.log"; exit 1; }
+      - name: Vérifier le vecteur AES-GCM Java / WebCrypto
+        working-directory: mobile
+        run: |
+          mkdir -p "$RUNNER_TEMP/alfred-direct-test"
+          javac -d "$RUNNER_TEMP/alfred-direct-test" native/direct/DirectCipher.java native/direct/DirectCipherTest.java
+          java -cp "$RUNNER_TEMP/alfred-direct-test" fr.manu.alfred.banque.DirectCipherTest
       - name: Tester le geste natif du logo Alfred
         working-directory: mobile
         run: |
@@ -76,6 +96,9 @@ jobs:
           grep -Fq 'window.isNavigationBarContrastEnforced = false' android/app/src/main/java/fr/manu/alfred/banque/MainActivity.kt
           grep -Fq 'WindowCompat.setDecorFitsSystemWindows(window, false)' android/app/src/main/java/fr/manu/alfred/banque/MainActivity.kt
           grep -Fq 'add(AlfredPullPackage())' android/app/src/main/java/fr/manu/alfred/banque/MainApplication.kt
+          grep -Fq 'add(AlfredDirectPackage())' android/app/src/main/java/fr/manu/alfred/banque/MainApplication.kt
+          cmp native/direct/AlfredDirectPackage.java android/app/src/main/java/fr/manu/alfred/banque/AlfredDirectPackage.java
+          cmp native/direct/DirectCipher.java android/app/src/main/java/fr/manu/alfred/banque/DirectCipher.java
           cmp native/pull/PullGesture.java android/app/src/main/java/fr/manu/alfred/banque/PullGesture.java
           cmp native/pull/SheetGesture.java android/app/src/main/java/fr/manu/alfred/banque/SheetGesture.java
           cmp native/pull/AlfredSheetManager.java android/app/src/main/java/fr/manu/alfred/banque/AlfredSheetManager.java

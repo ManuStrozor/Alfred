@@ -1,5 +1,7 @@
 # Qualité, compilation, signature et déploiement
 
+> **0.14.3 candidat (code75)** : [publication directe chiffrée](chatgpt.md), tests contrat relais, vecteur Java/WebCrypto, typage mobile, compilation native et validation du Site séparée. Ne pas signer avant mise en service autorisée du relais. Worker bancaire inchangé.
+
 > **0.14.2 (code74)** : [tests de projection/export](../mobile/tests/release-0142.test.mjs), limites du contrat Site, confidentialité, cohérence PDNG/BOOK et raccordement Android SAF. Recette physique : sélection d’un compte, autorisation, export, annulation, import fictif sur le Site et suppression. Aucun Worker modifié.
 
 > **0.13.19 (code71)** — [Tests](../mobile/tests/release-01319.test.mjs) : masquage de chaînes monétaires mixtes, champs monétaires identifiés, pourcentages, dates, identifiants et graphiques conservés, invariants d’affichage de tous les secteurs. Recette Android : activer/désactiver dans Paramètres, vérifier Budget, calendrier, Pochettes, opérations, prévisionnel, alertes et TalkBack ; saisir un montant décimal puis contrôler après désactivation. Pas d’émulateur ni de données réelles dans le pipeline. Worker inchangé.

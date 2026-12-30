@@ -4,7 +4,7 @@ import {AlertPanel,AlfredMessageHost,AlfredSheets,BottomSheet,showAlfredMessage}
 import {ChartRing,ForecastChart,Progress} from './src/design/Charts';
 import {donutColors} from './src/design/donutPalette';
 import {publishDonutWidget,invalidateDonutWidget,readWidgetAccount} from './src/design/WidgetBridge';
-import {ChatGptConnector,saveChatGptDocument} from './src/design/ChatGptConnector';
+import {ChatGptConnector,saveChatGptDocument,publishChatGptSnapshot} from './src/design/ChatGptConnector';
 import {PaginatedCard} from './src/design/PaginatedCard';
 import {createCarouselSync,type CarouselSync} from './src/design/carouselSync';
 import {AccountCarousel} from './src/design/AccountCarousel';
@@ -892,6 +892,14 @@ function Screen() {
      }finally{endLocal();}
    };
 
+   const publishChatGptAccount=async(id:string)=>{
+     if(!lifecycle.current||busy.current||pullInFlight.current)throw Error('Actualisation en cours.');
+     beginLocal();closeFeedback();
+     try{
+       const latest=await lifecycle.current.refresh();
+       return await publishChatGptSnapshot(latest,id);
+     }finally{endLocal();}
+   };
   const shared=active&&data?{row:active,data,day,save,saving}:null;
   const dailyRow=budgetRows.find(x=>x.account.id===data?.salary?.accountId)??budgetRows[0];
   const monthLabel=data&&dailyRow?budgetMonthLabel(day,dailyBudget(data,dailyRow.account.id,day,0,prefs.paydaySchedule).payday):budgetMonthLabel(day,null);
@@ -926,7 +934,7 @@ function Screen() {
       {section==='operations'&&shared&&<AccountCard title="Relevé" {...accountProps} renderPage={id=><History key={id??'all'} {...shared} rows={rows} prefs={prefs} scope={id}/>}/>}
       {section==='estimate'&&data&&budgetRows.length>0&&<AccountCard title="Estimer une dépense" rows={budgetRows} selected={estimateScope} sync={pageSync} onPick={chooseScope} renderPage={id=><ExpenseEstimator data={data} rows={budgetRows} day={day} accountId={id} saving={saving} goal={prefs.dailyGoalEuros} schedule={prefs.paydaySchedule} unit={id?accountRhythm(prefs,id):prefs.budgetRhythm} thresholds={prefs.weatherThresholds} operationRules={prefs.operationRules}/>}/>}
       {section==='menu'&&([['Mon budget',[['operations','Opérations','history'],['verification','Règles et vérifications','sync']]],['Outils',[['estimate','Estimer','wallet']]],['Organisation',[['budget-settings','Réglages du budget','wallet'],['weather-settings','Rythme et confort','calendar'],['connections','Connexions bancaires','bank'],['chatgpt-connection','Connexion ChatGPT','shield'],['settings','Paramètres','settings']]]] as [string,[NavSection,string,IconName][]][]).map(([title,items])=><Card key={title}><CardTitle>{title}</CardTitle>{items.map(([id,label,icon])=><ListRow key={id} accessibilityRole="button" onPress={()=>navigate(id)}>{id==='estimate'?<NavIcon id="estimate" color={accentColor(!!prefs.lightTheme)}/>:<Icon name={icon}/>}<Text style={[s.label,{flex:1}]}>{label}</Text><Text>›</Text></ListRow>)}</Card>)}
-      {section==='chatgpt-connection'&&snapshot&&<ChatGptConnector snapshot={snapshot} saving={saving||pullRefreshing} exportAccount={exportChatGptAccount}/>}
+      {section==='chatgpt-connection'&&snapshot&&<ChatGptConnector snapshot={snapshot} saving={saving||pullRefreshing} exportAccount={exportChatGptAccount} publishAccount={publishChatGptAccount}/>}
       {section==='settings'&&<><DisplaySettings profile={profile} saving={saving} save={save}/><Text style={[s.muted,{textAlign:'center'}]}>Alfred {Constants.nativeAppVersion??Constants.expoConfig?.version??''}</Text></>}
       {section==='plans'&&data&&<AccountCard title="Revenus et dépenses prévus" {...accountProps} renderPage={id=>{const filtered=rows.filter(r=>!id||r.account.id===id);return <List><PlannedFlows key={id??'all'} data={data} rows={filtered} day={day} save={save} saving={saving} prefs={prefs}/><LegacyPlans data={data} rows={filtered} save={save} saving={saving}/></List>;}}/>}
       {section==='forecast'&&data&&<><AccountCard title="Synthèse du cycle" {...accountProps} renderPage={id=><MonthlyAnalysis data={data} day={day} prefs={prefs} account={id} offset={cycleOffset} setOffset={setCycleOffset}/>}/><AccountCard title="Prévisionnel · disponible estimé" {...accountProps} renderPage={id=><Outlook data={data} day={day} save={save} saving={saving} prefs={prefs} account={id} onPlans={()=>navigate('plans',id)}/>}/></>}
