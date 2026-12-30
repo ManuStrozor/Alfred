@@ -139,12 +139,13 @@ public final class AlfredDirectPackage implements ReactPackage {
    }finally{Arrays.fill(raw,(byte)0);if(key!=null)Arrays.fill(key,(byte)0);}
   });}
   @ReactMethod public void disconnect(Promise promise){perform(promise,()->{
-   JSONObject data=stored();if(data!=null&&data.optLong("pair_expiry")>System.currentTimeMillis()){
-    try{request("disconnect",new JSONObject().put("pair",data.getString("pair")),data.getString("token"));}
-    catch(RelayFailure e){if(e.status!=401&&e.status!=404)throw e;}
-   }
+   JSONObject data=stored();if(data==null){promise.resolve(false);return;}
+   // A missing/invalid credential or 404 is not proof of remote revocation.
+   // The relay supports idempotent confirmation for the previously paired token.
+   request("disconnect",new JSONObject().put("pair",data.getString("pair")),data.getString("token"));
    clearAssociation();promise.resolve(true);
   });}
+  @ReactMethod public void forgetLocal(Promise promise){perform(promise,()->{clearAssociation();promise.resolve(true);});}
   @Override public void invalidate(){queue.shutdown();super.invalidate();}
  }
 }

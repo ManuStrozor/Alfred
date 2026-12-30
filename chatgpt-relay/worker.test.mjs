@@ -30,6 +30,7 @@ test('one claim only, single active ciphertext, no read or revoke with app crede
  assert.equal((await f.req('publish',{pair,envelope:{...e,generated:e.generated+1}},token)).status,409);
  assert.equal((await f.req('publish',{pair,envelope:{...e,generated:e.generated+2,nonce:'M'.repeat(16)}},'W'.repeat(43))).status,401);
  assert.equal((await f.req('disconnect',{pair},token)).status,200);
+ assert.equal((await f.req('disconnect',{pair},token)).status,200);assert.equal((await f.req('disconnect',{pair},'W'.repeat(43))).status,401);
  const revoked=await(await f.req('read',{pair},secret)).json();assert.equal(revoked.envelope,null);assert.equal(revoked.revoked,true);assert.equal(revoked.last,e.generated);
  assert.equal((await f.req('publish',{pair,envelope:envelope(pair,Date.now()+1,'M'.repeat(16))},token)).status,401);
  const data=JSON.stringify([...f.m]);assert.doesNotMatch(data,new RegExp(token+'|'+claim));
@@ -44,4 +45,12 @@ test('expiration and DO alarm erase ciphertext; expiry is not a fallback or re-p
  const f=fixture();await create(f);const {token}=await(await f.req('claim',{pair,claim})).json();const e=envelope();await f.req('publish',{pair,envelope:e},token);
  f.m.get('p:'+pair).expires=Date.now()-1;await f.obj.alarm();const s=await(await f.req('read',{pair},secret)).json();assert.equal(s.envelope,null);assert.equal(s.last,e.generated);assert.ok(f.alarm>Date.now());
  assert.equal((await f.req('revoke',{pair},secret)).status,200);assert.equal((await f.req('claim',{pair,claim})).status,401);
+});
+
+test('Site revocation can be confirmed idempotently by the previously paired app only',async()=>{
+ const f=fixture();await create(f);const {token}=await(await f.req('claim',{pair,claim})).json();
+ assert.equal((await f.req('revoke',{pair},secret)).status,200);
+ assert.equal((await f.req('disconnect',{pair},token)).status,200);
+ assert.equal((await f.req('disconnect',{pair},'Z'.repeat(43))).status,401);
+ assert.equal((await f.req('publish',{pair,envelope:envelope()},token)).status,401);
 });

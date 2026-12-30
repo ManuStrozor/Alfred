@@ -10,7 +10,7 @@ import {Text,TextInput} from './nativeTheme';
 
 export const ALFRED_CHATGPT_SITE='https://alfred-demo-budget-mcp.levelstrawberry4.chatgpt.site';
 type ExportModule={save:(json:string)=>Promise<boolean>};
-type DirectModule={status:()=>Promise<'absente'|'active'|'expirée'>;pair:(code:string)=>Promise<boolean>;publish:(json:string)=>Promise<number>;disconnect:()=>Promise<boolean>};
+type DirectModule={status:()=>Promise<'absente'|'active'|'expirée'>;pair:(code:string)=>Promise<boolean>;publish:(json:string)=>Promise<number>;disconnect:()=>Promise<boolean>;forgetLocal:()=>Promise<boolean>};
 const direct=Platform.OS==='android'?NativeModules.AlfredDirectPublish as DirectModule|undefined:undefined;
 const native=Platform.OS==='android'?NativeModules.AlfredBudgetExport as ExportModule|undefined:undefined;
 /** Explicit consent at the UI boundary; JSON is not cached, logged or sent
@@ -26,7 +26,7 @@ export async function publishChatGptSnapshot(snapshot:LocalSnapshot,accountId:st
 }
 export function ChatGptConnector({snapshot,saving,exportAccount,publishAccount}:{snapshot:LocalSnapshot;saving:boolean;exportAccount:(id:string)=>Promise<boolean>;publishAccount:(id:string)=>Promise<number>}){
  const [selected,setSelected]=useState<string|null>(null),[confirm,setConfirm]=useState(false),[exporting,setExporting]=useState(false),[message,setMessage]=useState('');
- const [association,setAssociation]=useState<'absente'|'active'|'expirée'|'indisponible'>('indisponible'),[code,setCode]=useState(''),[pairSheet,setPairSheet]=useState(false),[disconnectSheet,setDisconnectSheet]=useState(false),[directBusy,setDirectBusy]=useState(false);
+ const [association,setAssociation]=useState<'absente'|'active'|'expirée'|'indisponible'>('indisponible'),[code,setCode]=useState(''),[pairSheet,setPairSheet]=useState(false),[disconnectSheet,setDisconnectSheet]=useState(false),[directBusy,setDirectBusy]=useState(false),[forgetSheet,setForgetSheet]=useState(false),[forgetAvailable,setForgetAvailable]=useState(false);
  const currentAssociation=async()=>{if(!direct){setAssociation('indisponible');return;}try{setAssociation(await direct.status());}catch{setAssociation('indisponible')}};
  useEffect(()=>{void currentAssociation()},[]);
  const masked=stableUi(snapshot.prefs).hideAmounts,accounts=chatGptAccounts(snapshot),available=accounts.some(a=>a.id===selected),locked=exporting||saving||directBusy;
@@ -50,8 +50,12 @@ export function ChatGptConnector({snapshot,saving,exportAccount,publishAccount}:
  };
  const disconnect=async()=>{
   if(locked||!direct)return;setDisconnectSheet(false);setDirectBusy(true);setMessage('');
-  try{await direct.disconnect();await currentAssociation();setMessage('Association retirée. Le dernier instantané direct n’est plus consultable.');}
-  catch{setMessage('Révocation non confirmée. Réessaye ou retire l’association depuis le Site privé.');}finally{setDirectBusy(false);}
+  try{const confirmed=await direct.disconnect();await currentAssociation();if(!confirmed){setMessage('Aucune association locale. Vérifie le Site privé.');return;}setForgetAvailable(false);setMessage('Association retirée. Le dernier instantané direct n’est plus consultable.');}
+  catch{setForgetAvailable(true);setMessage('Révocation non confirmée. Retire l’association depuis le Site privé, puis oublie l’association locale si nécessaire.');}finally{setDirectBusy(false);}
+ };
+ const forget=async()=>{
+  if(locked||!direct)return;setForgetSheet(false);setDirectBusy(true);
+  try{await direct.forgetLocal();await currentAssociation();setForgetAvailable(false);setMessage('Association locale effacée. Cette action ne confirme pas la révocation distante : vérifie le Site privé.');}catch{setMessage('Effacement local impossible.');}finally{setDirectBusy(false);}
  };
  const website=()=>{setMessage('');void Linking.openURL(ALFRED_CHATGPT_SITE).catch(()=>setMessage('Impossible d’ouvrir le site privé.'));};
  return <>
@@ -70,6 +74,7 @@ export function ChatGptConnector({snapshot,saving,exportAccount,publishAccount}:
   <Button label="Ouvrir Alfred privé · association" secondary onPress={website} disabled={locked}/>
   {association==='absente'&&<Button label="Saisir le code d’association" disabled={locked} onPress={()=>{setCode('');setPairSheet(true)}}/>}
   {(association==='active'||association==='expirée')&&<Button label="Retirer l’association" destructive disabled={locked} onPress={()=>setDisconnectSheet(true)}/>}
+  {direct&&(forgetAvailable||association==='indisponible')&&<Button label="Oublier l’association locale" secondary disabled={locked} onPress={()=>setForgetSheet(true)}/>}
  </Card>
  <Card title="Importer manuellement">
   <Text>Ouvre Alfred privé, connecte-toi à ton compte ChatGPT et sélectionne le fichier alfred-budget.json. Vérifie l’aperçu puis confirme. L’instantané est consultable jusqu’à minuit (heure de Paris), au plus 24 h, ou jusqu’à sa suppression.</Text>
@@ -84,6 +89,10 @@ export function ChatGptConnector({snapshot,saving,exportAccount,publishAccount}:
  {disconnectSheet&&<BottomSheet title="Retirer l’association" close={()=>setDisconnectSheet(false)} dismissible={!locked}>
   <Text>Le dernier instantané publié directement sera retiré. Tu pourras associer à nouveau Alfred avec un nouveau code.</Text>
   <Button label="Retirer l’association" destructive disabled={locked} onPress={()=>{void disconnect()}}/>
+ </BottomSheet>}
+ {forgetSheet&&<BottomSheet title="Oublier l’association locale" close={()=>setForgetSheet(false)} dismissible={!locked}>
+  <Text>Cette action retire uniquement la clé et le jeton du téléphone. Retire d’abord l’association depuis ton Site privé pour révoquer l’accès distant.</Text>
+  <Button label="Effacer uniquement sur le téléphone" destructive disabled={locked} onPress={()=>{void forget()}}/>
  </BottomSheet>}
  {confirm&&available&&!masked&&<BottomSheet title="Autoriser l’export" close={()=>setConfirm(false)} dismissible={!locked}>
   <Text>Le résumé contiendra les montants réels du compte sélectionné. Choisis un emplacement privé dans le sélecteur Android. Aucun envoi n’est effectué ici ; tu devras encore confirmer l’import sur Alfred privé.</Text>

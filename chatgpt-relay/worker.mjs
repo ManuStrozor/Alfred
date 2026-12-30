@@ -45,6 +45,7 @@ export class EncryptedRelay{
   const deadline=p.pair_expiry;
   if(deadline<=now){await this.s.delete(k);continue;}
   next=Math.min(next,deadline);
+  if(p.claim_hash){if(p.claim_expiry<=now){delete p.claim_hash;await this.s.put(k,p);}else next=Math.min(next,p.claim_expiry);}
   if(p.envelope){if(p.expires<=now){delete p.envelope;delete p.expires;await this.s.put(k,p);}else next=Math.min(next,p.expires);}
  }if(next!==Infinity)await this.s.setAlarm(next);else await this.s.deleteAlarm();}
  async alarm(){await this.state.blockConcurrencyWhile(()=>this.schedule());}
@@ -71,12 +72,16 @@ export class EncryptedRelay{
  if(op==="revoke"){
   if(!exact(b,["pair"]))return fail(400);
   delete p.envelope;delete p.expires;
-  p.revoked=true;delete p.token_hash;delete p.claim_hash;
+  p.revoked=true;if(p.token_hash)p.revoked_token_hash=p.token_hash;delete p.token_hash;delete p.claim_hash;
   // Keep the tombstone until pair expiry, even for an unclaimed pair.
   if(p.revoked)p.claim_expiry=p.pair_expiry;
   await this.s.put(key,p);await this.schedule();return json({ok:true,last:p.last});
  }
- if(p.revoked)return fail(401);
+ if(p.revoked){
+  const auth=r.headers.get("Authorization")||"";
+  if(op==="disconnect"&&exact(b,["pair"])&&p.revoked_token_hash&&auth.startsWith("Bearer ")&&secretOk(auth.slice(7))&&equal(await digest(auth.slice(7)),p.revoked_token_hash))return json({ok:true});
+  return fail(401);
+ }
  if(op==="claim"){
   if(!exact(b,["pair","claim"])||!secretOk(b.claim)||!p.claim_hash||p.claim_expiry<=now||p.attempts>=5)return fail(401);
   p.attempts++;
@@ -87,7 +92,7 @@ export class EncryptedRelay{
  const auth=r.headers.get("Authorization")||"";
  if(!p.token_hash||!auth.startsWith("Bearer ")||!secretOk(auth.slice(7))||!equal(await digest(auth.slice(7)),p.token_hash))return fail(401);
  if(op==="disconnect"&&exact(b,["pair"])){
-  p.revoked=true;p.claim_expiry=p.pair_expiry;delete p.token_hash;delete p.envelope;delete p.expires;
+  p.revoked=true;p.claim_expiry=p.pair_expiry;p.revoked_token_hash=p.token_hash;delete p.token_hash;delete p.envelope;delete p.expires;
   await this.s.put(key,p);await this.schedule();return json({ok:true});
  }
  if(op!=="publish"||!exact(b,["pair","envelope"])||!envelopeOK(b.envelope,now)||b.envelope.pair!==b.pair)return fail(400);

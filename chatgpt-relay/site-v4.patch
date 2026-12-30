@@ -27,7 +27,7 @@ index 6c0469e..cc9cba6 100644
  const civil=(ms=Date.now())=>Object.fromEntries(new Intl.DateTimeFormat("en-CA",{timeZone:"Europe/Paris",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date(ms)).map(x=>[x.type,x.value]));
 diff --git a/worker/direct.test.js b/worker/direct.test.js
 new file mode 100644
-index 0000000..e7b157e
+index 0000000..27bb7c0
 --- /dev/null
 +++ b/worker/direct.test.js
 @@ -0,0 +1,74 @@
@@ -102,14 +102,14 @@ index 0000000..e7b157e
 + delete f.env.ALFRED_RELAY_SECRET;assert.equal((await f.rpc()).structuredContent.disponible_eur,240);
 + f.env.ALFRED_RELAY_SECRET=secret;assert.equal((await f.call('/api/direct','POST','owner-one',{consentement:true})).status,201);
 + delete f.env.ALFRED_RELAY_SECRET;assert.equal((await f.rpc()).isError,true);
-+ assert.equal((await f.call('/api/snapshot','DELETE')).status,503);
++ const removed=await f.call('/api/snapshot','DELETE');assert.equal(removed.status,200);assert.equal((await removed.json()).relais_revoque,false);assert.equal((await f.rpc()).isError,true);assert.equal(f.raw.prepare('SELECT COUNT(*) AS n FROM alfred_direct_pairs').get().n,0);
 + }finally{globalThis.fetch=original;}
 +});
 diff --git a/worker/index.js b/worker/index.js
-index f853b80..06b3b20 100644
+index f853b80..740cff3 100644
 --- a/worker/index.js
 +++ b/worker/index.js
-@@ -93,6 +93,115 @@ async function replaceStored(db,owner,snapshot,now=Date.now()){
+@@ -93,6 +93,123 @@ async function replaceStored(db,owner,snapshot,now=Date.now()){
    requireValid(result.meta?.changes===1,"Un instantané plus récent existe déjà.");
    return {payload:s,stocke_le:new Date(now).toISOString(),expire_le:new Date(expiry).toISOString()};
  }
@@ -172,35 +172,43 @@ index f853b80..06b3b20 100644
 + return {payload,stocke_le:new Date(status.stored??Date.parse(payload.genere_le)).toISOString(),expire_le:new Date(status.expires).toISOString(),direct:true};
 +}
 +async function revokePair(env,owner,{deleteManual=false}={}){
-+ const row=await pairRow(env.DB,owner);
-+ if(row&&!directEnabled(env))throw Error("Relais indisponible.");
++ const row=await pairRow(env.DB,owner);let relayRevoked=true;
 + if(row){
-+  // If relay cannot confirm revocation, do not claim success or delete the local key.
++  // The owner's private Site must be able to remove access even if the relay
++  // is unavailable. In doubt, suppress older manual data, destroy local key,
++  // and accurately report that remote ciphertext deletion was not confirmed.
 +  let cutoff=row.watermark_ms;
-+  if(Date.now()<row.pair_expiry_ms){
-+   const current=await relayCall(env,"read",{pair:row.pair_id});
-+   if(current){const revoked=await relayCall(env,"revoke",{pair:row.pair_id});cutoff=Math.max(cutoff,current.last,revoked.last);}else cutoff=Math.max(cutoff,Date.now());
-+  }else cutoff=Math.max(cutoff,row.pair_expiry_ms);
-+  // Old manual data may never become active again following a direct publication.
++  try{
++   if(Date.now()<row.pair_expiry_ms){
++    const current=await relayCall(env,"read",{pair:row.pair_id});
++    if(current){const revoked=await relayCall(env,"revoke",{pair:row.pair_id});cutoff=Math.max(cutoff,current.last,revoked.last);}
++    else{relayRevoked=false;cutoff=Math.max(cutoff,Date.now()+300000);}
++   }else cutoff=Math.max(cutoff,row.pair_expiry_ms);
++  }catch{relayRevoked=false;cutoff=Math.max(cutoff,Date.now()+300000);}
 +  await env.DB.prepare("DELETE FROM alfred_snapshots WHERE owner_id=? AND generated_at_ms<=?").bind(owner,cutoff).run();
 +  await env.DB.prepare("DELETE FROM alfred_direct_pairs WHERE owner_id=? AND pair_id=?").bind(owner,row.pair_id).run();
 + }
 + if(deleteManual)await env.DB.prepare("DELETE FROM alfred_snapshots WHERE owner_id=?").bind(owner).run();
++ return relayRevoked;
 +}
 +async function directAPI(request,env){
 + const owner=ownerId(request);
 + if(!owner)return json({message:"Connecte-toi au Site privé avec ton compte ChatGPT."},401);
 + if(!env?.DB)return json({message:"Stockage indisponible."},503);
-+ if(!directEnabled(env))return json({configure:false,message:"Publication directe pas encore configurée."});
 + const method=request.method,now=Date.now();
 + if(method!=="GET"&&(request.headers.get("Origin")!==SITE_ORIGIN||request.headers.get("X-Alfred-Import")!=="1"))return json({message:"Action explicite requise depuis le Site."},403);
 + try{
 +  if(method==="GET"){
-+   const {row,status}=await directState(env,owner,now);
-+   return json({configure:true,association:!row?"absente":status?.paired?"active":status?.revoked||!status||now>=row.claim_expiry_ms?"expirée":"à terminer"});
++   const row=await pairRow(env.DB,owner);
++   if(!row&&!directEnabled(env))return json({configure:false,message:"Publication directe pas encore configurée."});
++   try{
++    const {row:current,status}=await directState(env,owner,now);
++    return json({configure:true,association:!current?"absente":status?.paired?"active":status?.revoked||!status||now>=current.claim_expiry_ms?"expirée":"à terminer"});
++   }catch{return json({configure:true,association:"indisponible"});}
 +  }
-+  if(method==="DELETE"){await revokePair(env,owner);return json({supprime:true});}
++  if(method==="DELETE"){const relayRevoked=await revokePair(env,owner);return json({supprime:true,relais_revoque:relayRevoked});}
 +  if(method==="POST"){
++   if(!directEnabled(env))return json({message:"Publication directe pas encore configurée."},503);
 +   const b=await boundedJSON(request,1024);if(!exactKeys(b,["consentement"])||b.consentement!==true)return json({message:"Confirmation explicite requise."},400);
 +   const old=await pairRow(env.DB,owner);if(old)return json({message:"Retire d’abord l’association précédente."},409);
 +   const pair=random64(16),claim=random64(32),key=random64(32);
@@ -225,14 +233,14 @@ index f853b80..06b3b20 100644
  const importedMetadata={mode:"instantane_importe",origine:"Résumé fourni manuellement depuis Alfred ; aucune vérification bancaire.",compte:"Compte sélectionné",lecture_seule:true,aucune_connexion_bancaire:true};
  async function snapshotAPI(request,env){
    const owner=ownerId(request);
-@@ -104,13 +213,13 @@ async function snapshotAPI(request,env){
+@@ -104,13 +221,13 @@ async function snapshotAPI(request,env){
      if(request.headers.get("X-Alfred-Import")!=="1")return json({message:"Action explicite requise depuis le Site."},403);
    }
    try{
 -    if(method==="GET")return json({instantane:await loadStored(env.DB,owner,now)});
 -    if(method==="DELETE"){await env.DB.prepare("DELETE FROM alfred_snapshots WHERE owner_id=?").bind(owner).run();return json({supprime:true});}
 +    if(method==="GET")return json({instantane:await loadEffective(env,owner,now)});
-+    if(method==="DELETE"){await revokePair(env,owner,{deleteManual:true});return json({supprime:true});}
++    if(method==="DELETE"){const relayRevoked=await revokePair(env,owner,{deleteManual:true});return json({supprime:true,relais_revoque:relayRevoked});}
      if(method==="POST"){
        let body;try{body=await boundedJSON(request);}catch(e){return json({message:e.message},400);}
        if(!exactKeys(body,["consentement","instantane"])||body.consentement!==true)return json({message:"Confirmation explicite de l’import requise."},400);
@@ -242,7 +250,7 @@ index f853b80..06b3b20 100644
        catch(e){if(e.message==="Un instantané plus récent existe déjà.")return json({message:e.message},409);throw e;}
      }
      return new Response(null,{status:405,headers:{Allow:"GET, POST, DELETE","Cache-Control":"no-store"}});
-@@ -120,10 +229,10 @@ async function importedTool(name,args,request,env){
+@@ -120,10 +237,10 @@ async function importedTool(name,args,request,env){
    const owner=ownerId(request);
    if(!owner)throw Error("Identité ChatGPT manquante ; reconnecte le plugin au Site privé.");
    if(!env?.DB)throw Error("Stockage indisponible.");
@@ -256,7 +264,7 @@ index f853b80..06b3b20 100644
    if(name==="consulter_budget_importe"&&exactKeys(args,[]))return {...meta,disponible_centimes:p.disponible_centimes,disponible_eur:p.disponible_centimes/100,reserves_centimes:p.reserves_centimes,depensees_centimes:p.depensees_centimes,jours_restants:p.jours_restants,marge_journaliere_centimes:p.marge_journaliere_centimes,rythme_maximum_eur_jour:p.marge_journaliere_centimes/100,rythme_unite:p.rythme_unite,rythme:p.rythme,confort:p.confort};
    if(name==="expliquer_donut_importe"&&exactKeys(args,[]))return {...meta,total_donut_centimes:p.total_donut_centimes,disponible_centimes:p.disponible_centimes,repartition:p.repartition,explication:"Le donut est une vue du cycle : les dépenses déjà réalisées, les réserves restantes et le disponible positif y sont représentés. Le déficit éventuel reste signé hors des secteurs positifs."};
    if(name==="simuler_depense_importee"&&exactKeys(args,["montant_eur"])){
-@@ -139,9 +248,9 @@ const readOnlyAnnotations={readOnlyHint:true,destructiveHint:false,openWorldHint
+@@ -139,9 +256,9 @@ const readOnlyAnnotations={readOnlyHint:true,destructiveHint:false,openWorldHint
  const noArguments={type:"object",properties:{},additionalProperties:false};
  const simulationArguments={type:"object",properties:{montant_eur:{type:"number",exclusiveMinimum:0,maximum:100000,multipleOf:0.01,description:"Montant de la dépense à simuler en euros, avec au plus deux décimales."}},required:["montant_eur"],additionalProperties:false};
  const toolDefinitions=[
@@ -269,7 +277,7 @@ index f853b80..06b3b20 100644
  ];
  const tools=toolDefinitions.flatMap(({name,alias,description,inputSchema})=>[name,alias].map(n=>({name:n,description,inputSchema,annotations:readOnlyAnnotations})));
  const importedNames=new Map(toolDefinitions.flatMap(({name,alias})=>[[name,alias],[alias,alias]]));
-@@ -165,17 +274,17 @@ async function mcp(request,env) {
+@@ -165,17 +282,17 @@ async function mcp(request,env) {
    const {id,method,params}=payload;
    if(method.startsWith("notifications/"))return new Response(null,{status:204});
    if(method==="server/discover")return rpc(id,{supportedVersions:[version],capabilities:{tools:{}}});
@@ -290,7 +298,7 @@ index f853b80..06b3b20 100644
  <p class="muted">Seuls les montants agrégés, dates et indicateurs du cycle sont acceptés. Aucun nom de compte, IBAN, transaction, nom de pochette ou secret. L'import remplace le précédent ; le plugin peut lire le résumé, pas modifier Alfred.</p>
  <label for="snapshot-file">Sélectionner le fichier Alfred (JSON)</label><input id="snapshot-file" type="file" accept=".json,application/json">
  <div id="validation-result" class="muted" role="status" aria-live="polite"></div><pre id="snapshot-preview" hidden></pre>
-@@ -232,14 +341,35 @@ upload.addEventListener("click",async()=>{
+@@ -232,14 +349,35 @@ upload.addEventListener("click",async()=>{
    }catch(e){bridgeResult.textContent=e.message||"Import indisponible.";}finally{file.disabled=false;busy=false;consent.disabled=!draft;setUpload();}
  });
  remove.addEventListener("click",async()=>{
@@ -299,7 +307,8 @@ index f853b80..06b3b20 100644
    remove.disabled=true;
    try{
      const r=await fetch("/api/snapshot",{method:"DELETE",credentials:"same-origin",headers:{"X-Alfred-Import":"1"}});const d=await r.json();if(!r.ok)throw Error(d.message);
-     bridgeResult.textContent="Instantané supprimé.";await refreshStored();
+-    bridgeResult.textContent="Instantané supprimé.";await refreshStored();
++    bridgeResult.textContent=d.relais_revoque===false?"Accès au résumé retiré du Site. Suppression du chiffré sur le relais non confirmée ; il expire automatiquement.":"Instantané supprimé.";await refreshStored();await refreshDirect();
    }catch(e){bridgeResult.textContent=e.message||"Suppression indisponible.";}finally{remove.disabled=false;}
  });
 -refreshStored();
@@ -320,7 +329,7 @@ index f853b80..06b3b20 100644
 +});
 +directCopy.addEventListener("click",async()=>{try{await navigator.clipboard.writeText(directCode.value);clearCode();directResult.textContent="Code copié. Colle-le dans Alfred puis efface le presse-papiers.";}catch{directCode.select();directResult.textContent="Sélectionne et copie le code.";}});
 +directRevoke.addEventListener("click",async()=>{if(!confirm("Retirer l’association et le dernier résumé publié directement ?"))return;clearCode();directRevoke.disabled=true;
-+ try{const r=await fetch("/api/direct",{method:"DELETE",credentials:"same-origin",headers:{"X-Alfred-Import":"1"}}),d=await r.json();if(!r.ok)throw Error(d.message);directResult.textContent="Association retirée.";await refreshDirect();await refreshStored();}
++ try{const r=await fetch("/api/direct",{method:"DELETE",credentials:"same-origin",headers:{"X-Alfred-Import":"1"}}),d=await r.json();if(!r.ok)throw Error(d.message);directResult.textContent=d.relais_revoque===false?"Association retirée du Site. Révocation sur le relais non confirmée ; retire aussi l’association locale sur le téléphone.":"Association retirée.";await refreshDirect();await refreshStored();}
 + catch(e){directResult.textContent=e.message||"Révocation indisponible.";}finally{directRevoke.disabled=false;}
 +});
 +window.addEventListener("pagehide",clearCode);
@@ -328,7 +337,7 @@ index f853b80..06b3b20 100644
  `;
  
  const html = `<!doctype html>
-@@ -249,7 +379,7 @@ const html = `<!doctype html>
+@@ -249,7 +387,7 @@ const html = `<!doctype html>
  .bridge h3{margin-top:24px}.bridge ol{padding-left:22px}.bridge li{margin-bottom:8px}.bridge pre{max-height:300px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;background:#101220;border:1px solid #444d70;border-radius:12px;padding:12px;font-size:13px}.bridge input[type=file]{padding:9px}.consent{display:flex;align-items:flex-start;gap:12px;margin:18px 0;color:#e3e7f6;font-size:15px}.consent input{width:20px;height:20px;flex:none;margin-top:3px}.secondary{margin-top:10px;background:#282c46;color:#e5e9f8}.bridge button{min-height:44px}.bridge code{overflow-wrap:anywhere;color:#c6b5ff}.bridge [hidden]{display:none!important}
  </style></head>
  <body><main><header><span class="symbol" aria-hidden="true">A</span><div><h1>Alfred</h1><small>Assistant budgétaire · connexion ChatGPT</small></div></header>
@@ -337,7 +346,7 @@ index f853b80..06b3b20 100644
  ${bridgeHtml}
  <p class="footer">Site privé · lecture seule · aucun accès bancaire direct</p></main>
  <script>
-@@ -261,6 +391,7 @@ export default {
+@@ -261,6 +399,7 @@ export default {
      const path=new URL(request.url).pathname;
      if(path==="/mcp"&&request.method==="POST")return mcp(request,env);
      if(path==="/api/snapshot")return snapshotAPI(request,env);

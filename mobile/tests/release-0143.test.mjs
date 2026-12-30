@@ -25,3 +25,5 @@ test('native module: fixed TLS relay, claim secret and key separation, no loggin
  assert.doesNotMatch(n,/Log\.|siwc_bypass|enablebanking|OAI-Sites-Authorization/);
  assert.match(p,/AlfredDirectPackage/);assert.match(p,/DirectCipher/);
 });
+
+test('la révocation distante ne peut pas être déclarée sur une erreur ; oubli local séparé',()=>{const n=read('native/direct/AlfredDirectPackage.java'),ui=read('src/design/ChatGptConnector.tsx');assert.match(n,/request\("disconnect",new JSONObject\(\).put\("pair",data.getString\("pair"\)\),data.getString\("token"\)\);\s*clearAssociation/);assert.doesNotMatch(n,/e.status!=401&&e.status!=404/);assert.match(n,/forgetLocal\(Promise promise\)/);assert.match(ui,/Cette action retire uniquement la clé et le jeton du téléphone/);});
