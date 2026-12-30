@@ -5,6 +5,7 @@ import {MemoryAlfredRepository} from '../src/data/repositories.ts';
 import {SqliteAlfredRepository} from '../src/data/sqliteRepository.ts';
 import {createTestAccount,reservationView,euroPortfolio,monthlyBudgetPortfolio,recordExpense} from '../src/data/reservation.ts';
 import {saveEnvelope} from '../src/data/envelopes.ts';
+import {envelopeFigures} from '../src/data/monthly.ts';
 import {confirmLinkedSalary,budgetPeriod,inBudgetPeriod,dailyBudget,budgetPrefs} from '../src/data/dailyBudget.ts';
 import {budgetDistribution} from '../src/data/budgetDistribution.ts';
 import {saveCashflow,setCashflowBudgetRule,linkCashflow,monthlyAnalysis,portfolioOutlook,matchingCashflowCredits,cashflowOccurrences} from '../src/data/parity.ts';
@@ -60,4 +61,40 @@ test('0.13.1 a salary received early closes the previous historical pay cycle im
  const prefs=await r.getPreferencesJson();await confirmLinkedSalary(r,'old',a,'2026-12-24',27);
  const d=await r.loadAll(),p=budgetPeriod(d,'2026-12-24',budgetPrefs(prefs).paydaySchedule,1);
  assert.equal(p.from,'2026-11-25');assert.equal(p.end,'2026-12-24');assert.equal(await r.getPreferencesJson(),prefs);
+});
+
+for(const sqlite of [false,true])test('0.15.0 late-created monthly pocket uses confirmed salary boundary without re-funding '+sqlite,async()=>{
+ const db=new DatabaseSync(':memory:'),r=sqlite?adapter(db):new MemoryAlfredRepository();
+ try{
+  if(sqlite)await r.migrate();
+  const a=await createTestAccount(r,'A',100000,'2026-11-01'),b=await createTestAccount(r,'B',10000,'2026-11-01');
+  await r.setSalary({accountId:a,monthlyCents:100000});
+  const tx=(id,date,amount,accountId=a,pocketAssignments=[])=>({id,accountId,date,amountCents:amount,label:id,source:'bank',status:'booked',externalId:id,pocketAssignments});
+  await r.addTransaction(tx('pay',start,100000));
+  await r.addTransaction(tx('before-pay',start,-200));
+  await r.addTransaction(tx('prior-month','2026-12-02',-2160));
+  await confirmLinkedSalary(r,'pay',a,day,28);
+  await saveEnvelope(r,a,{id:'cloud',name:'Cloud',budget:2300,frequency:'monthly',words:[]},day,true);
+  await saveEnvelope(r,b,{id:'other',name:'Other',budget:2300,frequency:'monthly',words:[]},day,true);
+  let d=await r.loadAll();
+  // Assign older debits after creating this pocket without changing their dates.
+  const {reassign}=await import('../src/data/envelopes.ts');
+  await reassign(r,a,'prior-month','cloud',day);
+  const older=await r.loadAll();assert.deepEqual(envelopeFigures(older,older.pockets.find(p=>p.id==='cloud'),day),{funded:2300,spent:0,left:2300});
+  await reassign(r,a,'before-pay','cloud',day);
+  await r.addTransaction(tx('other-expense','2026-12-02',-100,b,[{pocketId:'other',amountCents:100}]));
+  d=await r.loadAll();const schedule=budgetPrefs(await r.getPreferencesJson()).paydaySchedule,rules={cloud:'Envies'},get=()=>d.pockets.find(p=>p.id==='cloud');
+  assert.equal(d.renewals[0].pockets.length,0);
+  assert.deepEqual(envelopeFigures(d,get(),day),{funded:2300,spent:0,left:2300});
+  assert.equal(envelopeFigures(d,d.pockets.find(p=>p.id==='other'),day).left,2200);
+  let dist=budgetDistribution(d,day,rules,{},schedule,a);assert.equal(dist.from,start);
+  assert.deepEqual(dist.ruleDetails.Envies.map(p=>[p.reserved,p.spent]),[[2300,0]]);
+  await r.addTransaction(tx('after-pay',start,-300,a,[{pocketId:'cloud',amountCents:300}]));
+  await r.addTransaction(tx('cycle-debit','2026-12-26',-400,a,[{pocketId:'cloud',amountCents:400}]));
+  d=await r.loadAll();assert.deepEqual(envelopeFigures(d,get(),day),{funded:2300,spent:700,left:1600});
+  dist=budgetDistribution(d,day,rules,{},schedule,a);assert.deepEqual(dist.ruleDetails.Envies.map(p=>[p.reserved,p.spent]),[[1600,700]]);
+  await r.addTransaction(tx('next-pay','2027-01-28',100000));await confirmLinkedSalary(r,'next-pay',a,'2027-01-28',28);
+  d=await r.loadAll();assert.deepEqual(envelopeFigures(d,get(),'2027-01-28'),{funded:2300,spent:0,left:2300});
+  assert.equal(d.allocations.filter(x=>x.pocketId==='cloud').length,1);assert.equal(d.transactions.find(t=>t.id==='prior-month').pocketAssignments[0].amountCents,2160);
+ }finally{db.close()}
 });

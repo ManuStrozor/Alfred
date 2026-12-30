@@ -1,6 +1,6 @@
 import {budgetTransactions,pendingPreviousIds} from './bankPending.ts';
 import type { AlfredData } from './repositories.ts';
-import { nextPay, annualInstalment, annualCredits, preceding } from './provisions.ts';
+import { nextPay, lastPay, annualInstalment, annualCredits, preceding } from './provisions.ts';
 import { nextBoundary } from '../domain/calendar.ts';
 import type { Pocket } from '../domain/types.ts';
 import { assertCents } from '../domain/money.ts';
@@ -53,8 +53,16 @@ export function envelopeFigures(d: AlfredData, p: Pocket, day: string) {
     let left=0;for(const at of [...delta.keys()].sort())left=Math.max(0,assertCents(left+delta.get(at)!));
     return {funded:p.targetCents!,spent,left};
   }
-  const event = (d.renewals ?? []).filter(e => e.day <= day && e.pockets.some(x => x.id === p.id))
+  const pocketEvent = (d.renewals ?? []).filter(e => e.day <= day && e.pockets.some(x => x.id === p.id))
     .sort((a,b) => b.month.localeCompare(a.month))[0];
+  // Pockets created after confirmation (including a retroactively linked
+  // payday) deliberately have no provisioning snapshot: their original
+  // allocation is sufficient. Still use that account's confirmed period to
+  // exclude prior expenses assigned later, with the same same-day markers.
+  // Never synthesize a provisioning snapshot or change historical records.
+  const pay=p.budgetFrequency==='monthly'?lastPay(d,p.accountId,day):undefined;
+  const latePocket=pay?.until&&!pocketEvent&&!d.allocations.some(a=>a.pocketId===p.id&&a.date<pay.day);
+  const event=latePocket?pay:pocketEvent;
   const calendar=(d.calendarOpenings??[]).filter(e=>e.pocketId===p.id&&e.day<=day).sort((a,b)=>b.day.localeCompare(a.day))[0];
   // A calendar boundary starts at local midnight. A confirmed payday later the same day wins.
   const scheduled=calendar&&(!event||calendar.day>event.day)?calendar:undefined;
