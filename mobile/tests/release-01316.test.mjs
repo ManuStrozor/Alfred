@@ -98,5 +98,5 @@ test('surface native entière et sortie sans reset intermédiaire ; accueil fixe
  assert.doesNotMatch(src,/profile\.blocks|profile\.density|MarkMovementButton|hiddenReferences|section==='analysis'/);
  assert.equal((src.match(/<BudgetDonut /g)||[]).length,1);assert.equal(existsSync(new URL('../app/taches.tsx',import.meta.url)),false);
  const pkg=JSON.parse(read('package.json'));for(const dep of ['expo-router','expo-blur','@react-navigation/bottom-tabs','react-native-screens','react-dom'])assert.equal(pkg.dependencies[dep],undefined);
- assert.equal(JSON.parse(read('app.json')).expo.android.versionCode,72);
+ assert.equal(JSON.parse(read('app.json')).expo.android.versionCode,73);
 });

@@ -22,3 +22,6 @@ Les pages secondaires restent accessibles par le retour Android et les onglets ;
 - [DateSelector](../mobile/src/design/DateSelector.tsx), [KeyboardScroll](../mobile/src/design/KeyboardScroll.tsx), [PullSurface](../mobile/src/design/PullSurface.tsx) : dates adaptées, focus et synchronisation bancaire explicite.
 
 Validation CI : tests de coordonnées de pagination, changement de propriétaire, préférences compatibles, points d’entrée et invariants financiers. Les gestes, le rendu des cartes et TalkBack doivent encore être vérifiés sur un appareil Android ; les assertions de code ne sont pas un test de rendu.
+
+## Widget (0.14.1)
+La palette du donut est partagée avec la projection de widget natif. Voir [Widget Donut](widget.md) pour le contrat de rendu, états, configuration et confidentialité.

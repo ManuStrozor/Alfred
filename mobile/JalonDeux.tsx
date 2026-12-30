@@ -2,6 +2,8 @@ import {DateSelector} from './src/design/DateSelector';
 import {KeyboardScroll} from './src/design/KeyboardScroll';
 import {AlertPanel,AlfredMessageHost,AlfredSheets,BottomSheet,showAlfredMessage} from './src/design/AlertPanel';
 import {ChartRing,ForecastChart,Progress} from './src/design/Charts';
+import {donutColors} from './src/design/donutPalette';
+import {publishDonutWidget,invalidateDonutWidget,readWidgetAccount} from './src/design/WidgetBridge';
 import {PaginatedCard} from './src/design/PaginatedCard';
 import {createCarouselSync,type CarouselSync} from './src/design/carouselSync';
 import {AccountCarousel} from './src/design/AccountCarousel';
@@ -19,7 +21,7 @@ import {pocketPalette,pocketSymbol,pocketColor,symbols,groupedPocketIcons,validC
 import {budgetMonthLabel} from './src/data/dailyBudget';
 import {LocalBudgetLifecycle,displayedMonth,parisBudgetDay,type LocalSnapshot} from './src/data/localRefresh';
 import {linkedPlanRule} from './src/data/plannedReservations';
-import {budgetDistribution,type BudgetSliceLabel} from './src/data/budgetDistribution';
+import {budgetDistribution} from './src/data/budgetDistribution';
 import {pendingDisplay,pendingTransaction,effectivePending,operationData,pendingClassification,type PendingDisplay} from './src/data/bankPending';
 import {candidateMatches,observationGapLabel,type ReconcileSlot} from './src/data/bankReconcile';
 import {PullSurface} from './src/design/PullSurface';
@@ -41,7 +43,7 @@ import { quinzaineStart } from './src/domain/interest';
 import { bookTransfer, eraseTransfer, previewTransfer } from './src/data/bookedTransfers';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Constants from 'expo-constants';
-import { Animated, Switch, AppState, BackHandler, Keyboard, Platform, ScrollView, StyleSheet,useColorScheme } from 'react-native';
+import { Animated, Switch, AppState, BackHandler, Keyboard, Platform, ScrollView, StyleSheet,useColorScheme,Linking } from 'react-native';
 import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg,{Path,Rect,Line,Circle} from 'react-native-svg';
 import { StatusBar } from 'expo-status-bar';
@@ -531,9 +533,6 @@ function ExpenseEstimator({data,rows,day,accountId,saving,goal,schedule,unit,thr
     </View>}
   </List>;
 }
-const donutColors=(light:boolean):Record<BudgetSliceLabel,string>=>({
- Besoins:light?'#0369a1':'#22d3ee',Envies:light?'#a16207':'#facc15','Épargne':light?'#047857':'#34d399',Dette:light?'#64748b':'#8794ad','À classer':light?'#c2410c':'#fb923c',Reste:light?'#6d28d9':'#a78bfa'
-});
 type DrillNode={id:string;label:string;amount:number;color:string;caption:string;children:DrillNode[]};
 function BudgetDonutPage({data,day,prefs,scope,weather}:{data:AlfredData;day:string;prefs:BudgetPrefs;scope:string;weather?:React.ReactNode}){
  const [rule,setRule]=useState<string|null>(null),[detail,setDetail]=useState<string|null>(null);
@@ -808,7 +807,8 @@ function Screen() {
   const data=snapshot?.data??null,storedPrefs=snapshot?.prefs??budgetPrefs(null),profile=stableUi(storedPrefs),systemScheme=useColorScheme(),prefs={...storedPrefs,lightTheme:profile.theme==='system'?systemScheme==='light':profile.theme==='light',hideAmounts:profile.hideAmounts,hideNavLabels:profile.hideNavLabels,transLimit:profile.recent},day=snapshot?.day??today();
   const beginLocal=()=>{pendingLocal.current++;busy.current=true;setSaving(true)};
   const endLocal=()=>{pendingLocal.current--;busy.current=pendingLocal.current>0;setSaving(busy.current)};
-  const install=(instance:LiveRepository)=>{repo.current=instance;lifecycle.current=new LocalBudgetLifecycle(instance,today,s=>{lastCalendarDay.current=s.day;setSnapshot(s);refreshNeeded.current=s.day!==today()});};
+  const install=(instance:LiveRepository)=>{repo.current=instance;lifecycle.current=new LocalBudgetLifecycle(instance,today,s=>{lastCalendarDay.current=s.day;setSnapshot(s);refreshNeeded.current=s.day!==today();void publishDonutWidget(s);});};
+  useEffect(()=>{if(snapshot)void publishDonutWidget(snapshot);},[systemScheme]);
   const [{loading:pullRefreshing,epoch:pullEpoch},setPullView]=useState({loading:false,epoch:0});
   // One render at the bank decision, never one render per touch sample.
   const settlePull=(loading:boolean)=>setPullView(v=>({loading,epoch:v.epoch+1}));
@@ -816,6 +816,8 @@ function Screen() {
   useEffect(()=>{if(Platform.OS==='android')NavigationBar.setStyle(prefs.lightTheme?'dark':'light');},[prefs.lightTheme]);
   const [selected,setSelected] = useState<string|null|undefined>(undefined),[accountSheetId,setAccountSheetId]=useState<string|null>(null),[showHidden,setShowHidden]=useState(false),[bankBrands,setBankBrands]=useState<BankBrands>({});
   const [section,setSection]=useState<NavSection>('home');
+  const [widgetRoute,setWidgetRoute]=useState<{account:string|null}|null>(null);
+  useEffect(()=>{let mounted=true;const open=(url:string|null)=>{if(!url||!/^alfred-prive:\/\/widget\/budget\/[1-9]\d{0,9}$/.test(url))return;void readWidgetAccount(url).then(account=>{if(mounted)setWidgetRoute({account});});};const link=Linking.addEventListener('url',e=>open(e.url));void Linking.getInitialURL().then(open).catch(()=>{});return()=>{mounted=false;link.remove();};},[]);
   const pageSync=useMemo(()=>createCarouselSync(),[section]);
   const [cycleOffset,setCycleOffset]=useState(0);
   const scroll=useRef<ScrollView>(null);
@@ -843,7 +845,7 @@ function Screen() {
     }
     beginLocal();
     try{await lifecycle.current.refresh();setError('');}
-    catch(e){refreshNeeded.current=true;setError(e instanceof Error?e.message:'Impossible d’actualiser les pochettes.');}
+    catch(e){refreshNeeded.current=true;void invalidateDonutWidget();setError(e instanceof Error?e.message:'Impossible d’actualiser les pochettes.');}
     finally{endLocal();}
   };
   useEffect(()=>{
@@ -856,6 +858,7 @@ function Screen() {
     return ()=>{mounted=false;sub.remove();clearInterval(timer);repo.current=null;lifecycle.current=null;};
   },[]);
   const total=useMemo(()=>data?euroPortfolio(data,day,prefs.paydaySchedule):null,[data,day,prefs.paydaySchedule]),portfolio=useMemo(()=>data&&total?monthlyBudgetPortfolio(data,day,total):null,[data,day,total]),rows=total?.rows??[],budgetRows=portfolio?.rows??[],checkingRows=rows.filter(r=>!isSavingsAccount(r.account)),savingsRows=portfolio?.savingsRows??[];
+  useEffect(()=>{if(!widgetRoute||!snapshot)return;const account=widgetRoute.account,allowed=budgetRows.some(r=>r.account.id===account&&!(prefs.hiddenAccountIds??[]).includes(r.account.id)&&(!r.account.id.startsWith('eb:')||Number.isFinite(Date.parse(snapshot.data.bankBalanceReferences?.[r.account.id]?.observedAt??''))));stack.current=[];setAccountSheetId(null);setSection('home');setSelected(allowed?account:undefined);scroll.current?.scrollTo({y:0,animated:false});setWidgetRoute(null);},[snapshot,widgetRoute]);
   const pendingRecent=useMemo(()=>data?pendingDisplay(data).filter(t=>!t.ignored&&budgetRows.some(r=>r.account.id===t.accountId)):[],[data,portfolio]);
   const recentOperations=useMemo(()=>data?operationList([...data.transactions.filter(t=>budgetRows.some(r=>r.account.id===t.accountId)),...pendingRecent.map(pendingTransaction)],null,'all',''):[],[data,portfolio,pendingRecent]);
   const duplicateSavings=new Set(savingsRows.some(r=>r.account.id.startsWith('eb:'))?(prefs.duplicateSavingsIds??[]):[]);
@@ -868,6 +871,9 @@ function Screen() {
     if(!lifecycle.current||(!bank&&busy.current))return false;
     beginLocal();closeFeedback();
     try {
+      // Do not leave an old launcher snapshot visible across a committed
+      // mutation whose local re-read might fail (notably hideAmounts).
+      await invalidateDonutWidget();
       const result=await lifecycle.current.mutate(fn,bank?undefined:day);
       if(result.refreshError){refreshNeeded.current=true;setError(result.applied?'Enregistrement effectué. Actualisation locale en attente.':'Impossible d’actualiser les données locales.');return result.applied;}
       if(result.dayChanged){setNotice('Nouvelle journée : vérifie puis confirme à nouveau.');return false;}
