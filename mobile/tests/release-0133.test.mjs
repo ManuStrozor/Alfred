@@ -30,7 +30,7 @@ test('Budget and full statement share the same operation bottom panel, no isolat
  assert.match(source,/canEdit=!ignored&&\(tx.status==='booked'\|\|!!pending\)/);assert.match(source,/canIgnore=isBankMovementCandidate\(data,tx,!!pending\)/);
  assert.match(history,/<OperationRows key=\{actionsEpoch\}/);
  assert.match(history,/pendingRows=\{pendingInScope\}/);
- assert.match(history,/label="Rechercher"/);assert.match(history,/label="Filtres"/);
+ assert.match(history,/<SearchFilterBar/);assert.match(read('src/design/components.tsx'),/label="Rechercher"/);assert.match(read('src/design/components.tsx'),/label="Filtres"/);
  assert.match(home,/<OperationRows rows=\{budgetRows\}[^\n]*txs=/);
  assert.match(home,/txs=\{txs.slice\(0,prefs.transLimit\?\?5\)\}/);
  assert.match(home,/<Link label="Tout afficher" run=\{\(\)=>navigate\('operations',id\)\}/);

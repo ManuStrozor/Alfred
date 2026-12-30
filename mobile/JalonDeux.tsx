@@ -2,11 +2,13 @@ import {DateSelector} from './src/design/DateSelector';
 import {KeyboardScroll} from './src/design/KeyboardScroll';
 import {AlertPanel,AlfredMessageHost,AlfredSheets,BottomSheet,showAlfredMessage} from './src/design/AlertPanel';
 import {ChartRing,ForecastChart,Progress} from './src/design/Charts';
+import {PaginatedCard} from './src/design/PaginatedCard';
 import {createCarouselSync,type CarouselSync} from './src/design/carouselSync';
 import {AccountCarousel} from './src/design/AccountCarousel';
 import {carouselIndex} from './src/design/carouselGeometry';
-import {Card,CardTitle,List,ListRow,EmptyState,Button,Link,Field,Radio,Toggle,IconAction,InlineAmount,SearchField,PageHeader} from './src/design/components';
-import {cardSurface} from './src/design/cardSurface';
+import {NavigationTabs} from './src/design/NavigationTabs';
+import {Selector} from './src/design/Selectors';
+import {Card,CardTitle,List,ListRow,EmptyState,Button,Link,Field,Radio,Toggle,IconAction,InlineAmount,SearchField,SearchFilterBar,PageHeader} from './src/design/components';
 import {BudgetAtmosphere,RhythmGauge} from './src/design/BudgetIndicators';
 import {rhythmLevel,comfortLevel,RHYTHM_LEVELS,COMFORT_LEVELS,DEFAULT_COMFORT_THRESHOLDS,validComfortThresholds} from './src/domain/budgetIndicators';
 import {BankLogo} from './src/design/BankLogo';
@@ -73,7 +75,7 @@ type Row = ReturnType<typeof euroPortfolio>['rows'][number];
 const ALL_SCOPE='__all__';
 const scopeId=(id:string)=>id===ALL_SCOPE?null:id;
 const accountPages=(rows:Row[],all=false)=>[...(all?[{id:ALL_SCOPE,name:'Tous les comptes'}]:[]),...rows.map(r=>({id:r.account.id,name:r.account.name}))];
-function AccountCard({title,rows,all=false,selected,sync,onPick,renderPage}:{title?:string;rows:Row[];all?:boolean;selected?:string|null;sync?:CarouselSync;onPick?:(id:string|null)=>void;renderPage:(id:string|null)=>React.ReactNode}){return <Card title={title}><AccountCarousel scopes={accountPages(rows,all)} initialId={selected??(all?ALL_SCOPE:undefined)} sync={sync} onPick={id=>onPick?.(scopeId(id))} renderPage={id=>renderPage(scopeId(id))}/>{rows.length===0&&!all&&<EmptyState>Aucun compte.</EmptyState>}</Card>}
+function AccountCard({title,rows,all=false,selected,sync,onPick,renderPage}:{title?:string;rows:Row[];all?:boolean;selected?:string|null;sync?:CarouselSync;onPick?:(id:string|null)=>void;renderPage:(id:string|null)=>React.ReactNode}){return <PaginatedCard title={title} scopes={accountPages(rows,all)} initialId={selected??(all?ALL_SCOPE:undefined)} sync={sync} onPick={id=>onPick?.(scopeId(id))} renderPage={id=>renderPage(scopeId(id))}/>}
 type Save = (fn: (r: LiveRepository) => Promise<void>, message: string) => Promise<boolean>;
 function Figures({ real, effectiveReal=real, reserved, available, planned=0, bankAvailable=false }: { real: number; effectiveReal?:number; reserved: number; available: number; planned?:number; bankAvailable?:boolean }) {
   return <>{([[bankAvailable?'Solde disponible bancaire':'Sur le compte', real], ...(effectiveReal!==real?[['Opérations en attente',effectiveReal-real] as const,['Solde après opérations',effectiveReal] as const]:[]), ['Réservé en pochettes', reserved-planned], ...(planned?[['Dépenses prévues réservées',planned] as const]:[]), ['Budget disponible', available]] as const).map(([label, amount]) =>
@@ -84,9 +86,9 @@ type Shared={row:Row;data:AlfredData;day:string;save:Save;saving:boolean};
 function Remove({label,detail,disabled,remove,typed=false}:{label:string;detail:string;disabled:boolean;remove:()=>Promise<boolean>;typed?:boolean}){
   const [confirm,setConfirm]=useState(false),[word,setWord]=useState('');
   return confirm?<BottomSheet title={label} dismissible={!disabled} close={()=>{setConfirm(false);setWord('')}}><Text>{detail}</Text>
-    {typed&&<Field label="Saisis SUPPRIMER" value={word} set={setWord}/>}<Button label={'Confirmer : '+label} disabled={disabled||(typed&&word.trim()!=='SUPPRIMER')} onPress={async()=>{if(await remove())setConfirm(false)}}/>
+    {typed&&<Field label="Saisis SUPPRIMER" value={word} set={setWord}/>}<Button label={'Confirmer : '+label} destructive disabled={disabled||(typed&&word.trim()!=='SUPPRIMER')} onPress={async()=>{if(await remove())setConfirm(false)}}/>
     <Link label="Ne pas supprimer" disabled={disabled} run={()=>{setConfirm(false);setWord('')}}/></BottomSheet>:
-    <Link label={label} disabled={disabled} run={()=>setConfirm(true)}/>;
+    <Button label={label} destructive disabled={disabled} onPress={()=>setConfirm(true)}/>;
 }
 function PocketBadge({p}:{p:Pocket}){return <View style={[s.iconButton,{borderColor:pocketColor(p),borderWidth:1}]}><Icon name={pocketSymbol(p)} color={pocketColor(p)}/></View>;}
 function FormPanel({title,close,saving,children,editableTitle}:{title:string;close:()=>void;saving:boolean;children:React.ReactNode;editableTitle?:{value:string;set:(v:string)=>void;placeholder:string}}){
@@ -94,7 +96,8 @@ function FormPanel({title,close,saving,children,editableTitle}:{title:string;clo
 }
 function CategoryPicker({data,prefs,value,set,saving}:{data:AlfredData;prefs?:BudgetPrefs;value:string;set:(v:string)=>void;saving:boolean}){
  const [expanded,setExpanded]=useState(false),[query,setQuery]=useState(''),choices=groupedCategories({...data,transactions:[...data.transactions,...pendingDisplay(data).map(pendingTransaction)]},prefs?.operationCategories,query);
- return <View style={s.field}><Text style={s.label}>Catégorie (facultatif)</Text><TextInput accessibilityLabel="Catégorie" placeholder="Sans catégorie" style={s.input} value={value} onChangeText={set} maxLength={100}/><View style={s.chips}><Link label={expanded?'Fermer les catégories':'Choisir une catégorie'} run={()=>{setExpanded(!expanded);setQuery('')}} disabled={saving}/> {!!value&&<Link label="Effacer" disabled={saving} run={()=>set('')}/>}</View>{expanded&&<><TextInput accessibilityLabel="Chercher une catégorie" placeholder="Rechercher" style={s.input} value={query} onChangeText={setQuery}/>{choices.map(g=><View key={g.name} style={{gap:4}}><Text style={s.muted}>{g.name}</Text><View style={s.chips}>{g.values.map(x=><Radio key={x} label={x} selected={x===value} disabled={saving} run={()=>{set(x);setExpanded(false);setQuery('')}}/>)}</View></View>)}</>}</View>;
+ const close=()=>{setExpanded(false);setQuery('')};
+ return <><ListRow disabled={saving} onPress={()=>setExpanded(true)}><Text style={{flex:1}}>Catégorie</Text><Text>{value||'Sans catégorie'} ›</Text></ListRow>{expanded&&<BottomSheet title="Catégorie" close={close} dismissible={!saving}><TextInput accessibilityLabel="Catégorie personnalisée" placeholder="Sans catégorie" style={s.input} value={value} onChangeText={set} maxLength={100}/><SearchField label="Chercher une catégorie" value={query} set={setQuery}/>{choices.map(g=><List key={g.name}><Text style={s.muted}>{g.name}</Text>{g.values.map(x=><ListRow key={x} accessibilityRole="radio" accessibilityState={{checked:x===value}} disabled={saving} onPress={()=>{set(x);close()}}><Text style={{flex:1}}>{x}</Text>{x===value&&<Text>✓</Text>}</ListRow>)}</List>)}<Button label="Appliquer" disabled={saving} onPress={close}/>{!!value&&<Link label="Effacer" disabled={saving} run={()=>{set('');close()}}/>}</BottomSheet>}</>;
 }
 function Appearance({icon,color,setIcon,setColor,saving}:{icon:PocketSymbol;color:string;setIcon:(v:PocketSymbol)=>void;setColor:(v:string)=>void;saving:boolean}){
  const [show,setShow]=useState<'icon'|'color'|null>(null),[query,setQuery]=useState('');
@@ -131,10 +134,9 @@ function PocketForm({row,data,day,save,saving,pocket,close,prefs,remove,name}:{p
   return <View style={{gap:12}}>
     <View style={s.entry}><InlineAmount label="Budget de la pochette (€)" value={budget} set={setBudget} saving={saving}/>{pocket&&<PocketDetails pocket={pocket} {...{row,data,day,save,saving,prefs}}/>}</View><Appearance icon={icon} color={color} setIcon={setIcon} setColor={setColor} saving={saving}/>
     <RulePicker value={budgetRule} set={setBudgetRule} saving={saving}/>
-    <Text style={s.label}>Fréquence du budget</Text><View style={s.chips}>{(Object.keys(rhythm) as BudgetFrequency[]).filter(k=>k!=='goal'&&k!=='once').map(k=>
-      <Radio key={k} label={rhythm[k]} selected={frequency===k} disabled={saving} run={()=>setFrequency(k)}/>)}</View>
+    <Selector label="Fréquence du budget" value={frequency} set={setFrequency} disabled={saving} choices={(Object.keys(rhythm) as BudgetFrequency[]).filter(k=>k!=='goal'&&k!=='once').map(k=>({value:k,label:rhythm[k]}))} placeholder="Ponctuel (historique)"/>
     {frequency==='once'&&<Text style={s.note}>Ancienne pochette ponctuelle conservée si tu ne changes pas la fréquence.</Text>}
-    {frequency==='weekly'&&<><Text style={s.label}>Quel jour renouveler cette pochette ?</Text><View style={s.chips}>{[1,2,3,4,5,6,0].map(n=><Radio key={n} label={weekNames[n]!} selected={weekly==='W'+n} disabled={saving} run={()=>setWeekly('W'+n)}/>)}</View></>}
+    {frequency==='weekly'&&<><Selector label="Jour de renouvellement" value={weekly} set={setWeekly} disabled={saving} choices={[1,2,3,4,5,6,0].map(n=>({value:'W'+n,label:weekNames[n]!}))}/></>}
     {frequency==='yearly'&&<><Text style={s.label}>Date anniversaire annuelle</Text>
       <DateSelector label="Anniversaire" mode="annual" value={rule?'2000-'+rule.slice(1):''} set={v=>{setAnnMonth(v.slice(5,7));setAnnDay(v.slice(8,10))}} disabled={saving}/>
       {annDay&&annMonth&&!ready?<Text style={s.warn}>Cette date n’existe pas.</Text>:null}
@@ -162,7 +164,7 @@ function GoalForm({row,data,day,save,saving,pocket,close,prefs,remove,name}:{poc
   }}/>{remove&&<Button label="Supprimer la pochette" destructive disabled={saving} onPress={remove}/>}
  </View>;
 }
-function RulePicker({value,set,saving}:{value:BudgetRule|undefined;set:(v:BudgetRule|undefined)=>void;saving:boolean}){return <ListRow disabled={saving} onPress={()=>showAlfredMessage('Règle budgétaire','',[undefined,...budgetRules].map(rule=>({text:rule??'Aucune',selected:rule===value,onPress:()=>set(rule)})))}><Text style={{flex:1}}>Règle budgétaire</Text><Text>{value??'Aucune'} ›</Text></ListRow>;}
+function RulePicker({value,set,saving}:{value:BudgetRule|undefined;set:(v:BudgetRule|undefined)=>void;saving:boolean}){return <Selector label="Règle budgétaire" value={value} choices={[undefined,...budgetRules].map(rule=>({value:rule,label:rule??'Aucune'}))} set={set} disabled={saving}/>;}
 function PocketDetails({pocket:p,row,data,day,prefs}:{pocket:Pocket;prefs:BudgetPrefs}&Shared){
  const [preview,setPreview]=useState(false);
  const configured=prefs.paydaySchedule?.accountId===row.account.id?prefs.paydaySchedule:undefined,projectedPay=configured?estimatedPayday(data,row.account.id,day,configured)?.date:undefined;
@@ -224,7 +226,7 @@ function Expense(props:Shared){
   const id=useRef(''),amount=readCents(value), result=resolveEnvelope(row.view.pockets,row.account.id,label,category,choice);
   const picked=row.view.pockets.find(p=>p.id===result.id);
   if(!open)return <Button label="Noter une dépense" disabled={saving} onPress={()=>{id.current=newId('expense');setLabel('');setValue('');setCategory('');setChoice('auto');setAdjust(false);setOpen(true)}}/>;
-  return <FormPanel title={'Dépense sur '+row.account.name} close={()=>setOpen(false)} saving={saving}><Card>
+  return <FormPanel title={'Dépense sur '+row.account.name} close={()=>setOpen(false)} saving={saving}><List>
     <Field label="Libellé ou commerçant" value={label} set={setLabel}/><Field label="Montant payé (€)" monetary numeric value={value} set={setValue}/>
     <CategoryPicker data={props.data} value={category} set={setCategory} saving={saving}/>
     {choice==='auto'&&result.matches.length===1?<Text style={s.label}>Pochette : {picked?.name} · mot reconnu : « {result.matches[0]?.term} »</Text>:
@@ -235,14 +237,14 @@ function Expense(props:Shared){
     {picked&&amount!==null&&amount>Math.max(0,envelopeFigures(props.data,picked,day).left)&&<Text style={s.warn}>Cette dépense dépasse le montant utilisable. Tu peux la noter : le surplus réduit le budget disponible, pas les provisions à venir.</Text>}
     <Button label="Enregistrer la dépense" disabled={saving||!amount||!label.trim()||result.ambiguous} onPress={async()=>{
       if(amount&&await save(r=>recordMatched(r,row.account.id,label,category,amount,day,id.current,choice),'Dépense enregistrée.'))setOpen(false)
-    }}/></Card></FormPanel>;
+    }}/></List></FormPanel>;
 }
 function ConfirmMovementAction({label,detail,saving,act}:{label:string;detail:string;saving:boolean;act:()=>Promise<boolean>}){
   const [confirm,setConfirm]=useState(false);
   return confirm?<BottomSheet title={label} dismissible={!saving} close={()=>setConfirm(false)}><Text>{detail}</Text>
     <Button label="Confirmer" disabled={saving} onPress={async()=>{if(await act())setConfirm(false)}}/>
     </BottomSheet>:
-    <Link label={label} disabled={saving} run={()=>setConfirm(true)}/>;
+    <Button label={label} secondary disabled={saving} onPress={()=>setConfirm(true)}/>;
 }
 function MetadataFilter({tx,data,day,save,saving}: {tx:Transaction}&Shared){
   const [open,setOpen]=useState(false),[field,setField]=useState('libelle'),[value,setValue]=useState(tx.label),[operator,setOperator]=useState<CustomMovementRule['operator']>('exact'),[direction,setDirection]=useState<CustomMovementRule['direction']>(tx.amountCents<0?'out':'in'),[preview,setPreview]=useState(false),[showFields,setShowFields]=useState(false),[fieldQuery,setFieldQuery]=useState(''),[previewLimit,setPreviewLimit]=useState(25);
@@ -274,18 +276,22 @@ function MetadataFilter({tx,data,day,save,saving}: {tx:Transaction}&Shared){
   </BottomSheet>;
 }
 function BankRules({row,data,save,saving,day}:Shared){
- const [open,setOpen]=useState(false),[query,setQuery]=useState(''),[sample,setSample]=useState<string|null>(null);
+ const [open,setOpen]=useState(false),[query,setQuery]=useState(''),[sample,setSample]=useState<string|null>(null),[selected,setSelected]=useState<string|null>(null);
  const rules=(data.bankMovementRules??[]).filter(r=>r.accountId===row.account.id);
  const custom=(data.customMovementRules??[]).filter(r=>r.accountId===row.account.id);
  const all=operationData(data,day,true),candidates=operationList([...all.transactions,...(data.bankInternalMovements??[])].filter(t=>isBankMovementCandidate(all,t,true)),row.account.id,'all',query);
  const tx=candidates.find(t=>t.id===sample);
- return <View style={s.entry}><Link label={open?'Fermer les filtres bancaires':'Filtres bancaires'} run={()=>setOpen(!open)}/>{open&&<BottomSheet title="Filtres bancaires" close={()=>{setOpen(false);setSample(null);setQuery('')}} dismissible={!saving}>
- {rules.map(r=><View key={r.id} style={s.entry}><Text>{r.label} · {r.direction==='out'?'Débits':'Crédits'}</Text><ConfirmMovementAction label="Désactiver" detail="Restaurer les exclusions automatiques, sans modifier les choix manuels ?" saving={saving} act={()=>save(x=>x.removePocketMovementRule(r.id),'Règle désactivée.')}/></View>)}
- {custom.map(r=><View key={r.id} style={s.entry}><Text>{r.field==='libelle'?'Libellé':'Critère bancaire'} · {r.operator} · {r.value}</Text><ConfirmMovementAction label="Désactiver" detail="Restaurer les exclusions automatiques, sans modifier les choix manuels ?" saving={saving} act={()=>save(x=>x.removeCustomMovementRule(r.id),'Filtre désactivé.')}/></View>)}
- <Field label="Choisir une opération pour créer un filtre" value={query} set={v=>{setQuery(v);setSample(null)}}/>
- {candidates.slice(0,10).map(t=><Pressable key={t.id} accessibilityRole="button" style={[s.txLine,sample===t.id&&s.active]} onPress={()=>setSample(t.id)}><Text style={{flex:1}}>{t.label}</Text><Text>{formatEUR(t.amountCents)}</Text></Pressable>)}
+ return <List>
+ <Text style={s.muted}>{row.account.name}</Text>
+ {!rules.length&&!custom.length&&<EmptyState>Aucun filtre bancaire.</EmptyState>}
+ {rules.map(r=><React.Fragment key={r.id}><ListRow onPress={()=>setSelected(r.id)} disabled={saving}><Text style={{flex:1}}>{r.label} · {r.direction==='out'?'Débits':'Crédits'}</Text><Text>›</Text></ListRow>{selected===r.id&&<BottomSheet title={r.label} close={()=>setSelected(null)} dismissible={!saving}><Text>Restaurer les exclusions automatiques, sans modifier les choix manuels ?</Text><Button label="Désactiver" destructive disabled={saving} onPress={()=>confirmAction('Désactiver ce filtre ?',r.label,async()=>{const ok=await save(x=>x.removePocketMovementRule(r.id),'Règle désactivée.');if(ok)setSelected(null);return ok})}/></BottomSheet>}</React.Fragment>)}
+ {custom.map(r=><React.Fragment key={r.id}><ListRow onPress={()=>setSelected(r.id)} disabled={saving}><Text style={{flex:1}}>{r.field==='libelle'?'Libellé':'Critère bancaire'} · {r.operator} · {r.value}</Text><Text>›</Text></ListRow>{selected===r.id&&<BottomSheet title="Critère bancaire" close={()=>setSelected(null)} dismissible={!saving}><Text>{r.operator} · {r.value}</Text><Button label="Désactiver" destructive disabled={saving} onPress={()=>confirmAction('Désactiver ce filtre ?','Restaurer les exclusions automatiques, sans modifier les choix manuels ?',async()=>{const ok=await save(x=>x.removeCustomMovementRule(r.id),'Filtre désactivé.');if(ok)setSelected(null);return ok})}/></BottomSheet>}</React.Fragment>)}
+ <Button label="Ajouter un filtre" disabled={saving} onPress={()=>setOpen(true)}/>
+ {open&&<BottomSheet title="Filtres bancaires" close={()=>{setOpen(false);setSample(null);setQuery('')}} dismissible={!saving}>
+ <SearchField label="Choisir une opération pour créer un filtre" value={query} set={v=>{setQuery(v);setSample(null)}}/>
+ {candidates.slice(0,10).map(t=><ListRow key={t.id} style={sample===t.id?s.active:undefined} onPress={()=>setSample(t.id)}><Text style={{flex:1}}>{t.label}</Text><Text>{formatEUR(t.amountCents)}</Text></ListRow>)}
  {tx&&<MetadataFilter key={tx.id} tx={tx} row={row} data={data} save={save} saving={saving} day={day}/>}
- </BottomSheet>}</View>;
+ </BottomSheet>}</List>;
 }
 function HistoryRow({tx,row,day,save,saving,data,done,prefs,pending,ignored=false}:{tx:Transaction;done:()=>void;prefs:BudgetPrefs;pending?:PendingDisplay;ignored?:boolean}&Shared){
  const assignment=tx.pocketAssignments[0];
@@ -339,17 +345,17 @@ function LegacyPlans({data,rows,save,saving}:{data:AlfredData;rows:Row[];save:Sa
  </View>)}</List>;
 }
 function BankReviews({data,scope,save,saving}:{data:AlfredData;scope:string|null;save:Save;saving:boolean}){
- const [open,setOpen]=useState(false),[ignored,setIgnored]=useState(false),[expanded,setExpanded]=useState<string|null>(null);
+ const [ignored,setIgnored]=useState(false),[expanded,setExpanded]=useState<string|null>(null);
  const items=Object.entries(data.bankReconciliation??{}).filter(([id])=>!scope||scope===id).flatMap(([accountId,state])=>state.slots.filter(s=>s.status==='pending'||s.status==='ignored').map(slot=>({accountId,state,slot})));
  const pending=items.filter(x=>x.slot.status==='pending'),ignoredCount=items.length-pending.length;
  if(!items.length)return <EmptyState>Aucune opération à vérifier.</EmptyState>;
  const act=(accountId:string,slot:ReconcileSlot,choice:'associate'|'distinct'|'ignore'|'restore',target?:string)=>save(r=>r.resolveBankReview(accountId,slot.id,choice,target),choice==='ignore'?'Observation ignorée. Solde bancaire inchangé.':choice==='restore'?'Observation à vérifier.':'Rapprochement enregistré. Solde bancaire inchangé.');
- return <List><ListRow accessibilityRole="button" accessibilityState={{expanded:open}} onPress={()=>setOpen(!open)}><Text style={{flex:1,fontWeight:'600'}}>{pending.length?pending.length+' opération(s) à vérifier':'Vérifications bancaires'}</Text><Text>{open?'▴':'▾'}</Text></ListRow>
- {open&&<><Text style={s.note}>Vérifie les opérations ambiguës avec ton relevé bancaire. Aucun paiement ne sera créé ni exécuté.</Text>{ignoredCount>0&&<Link label={ignored?'Masquer les ignorées':'Voir les ignorées ('+ignoredCount+')'} run={()=>setIgnored(!ignored)}/>}
- {items.filter(x=>ignored?x.slot.status==='ignored':x.slot.status==='pending').map(({accountId,state,slot})=>{const o=slot.observation,known=[...data.transactions,...(data.bankInternalMovements??[])].filter(t=>t.accountId===accountId),matches=candidateMatches(slot,known,state.observedExternalIds);return <View key={accountId+':'+slot.id} style={s.entry}><ListRow accessibilityRole="button" accessibilityState={{expanded:expanded===slot.id}} onPress={()=>setExpanded(expanded===slot.id?null:slot.id)}><View style={{flex:1,minWidth:0}}><Text style={s.label}>{o.label}</Text><Text style={s.muted}>{o.dateSource==='transaction'?'Date de transaction à vérifier : ':o.dateSource==='value'?'Date de valeur à vérifier : ':''}{frenchDate(o.date)} · {state.accountName}{!slot.seen?' · ancienne lecture':''}</Text></View><Text style={s.amount}>{formatEUR(o.cents)}</Text><Text>{expanded===slot.id?'▴':'▾'}</Text></ListRow>
- {expanded===slot.id&&(slot.status==='ignored'?<Link label="Réintégrer pour vérification" disabled={saving} run={()=>confirmAction('Réintégrer pour vérification ?','Le solde bancaire reste inchangé.',()=>act(accountId,slot,'restore'),false)}/>:<>{matches.length>0&&<Text style={s.muted}>Opérations existantes possibles</Text>}{matches.map(t=><Link key={t.externalId} label={'Associer : '+t.label+' · '+frenchDate(t.date)+' · '+formatEUR(t.amountCents)} disabled={saving||!slot.seen} run={()=>confirmAction('Associer cette observation ?','Aucune nouvelle opération ne sera créée.',()=>act(accountId,slot,'associate',t.externalId),false)}/>)}
+ return <List><Text style={s.muted}>{pending.length} opération(s) à vérifier</Text>
+ {ignoredCount>0&&<Link label={ignored?'Voir à vérifier':'Voir les ignorées ('+ignoredCount+')'} run={()=>{setIgnored(!ignored);setExpanded(null)}}/>}
+ {items.filter(x=>ignored?x.slot.status==='ignored':x.slot.status==='pending').map(({accountId,state,slot})=>{const o=slot.observation,known=[...data.transactions,...(data.bankInternalMovements??[])].filter(t=>t.accountId===accountId),matches=candidateMatches(slot,known,state.observedExternalIds);return <View key={accountId+':'+slot.id} style={s.entry}><ListRow accessibilityRole="button" accessibilityState={{expanded:expanded===slot.id}} onPress={()=>setExpanded(slot.id)}><View style={{flex:1,minWidth:0}}><Text style={s.label}>{o.label}</Text><Text style={s.muted}>{o.dateSource==='transaction'?'Date de transaction à vérifier : ':o.dateSource==='value'?'Date de valeur à vérifier : ':''}{frenchDate(o.date)} · {state.accountName}{!slot.seen?' · ancienne lecture':''}</Text></View><Text style={s.amount}>{formatEUR(o.cents)}</Text><Text>›</Text></ListRow>
+ {expanded===slot.id&&<BottomSheet title={o.label} close={()=>setExpanded(null)} dismissible={!saving}>{slot.status==='ignored'?<Link label="Réintégrer pour vérification" disabled={saving} run={()=>confirmAction('Réintégrer pour vérification ?','Le solde bancaire reste inchangé.',()=>act(accountId,slot,'restore'),false)}/>:<>{matches.length>0&&<Text style={s.muted}>Opérations existantes possibles</Text>}{matches.map(t=><Link key={t.externalId} label={'Associer : '+t.label+' · '+frenchDate(t.date)+' · '+formatEUR(t.amountCents)} disabled={saving||!slot.seen} run={()=>confirmAction('Associer cette observation ?','Aucune nouvelle opération ne sera créée.',()=>act(accountId,slot,'associate',t.externalId),false)}/>)}
  <Button label="Confirmer une opération distincte" disabled={saving||!slot.seen} onPress={()=>confirmAction('Opération distincte ?',(o.dateSource&&o.dateSource!=='booking'?'La banque ne fournit pas la date comptable. Confirme que la date affichée correspond bien à cette opération réelle. ':'')+'Confirme qu’elle existe réellement et n’est pas déjà dans Alfred. Le solde communiqué par la banque ne sera pas débité une seconde fois.',()=>act(accountId,slot,'distinct'),false)}/>
- <Link label="Ignorer cette observation" disabled={saving} run={()=>confirmAction('Ignorer cette observation ?','Elle restera consultable et pourra être réintégrée à la vérification.',()=>act(accountId,slot,'ignore'),false)}/></>)}</View>})}</>}
+ <Link label="Ignorer cette observation" disabled={saving} run={()=>confirmAction('Ignorer cette observation ?','Elle restera consultable et pourra être réintégrée à la vérification.',()=>act(accountId,slot,'ignore'),false)}/></>}</BottomSheet>}</View>})}
  </List>;
 }
 /** Classification rules are not bank identity reconciliation: they never join or
@@ -425,7 +431,7 @@ function History(props:Shared&{rows:Row[];prefs:BudgetPrefs;scope:string|null}){
  const pendingUnavailable=included.filter(x=>data.bankPending?.[x.account.id]?.status==='unavailable');
  const reset=()=>{setActionsEpoch(n=>n+1);setLimit(25);};
  const modes:[OperationMode,string][]=[['all','Tout'],['debits','Débits'],['credits','Crédits'],['ignored','Ignorés']];
- return <List><View style={[s.row,{alignItems:'center'}]}><Text style={s.muted}>{mode==='ignored'?'Opérations ignorées':''}</Text><View style={{flexDirection:'row',gap:4}}><IconAction icon="search" label="Rechercher" selected={search||!!query} run={()=>{setSearch(!search);if(search){setQuery('');reset();}}}/><IconAction icon="filter" label="Filtres" selected={filters||mode!=='all'||period!=='all'||!!group} run={()=>setFilters(!filters)}/></View></View>
+ return <List><SearchFilterBar label={mode==='ignored'?'Opérations ignorées':''} searchActive={search||!!query} filterActive={filters||mode!=='all'||period!=='all'||!!group} onSearch={()=>{setSearch(!search);if(search){setQuery('');reset();}}} onFilter={()=>setFilters(!filters)}/>
  {search&&<SearchField label="Rechercher une opération" value={query} set={v=>{setQuery(v);reset()}}/>}
  {filters&&<BottomSheet title="Filtres du relevé" close={()=>setFilters(false)} dismissible={!saving}>
  <Text style={s.muted}>Type</Text><View style={s.chips}>{modes.map(([id,label])=><Radio key={id} label={label} selected={mode===id} disabled={saving} run={()=>{setMode(id);setGroup('');reset()}}/>)}</View>
@@ -462,7 +468,7 @@ function PayPeriod({row,data,day,save,saving,prefs}:Shared&{prefs:BudgetPrefs}) 
   let after=data,err='';
   if(mode==='preview'&&!blocked&&!linkedPreview)try{const e=planMonthly(data,accountId,day,month,until);if(e)after={...data,renewals:[...(data.renewals??[]).filter(x=>x.month!==e.month||x.accountId!==accountId),e]};}catch(e){err=(e as Error).message;}
   const newAvailable=reservationView(after,accountId,day,prefs.paydaySchedule).unallocatedCents;
-  return <Card><CardTitle>De paie à paie · {row.account.name}</CardTitle>
+  return <List><CardTitle>De paie à paie · {row.account.name}</CardTitle>
     {latest&&<Text>Période confirmée : {monthLabel(latest.month)}.</Text>}
     {mode==='closed'?<>
       {!!(monthly.length+dated.length+goals.length)&&<Button label={linkedPreview?.kind==='repair'?'Corriger la date de paie':'Ma paie est arrivée'} disabled={saving||linkedPreview?.kind==='already'||(!linkedPreview&&!!latest?.until&&latest.day===day)} onPress={()=>{choose(inferFundsMonth(day));changeUntil(defaultUntil);setMode('preview')}}/>}
@@ -497,7 +503,7 @@ function PayPeriod({row,data,day,save,saving,prefs}:Shared&{prefs:BudgetPrefs}) 
       <Button label="Oui, annuler le renouvellement" disabled={saving} onPress={async()=>{
         if(await save(r=>r.cancelMonthly(accountId,latest.month),'Renouvellement annulé, dépenses conservées.'))setMode('closed');
       }}/><Link label="Conserver la période" disabled={saving} run={()=>setMode('closed')}/>
-    </>:null}</BottomSheet>}</Card>;
+    </>:null}</BottomSheet>}</List>;
 }
 
 function ExpenseEstimator({data,rows,day,accountId,saving,goal,schedule,unit,thresholds,operationRules}:{data:AlfredData;rows:Row[];day:string;accountId:string|null;saving:boolean;goal:number;schedule?:PaydaySchedule;unit?:BudgetRhythm;thresholds?:WeatherThresholds;operationRules?:Record<string,BudgetRule>}){
@@ -605,19 +611,19 @@ function WeatherSettings({prefs,save,saving,rows,selected,onPick,sync}:{prefs:Bu
 function DailyGoalSettings({prefs,save,saving}:{prefs:BudgetPrefs;save:Save;saving:boolean}){
  const [edit,setEdit]=useState(false),[goal,setGoal]=useState(String(prefs.dailyGoalEuros));
  const value=Number(goal),valid=/^\d+$/.test(goal.trim())&&Number.isSafeInteger(value)&&value>=0&&Number.isSafeInteger(value*100);
- return <Card><CardTitle>Objectif quotidien</CardTitle><Text style={s.amount}>{prefs.dailyGoalEuros?prefs.dailyGoalEuros+' €/j':'Non défini'}</Text>{edit?<BottomSheet title="Objectif quotidien" close={()=>setEdit(false)} dismissible={!saving}><Field label="Montant en euros (0 = désactivé)" monetary numeric value={goal} set={setGoal}/><Button label="Enregistrer" disabled={saving||!valid} onPress={async()=>{if(await save(r=>saveBudgetPrefs(r,{dailyGoalEuros:value}),'Objectif enregistré.'))setEdit(false)}}/></BottomSheet>:<IconAction icon="edit" label="Modifier l’objectif" run={()=>{setGoal(String(prefs.dailyGoalEuros));setEdit(true)}}/>}</Card>;
+ return <Card><CardTitle>Objectif quotidien</CardTitle><ListRow disabled={saving} onPress={()=>{setGoal(String(prefs.dailyGoalEuros));setEdit(true)}}><Text style={s.amount}>{prefs.dailyGoalEuros?prefs.dailyGoalEuros+' €/j':'Non défini'}</Text><Text>›</Text></ListRow>{edit?<BottomSheet title="Objectif quotidien" close={()=>setEdit(false)} dismissible={!saving}><Field label="Montant en euros (0 = désactivé)" monetary numeric value={goal} set={setGoal}/><Button label="Enregistrer" disabled={saving||!valid} onPress={async()=>{if(await save(r=>saveBudgetPrefs(r,{dailyGoalEuros:value}),'Objectif enregistré.'))setEdit(false)}}/></BottomSheet>:null}</Card>;
 }
 function SalaryPanel({data,rows,day,save,saving,prefs}:{data:AlfredData;rows:Row[];day:string;save:Save;saving:boolean;prefs:BudgetPrefs}){
   const salary=data.salary,[edit,setEdit]=useState(false),[id,setId]=useState(''),[amount,setAmount]=useState(''),[payDay,setPayDay]=useState('');
   const receiver=rows.find(x=>x.account.id===salary?.accountId),v=readCents(amount),nDay=Number(payDay),dayValid=/^\d{1,2}$/.test(payDay)&&nDay>=1&&nDay<=31;
   return <Card><CardTitle>Ma paie</CardTitle>
-    <Text>{receiver&&salary?receiver.account.name+' · '+formatEUR(salary.monthlyCents)+' nets en moyenne par mois.'+(prefs.paydaySchedule?.accountId===salary.accountId?' · le '+prefs.paydaySchedule.dayOfMonth:' · jour de paie à définir.'):'Choisis une fois le compte qui reçoit ta paie.'}</Text>
-    {edit?<BottomSheet title="Configurer ma paie" close={()=>setEdit(false)} dismissible={!saving}><Text style={s.label}>Compte de paie</Text>{rows.map(x=><Radio key={x.account.id} label={x.account.name} selected={id===x.account.id} disabled={saving} run={()=>{setId(x.account.id);setPayDay(prefs.paydaySchedule?.accountId===x.account.id?String(prefs.paydaySchedule.dayOfMonth):'')}}/>)}
+    <ListRow disabled={saving} onPress={()=>{setId(receiver?.account.id??(rows.length===1?rows[0]!.account.id:''));setAmount(salary?euroInput(salary.monthlyCents):'');setPayDay(prefs.paydaySchedule&&prefs.paydaySchedule.accountId===salary?.accountId?String(prefs.paydaySchedule.dayOfMonth):'');setEdit(true)}}><Text style={{flex:1}}>{receiver&&salary?receiver.account.name+' · '+formatEUR(salary.monthlyCents)+' nets en moyenne par mois.'+(prefs.paydaySchedule?.accountId===salary.accountId?' · le '+prefs.paydaySchedule.dayOfMonth:' · jour de paie à définir.'):'Choisis une fois le compte qui reçoit ta paie.'}</Text><Text>›</Text></ListRow>
+    {edit?<BottomSheet title="Configurer ma paie" close={()=>setEdit(false)} dismissible={!saving}><Selector label="Compte de paie" value={id} set={id=>{setId(id);setPayDay(prefs.paydaySchedule?.accountId===id?String(prefs.paydaySchedule.dayOfMonth):'')}} disabled={saving} choices={rows.map(x=>({value:x.account.id,label:x.account.name}))}/>
       <Field label="Salaire net mensuel moyen (€)" monetary value={amount} numeric set={setAmount}/><DateSelector label="Jour habituel de paie (1–31)" mode="day" value={payDay} set={setPayDay} disabled={saving}/><Text style={s.note}>31 = dernier jour du mois. Associe la paie réelle dans Opérations.</Text>
       <Text style={s.note}>Estimation uniquement.</Text>
       <Button label="Enregistrer ma paie" disabled={saving||v===null||!rows.some(r=>r.account.id===id)||!dayValid} onPress={async()=>{if(v!==null&&await save(async r=>{const current=budgetPrefs(await r.getPreferencesJson()).paydaySchedule;await r.setSalary({accountId:id,monthlyCents:v});await saveBudgetPrefs(r,{paydaySchedule:{accountId:id,dayOfMonth:nDay,...(current?.accountId===id&&current.linkedCreditId?{linkedCreditId:current.linkedCreditId}:{})}})},'Réglages de paie enregistrés.'))setEdit(false)}}/>
       </BottomSheet>:
-      <Link label={salary?'Modifier les réglages de paie':'Configurer ma paie'} disabled={saving} run={()=>{setId(receiver?.account.id??(rows.length===1?rows[0]!.account.id:''));setAmount(salary?euroInput(salary.monthlyCents):'');setPayDay(prefs.paydaySchedule&&prefs.paydaySchedule.accountId===salary?.accountId?String(prefs.paydaySchedule.dayOfMonth):'');setEdit(true)}}/>}
+      null}
     {receiver&&salary&&!edit&&<>
       <PayPeriod key={receiver.account.id} row={receiver} data={data} day={day} save={save} saving={saving} prefs={prefs}/>
     </>}
@@ -633,7 +639,7 @@ function Transfers({row,data,day,save,saving,rows}:Shared&{rows:Row[]}) {
   if(form&&other&&v)try{preview=previewTransfer(data,t,day)}catch(e){problem=e instanceof Error?e.message:'Montant invalide.'}
   const history=data.transfers.filter(x=>x.fromAccountId===source.id||x.toAccountId===source.id).sort((a,b)=>b.date.localeCompare(a.date)||b.id.localeCompare(a.id));
   const names=new Map(data.accounts.map(a=>[a.id,a.name]));
-  return <Card><CardTitle>Virements entre mes comptes</CardTitle>
+  return <List><CardTitle>Virements entre mes comptes</CardTitle>
     {form?<BottomSheet title="Virement" close={()=>setForm(false)} dismissible={!saving}><Text style={s.label}>Depuis : {source.name}</Text><Text>Vers quel compte ?</Text>
       {options.map(x=><Radio key={x.account.id} label={x.account.name} selected={dest===x.account.id} disabled={saving} run={()=>setDest(x.account.id)}/>)}
       <Field label="Montant du virement (€)" monetary numeric value={amount} set={setAmount}/>
@@ -652,7 +658,7 @@ function Transfers({row,data,day,save,saving,rows}:Shared&{rows:Row[]}) {
       <Text>{names.get(x.fromAccountId)} → {names.get(x.toAccountId)} · {frenchDate(x.date)}</Text>
       {!x.forecastOccurrenceId&&<Remove label={'Effacer le virement : '+x.label} detail="Effacer cette écriture des deux comptes et rétablir les deux soldes ? Cela n’annule pas le virement à la banque." disabled={saving}
         remove={()=>save(r=>eraseTransfer(r,x.id,source.id,day),'Écriture effacée des deux comptes.')}/>}</View>)}
-    </Card>;
+    </List>;
 }
 
 function SavingsBook({row,data,day,save,saving}:Shared){
@@ -661,7 +667,7 @@ function SavingsBook({row,data,day,save,saving}:Shared){
  let projection:ReturnType<typeof bookOutlook>|null=null;
  try{if(monthly!==null&&a.savingsRules.length)projection=bookOutlook(data,a,day,monthly)}catch{}
  const dateOK=isCivilDate(from)&&['01','16'].includes(from.slice(-2))&&from>=quinzaineStart(a.openingDate);
- return <Card><CardTitle>Mon livret · intérêts estimés</CardTitle>
+ return <List><CardTitle>Mon livret · intérêts estimés</CardTitle>
    <Text style={s.note}>Calcul par quinzaine au taux que tu renseignes. Une estimation ne crédite jamais le compte.</Text>
    {a.savingsRules.map(r=><View key={r.id} style={s.entry}><Text>{euroInput(r.rateBps)} % à partir du {frenchDate(r.effectiveFrom)}</Text>
      <Remove label={'Effacer le taux du '+frenchDate(r.effectiveFrom)} detail="Supprimer cette date de taux ? Les estimations seront recalculées, pas le solde réel." disabled={saving} remove={()=>save(repo=>saveBookRate(repo,a.id,r.effectiveFrom,null),'Taux effacé.')}/></View>)}
@@ -679,12 +685,12 @@ function SavingsBook({row,data,day,save,saving}:Shared){
        <Text>Capital de départ : {formatEUR(projection.real)}. Versements simulés : {formatEUR(projection.paid)}.</Text>
        <Text>Intérêts bruts simulés : {formatEUR(projection.interest)}</Text><Text style={s.amount}>Solde simulé : {formatEUR(projection.projected)}</Text>
        <Text style={s.note}>Hypothèses : ton solde actuel est déjà sur le livret au 1er janvier ; versements le 1er de chaque mois, rémunérés dès le 16. Les taux saisis s’appliquent jusqu’au suivant. Hors fiscalité et plafonds, sans ajouter les intérêts estimés de cette année. Aucun versement enregistré.</Text></>:<Text style={s.warn}>Indique un montant valide pour cette simulation.</Text>}</>}
- </Card>;
+ </List>;
 }
 function ManualCredit({row,day,save,saving}:Shared){
  const [open,setOpen]=useState(false),[name,setName]=useState(''),[amount,setAmount]=useState(''),[date,setDate]=useState(day),id=useRef(''),v=readCents(amount);
- return open?<FormPanel title="Revenu reçu" close={()=>setOpen(false)} saving={saving}><Card><Field label="Libellé" value={name} set={setName}/><Field label="Montant (€)" monetary numeric value={amount} set={setAmount}/><DateSelector label="Date" value={date} set={setDate} disabled={saving}/>
- <Button label="Enregistrer" disabled={saving||!v||!name.trim()||!isCivilDate(date)||date<row.account.openingDate||date>day} onPress={async()=>{if(v&&await save(r=>recordManualCredit(r,row.account.id,name,v,date,day,id.current),'Revenu enregistré.'))setOpen(false)}}/></Card></FormPanel>:
+ return open?<FormPanel title="Revenu reçu" close={()=>setOpen(false)} saving={saving}><List><Field label="Libellé" value={name} set={setName}/><Field label="Montant (€)" monetary numeric value={amount} set={setAmount}/><DateSelector label="Date" value={date} set={setDate} disabled={saving}/>
+ <Button label="Enregistrer" disabled={saving||!v||!name.trim()||!isCivilDate(date)||date<row.account.openingDate||date>day} onPress={async()=>{if(v&&await save(r=>recordManualCredit(r,row.account.id,name,v,date,day,id.current),'Revenu enregistré.'))setOpen(false)}}/></List></FormPanel>:
  <Button label="Noter un revenu" disabled={saving} onPress={()=>{id.current=newId('credit');setName('');setAmount('');setDate(day);setOpen(true)}}/>;
 }
 function ManualEdit({tx,day,save,saving,initialOpen=false,done}:Shared&{tx:Transaction;initialOpen?:boolean;done?:()=>void}){
@@ -703,11 +709,11 @@ function FlowEditor({data,rows,day,save,saving,existing,close}:{data:AlfredData;
  const [rule,setRule]=useState<BudgetRule|undefined>(existing?.budgetRule);
  const v=readCents(value),ok=!!account&&!!v&&!!name.trim()&&isCivilDate(start)&&(!repeat||!end||isCivilDate(end)&&end>=start);
  const f:RecurringForecast={id:id.current,accountId:account,kind,label:name.trim(),amountCents:(v??0)*(kind==='expense'?-1:1),startDate:start,endDate:repeat?end||undefined:start,intervalMonths:1,activeMonths:repeat&&months.length?months:undefined,budgetRule:kind==='expense'?rule:undefined};
- return <BottomSheet title={existing?'Modifier la prévision':'Nouvelle prévision'} close={close} dismissible={!saving}>
+ return <BottomSheet title={existing?'Modifier la prévision':'Nouvelle prévision'} editableTitle={{value:name,set:setName,placeholder:'Nom de la prévision'}} close={close} dismissible={!saving}>
  <View style={s.chips}>{(['income','expense'] as const).map(x=><Radio key={x} label={x==='income'?'Revenu':'Dépense'} selected={kind===x} disabled={saving} run={()=>setKind(x)}/>)}</View>
  {kind==='expense'&&<><Text style={s.note}>Hors pochettes : réserve jusqu’à la prochaine paie, libérée au rapprochement. Une attente bancaire non confirmée ne suffit pas à rapprocher.</Text><Text style={s.label}>Règle budgétaire</Text><View style={s.chips}><Radio label="À classer" selected={!rule} disabled={saving} run={()=>setRule(undefined)}/>{budgetRules.map(x=><Radio key={x} label={x} selected={rule===x} disabled={saving} run={()=>setRule(x)}/>)}</View></>}
- <Text style={s.label}>Compte</Text><View style={s.chips}>{rows.map(r=><Radio key={r.account.id} label={r.account.name} selected={account===r.account.id} disabled={saving} run={()=>setAccount(r.account.id)}/>)}</View>
- <Field label="Libellé" value={name} set={setName}/><Field label="Montant (€)" monetary numeric value={value} set={setValue}/><DateSelector label="Date" value={start} set={setStart} disabled={saving}/>
+ <Selector label="Compte" value={account} set={setAccount} choices={rows.map(r=>({value:r.account.id,label:r.account.name}))} disabled={saving}/>
+ <InlineAmount label="Montant (€)" value={value} set={setValue} saving={saving}/><DateSelector label="Date" value={start} set={setStart} disabled={saving}/>
  <View style={s.chips}><Radio label="Ponctuel" selected={!repeat} disabled={saving} run={()=>setRepeat(false)}/><Radio label="Mensuel / mois choisis" selected={repeat} disabled={saving} run={()=>setRepeat(true)}/></View>
  {repeat&&<><DateSelector label="Fin (facultative)" value={end} set={setEnd} min={isCivilDate(start)?start:undefined} optional disabled={saving}/><Text style={s.muted}>Mois actifs · aucun choix = tous</Text><View style={s.chips}>{['Jan','Fév','Mar','Avr','Mai','Juin','Juil','Août','Sep','Oct','Nov','Déc'].map((m,i)=><Radio key={m} label={m} selected={months.includes(i+1)} disabled={saving} run={()=>setMonths(x=>x.includes(i+1)?x.filter(n=>n!==i+1):[...x,i+1])}/>)}</View></>}
  <Button label="Enregistrer" disabled={saving||!ok} onPress={async()=>{if(ok&&await save(r=>saveCashflow(r,f,!!existing),'Prévision enregistrée.'))close()}}/></BottomSheet>;
@@ -748,8 +754,8 @@ function Outlook({data,day,save,saving,prefs,onPlans,account}:{data:AlfredData;d
  {!!err&&<Text style={s.warn}>{err}</Text>}
  <Link label="Gérer les revenus et dépenses prévus" run={onPlans}/></List>;
 }
-function MonthlyAnalysis({data,day,prefs,account}:{data:AlfredData;day:string;prefs:BudgetPrefs;account:string|null}){
- const [offset,setOffset]=useState(0),[by,setBy]=useState<'pockets'|'categories'|'rules'>('pockets');
+function MonthlyAnalysis({data,day,prefs,account,offset,setOffset}:{data:AlfredData;day:string;prefs:BudgetPrefs;account:string|null;offset:number;setOffset:React.Dispatch<React.SetStateAction<number>>}){
+ const [by,setBy]=useState<'pockets'|'categories'|'rules'>('pockets');
  const period=budgetPeriod(data,day,prefs.paydaySchedule,offset),month=period.month,a=monthlyAnalysis(data,month,account,day,prefs.pocketRules,prefs.operationRules,period);
  return <List><View style={s.row}><Link label="‹" disabled={offset>=120} run={()=>setOffset(x=>x+1)}/><Text style={s.heading}>{budgetMonthLabel(month+'-01',null)}</Text><Link label="›" disabled={offset===0} run={()=>setOffset(x=>Math.max(0,x-1))}/></View><Text style={s.muted}>{frenchDate(period.from)} → {frenchDate(addDays(period.end,-1))} · {period.calendar?'mois civil':period.estimated?'estimé':'confirmé'}</Text>
 
@@ -766,7 +772,6 @@ function DisplaySettings({profile,save,saving}:{profile:UiProfile;save:Save;savi
 }
 async function patchCurrentAccount(r:LiveRepository,id:string,patch:Partial<AlfredData['accounts'][number]>){const fresh=(await r.loadAll()).accounts.find(a=>a.id===id);if(!fresh)throw Error('Compte introuvable.');await r.updateAccount({...fresh,...patch});}
 function AccountDisplay({row,data,save,saving,prefs}:Shared&{prefs:BudgetPrefs}){
- const [name,setName]=useState(row.account.name);
  const hidden=(prefs.hiddenAccountIds??[]).includes(row.account.id),other=data.bankBalanceReferences?.[row.account.id]?.balanceType==='OTHR';
  return <>
  {data.salary?.accountId===row.account.id&&<Text style={s.note}>Compte de paie · indépendant du compte principal.</Text>}
@@ -776,16 +781,15 @@ function AccountDisplay({row,data,save,saving,prefs}:Shared&{prefs:BudgetPrefs})
  <Toggle label="Afficher sur Budget"  selected={!hidden} disabled={saving} run={()=>{const hiddenAccountIds=hidden?(prefs.hiddenAccountIds??[]).filter(id=>id!==row.account.id):[...(prefs.hiddenAccountIds??[]),row.account.id];void save(r=>saveBudgetPrefs(r,{hiddenAccountIds}),'Affichage enregistré.')}}/>
  {!isSavingsAccount(row.account)&&<Toggle label="Inclure dans le budget disponible" selected={!row.account.excludedFromBudget} disabled={saving} run={()=>{const change=()=>save(r=>patchCurrentAccount(r,row.account.id,{excludedFromBudget:!row.account.excludedFromBudget}),'Budget mis à jour.');if(other&&row.account.excludedFromBudget)confirmAction('Ce solde est-il bien de l’argent disponible ?', 'La banque indique un solde OTHR sans nature garantie. Compare-le au solde en espèces de ta banque. N’inclus pas la valeur de titres ou placements.',change,false);else void change()}}/>}
  {other&&<Text style={s.note}>OTHR : solde fourni par la banque, nature non précisée. Vérifie qu’il s’agit de liquidités avant de l’inclure.</Text>}
- <Field label="Nom du compte" value={name} set={setName}/>{name.trim()!==row.account.name&&<Button label="Enregistrer le nom" disabled={saving||!name.trim()||name.length>130} onPress={async()=>{if(await save(r=>patchCurrentAccount(r,row.account.id,{name:name.trim()}),'Compte renommé.'))setName(name.trim())}}/>}</>;
 }
 function AccountDetails({row:active,data,day,save,saving,prefs,rows,close}:Shared&{prefs:BudgetPrefs;rows:Row[];close:()=>void}){
- const [manualActions,setManualActions]=useState(false);
- return <BottomSheet title={active.account.name} close={close} dismissible={!saving}>{data.bankBalanceReferences?.[active.account.id]?.balanceType==='OTHR'?<><Text style={s.muted}>Solde communiqué par la banque</Text><Text style={s.heroAmount}>{formatEUR(active.view.real)}</Text><Text style={s.note}>{active.account.excludedFromBudget||isSavingsAccount(active.account)?'Hors budget et total épargne':'Inclus au budget après confirmation.'}</Text></>:isSavingsAccount(active.account)?<><Text style={s.muted}>Solde d’épargne · hors budget mensuel</Text><Text style={s.heroAmount}>{formatEUR(active.view.real)}</Text></>:<Figures real={active.view.real} effectiveReal={active.view.effectiveReal} reserved={active.view.totalReservedCents} planned={active.view.plannedReservedCents} available={active.view.unallocatedCents} bankAvailable={['ITAV','CLAV'].includes(data.bankBalanceReferences?.[active.account.id]?.balanceType??'')}/>}
+ const [manualActions,setManualActions]=useState(false),[name,setName]=useState(active.account.name);
+ return <BottomSheet title={active.account.name} editableTitle={{value:name,set:setName,placeholder:'Nom du compte'}} close={close} dismissible={!saving}>{data.bankBalanceReferences?.[active.account.id]?.balanceType==='OTHR'?<><Text style={s.muted}>Solde communiqué par la banque</Text><Text style={s.heroAmount}>{formatEUR(active.view.real)}</Text><Text style={s.note}>{active.account.excludedFromBudget||isSavingsAccount(active.account)?'Hors budget et total épargne':'Inclus au budget après confirmation.'}</Text></>:isSavingsAccount(active.account)?<><Text style={s.muted}>Solde d’épargne · hors budget mensuel</Text><Text style={s.heroAmount}>{formatEUR(active.view.real)}</Text></>:<Figures real={active.view.real} effectiveReal={active.view.effectiveReal} reserved={active.view.totalReservedCents} planned={active.view.plannedReservedCents} available={active.view.unallocatedCents} bankAvailable={['ITAV','CLAV'].includes(data.bankBalanceReferences?.[active.account.id]?.balanceType??'')}/>}
           {data.bankReferenceGaps?.[active.account.id]&&<Text style={s.note}>Historique incomplet · {data.bankReferenceGaps?.[active.account.id]?.withheld} élément(s) à vérifier dans Opérations. Solde bancaire indépendant. {data.bankReferenceGaps?.[active.account.id]?.observationGap?observationGapLabel(data.bankReferenceGaps[active.account.id]!.observationGap!):''}</Text>}
           {data.bankBalanceReferences?.[active.account.id]&&<Text style={s.note}>Dernière lecture : {new Date(data.bankBalanceReferences[active.account.id]!.observedAt).toLocaleString('fr-FR',{timeZone:'Europe/Paris',dateStyle:'short',timeStyle:'short'})} · {data.bankBalanceReferences[active.account.id]!.balanceType==='OTHR'?(data.bankBalanceReferences[active.account.id]!.referenceDateKnown?'nature non précisée.':'date de référence non fournie ; nature non précisée.'):data.bankBalanceReferences[active.account.id]!.balanceType==='XPCD'?'solde instantané fourni, non comptabilisé.':['ITBD','CLBD'].includes(data.bankBalanceReferences[active.account.id]!.balanceType)?'solde comptabilisé communiqué.':'attente bancaire incluse si fournie.'}</Text>}
           {active.view.unallocatedCents<0&&<Text accessibilityRole="alert" style={s.warn}>Le budget disponible est négatif.</Text>}
            
-          <Text accessibilityRole="header" style={s.heading}>Réglages</Text><AccountDisplay key={active.account.id} row={active} data={data} day={day} save={save} saving={saving} prefs={prefs}/>
+          <Text accessibilityRole="header" style={s.heading}>Réglages</Text><AccountDisplay key={active.account.id} row={active} data={data} day={day} save={save} saving={saving} prefs={prefs}/>{name.trim()!==active.account.name&&<Button label="Enregistrer le nom" disabled={saving||!name.trim()||name.length>130} onPress={async()=>{if(await save(r=>patchCurrentAccount(r,active.account.id,{name:name.trim()}),'Compte renommé.'))setName(name.trim())}}/>
           <Remove key={active.account.id+':remove'} label={'Supprimer le compte '+active.account.name}
             typed detail="Supprime définitivement ce compte dans Alfred, ses opérations, pochettes, prévisions et réglages. Les autres comptes et les données de ta banque ne changent pas. Le compte ne sera plus importé automatiquement." disabled={saving}
             remove={async()=>{const ok=await save(r=>r.deleteAccountCascade(active.account.id,'SUPPRIMER'),'Compte et données locales supprimés.');if(ok)close();return ok;}}/>
@@ -811,6 +815,7 @@ function Screen() {
   const [selected,setSelected] = useState<string|null|undefined>(undefined),[accountSheetId,setAccountSheetId]=useState<string|null>(null),[showHidden,setShowHidden]=useState(false),[bankBrands,setBankBrands]=useState<BankBrands>({});
   const [section,setSection]=useState<NavSection>('home');
   const pageSync=useMemo(()=>createCarouselSync(),[section]);
+  const [cycleOffset,setCycleOffset]=useState(0);
   const scroll=useRef<ScrollView>(null);
   const stack=useRef<{section:NavSection;selected:string|null|undefined}[]>([]),started=useRef(false);
   useEffect(()=>{if(snapshot&&!started.current){started.current=true;setSection('home')}},[snapshot]);
@@ -906,11 +911,11 @@ function Screen() {
       {section==='menu'&&([['Mon budget',[['operations','Opérations','history'],['verification','Règles et vérifications','sync']]],['Outils',[['estimate','Estimer','wallet']]],['Organisation',[['budget-settings','Réglages du budget','wallet'],['weather-settings','Rythme et confort','calendar'],['connections','Connexions bancaires','bank'],['settings','Paramètres','settings']]]] as [string,[NavSection,string,IconName][]][]).map(([title,items])=><Card key={title}><CardTitle>{title}</CardTitle>{items.map(([id,label,icon])=><ListRow key={id} accessibilityRole="button" onPress={()=>navigate(id)}>{id==='estimate'?<NavIcon id="estimate" color={accentColor(!!prefs.lightTheme)}/>:<Icon name={icon}/>}<Text style={[s.label,{flex:1}]}>{label}</Text><Text>›</Text></ListRow>)}</Card>)}
       {section==='settings'&&<><DisplaySettings profile={profile} saving={saving} save={save}/><Text style={[s.muted,{textAlign:'center'}]}>Alfred {Constants.nativeAppVersion??Constants.expoConfig?.version??''}</Text></>}
       {section==='plans'&&data&&<AccountCard title="Revenus et dépenses prévus" {...accountProps} renderPage={id=>{const filtered=rows.filter(r=>!id||r.account.id===id);return <List><PlannedFlows key={id??'all'} data={data} rows={filtered} day={day} save={save} saving={saving} prefs={prefs}/><LegacyPlans data={data} rows={filtered} save={save} saving={saving}/></List>;}}/>}
-      {section==='forecast'&&data&&<><AccountCard title="Synthèse du cycle" {...accountProps} renderPage={id=><MonthlyAnalysis data={data} day={day} prefs={prefs} account={id}/>}/><AccountCard title="Prévisionnel · disponible estimé" {...accountProps} renderPage={id=><Outlook data={data} day={day} save={save} saving={saving} prefs={prefs} account={id} onPlans={()=>navigate('plans',id)}/>}/></>}
+      {section==='forecast'&&data&&<><AccountCard title="Synthèse du cycle" {...accountProps} renderPage={id=><MonthlyAnalysis data={data} day={day} prefs={prefs} account={id} offset={cycleOffset} setOffset={setCycleOffset}/>}/><AccountCard title="Prévisionnel · disponible estimé" {...accountProps} renderPage={id=><Outlook data={data} day={day} save={save} saving={saving} prefs={prefs} account={id} onPlans={()=>navigate('plans',id)}/>}/></>}
       {section==='weather-settings'&&<WeatherSettings prefs={prefs} save={save} saving={saving} rows={budgetRows} selected={homeScope} onPick={chooseScope} sync={pageSync}/>}
        {section==='budget-settings'&&data&&<><SalaryPanel rows={budgetRows} data={data} day={day} save={save} saving={saving} prefs={prefs}/><DailyGoalSettings prefs={prefs} save={save} saving={saving}/></>}
     </KeyboardScroll></PullSurface>
-    {!keyboardOpen&&<View onLayout={e=>setNavHeight(e.nativeEvent.layout.height)} style={[s.nav,{bottom:insets.bottom+10,backgroundColor:prefs.lightTheme?"rgba(255,255,255,0.84)":"rgba(36,36,53,0.82)"}]}>{navigation.map(x=>{const selected=section===x.id||(x.id==='menu'&&!tabs.some(t=>t.id===section));return <Pressable key={x.id} accessibilityRole="tab" accessibilityLabel={x.label} accessibilityState={{selected}} onPress={()=>tabTo(x.id)} style={s.navTab}><NavIcon id={x.id} color={selected?accentColor(!!prefs.lightTheme):prefs.lightTheme?'#64748b':'#aaaabd'}/>{!prefs.hideNavLabels&&<Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={.8} style={[s.navLabel,selected&&s.navSelected]}>{x.label}</Text>}</Pressable>})}</View>}
+    {!keyboardOpen&&<NavigationTabs tabs={navigation} active={section} hideLabels={!!prefs.hideNavLabels} bottom={insets.bottom+10} light={!!prefs.lightTheme} renderIcon={(id,selected)=><NavIcon id={id} color={selected?accentColor(!!prefs.lightTheme):prefs.lightTheme?'#64748b':'#aaaabd'}/>} onPick={tabTo} onHeight={setNavHeight}/>}
     {!!lastError&&!error&&<View style={[s.errorRecall,{bottom:keyboardOpen?12:navHeight+insets.bottom+25}]}><Pressable accessibilityRole="button" accessibilityLabel="Consulter la dernière erreur" onPress={()=>showAlfredMessage('Dernière erreur',prefs.hideAmounts?maskMoneyText(lastError):lastError,[{text:'Effacer',onPress:()=>setLastError('')},{text:'Fermer',style:'cancel'}])} style={s.recallButton}><Text style={{color:'#ffe1a0',fontWeight:'700'}}>!</Text></Pressable></View>}
     {section==='home'&&data&&accountSheetId&&rows.find(r=>r.account.id===accountSheetId)&&<AccountDetails key={accountSheetId} row={rows.find(r=>r.account.id===accountSheetId)!} data={data} day={day} save={save} saving={saving} prefs={prefs} rows={rows} close={()=>setAccountSheetId(null)}/>}
     <AlfredMessageHost feedback={(error||warning||notice||(saving&&!pullRefreshing))?<AlertPanel kind={error?'error':warning?'warning':notice?'notice':'progress'} message={error||warning||notice||'Actualisation…'} close={closeFeedback}/>:undefined}/>
@@ -921,38 +926,38 @@ function Screen() {
 }
 export default function App() { return <SafeAreaProvider><Screen /></SafeAreaProvider>; }
 const s = StyleSheet.create({
- budgetCard:cardSurface,
- budgetMonth:{fontSize:13,fontWeight:'600',color:'#b0b0c2',textAlign:'center'},
- ringLabel:{fontSize:15,color:'#b0b0c2',fontWeight:'600',textAlign:'center'},
+ 
+ 
+ 
  
  budgetMetrics:{flexDirection:'row',alignItems:'center',gap:10},
  budgetWeatherMetric:{flex:1,flexDirection:'row',gap:8,alignItems:'center',minHeight:44},
  budgetPayMetric:{flex:1,gap:3,justifyContent:'center',minHeight:44},
  metricDivider:{width:1,alignSelf:'stretch',backgroundColor:'#3e3d50'},
- ruleLegend:{gap:0},ruleLine:{flexDirection:'row',alignItems:'center',gap:10,minHeight:44,paddingVertical:6},legendChevron:{fontSize:20,color:'#b0b0c2'},
+ ruleLegend:{gap:0},legendChevron:{fontSize:20,color:'#b0b0c2'},
  budgetTotals:{paddingTop:10},
- homeSectionTitle:{fontSize:19,fontWeight:'700'},
+ 
  homeRowIcon:{width:36,height:36,borderRadius:11,backgroundColor:'#222238',alignItems:'center',justifyContent:'center'},
- iconButton:{width:46,height:46,alignItems:'center',justifyContent:'center',backgroundColor:'#222238',borderRadius:10},iconSelected:{borderWidth:2,borderColor:'#818cf8'},swatch:{width:34,height:34,borderRadius:17},progressTrack:{height:5,borderRadius:3,backgroundColor:'#3e3d50',overflow:'hidden',marginTop:8},progressFill:{height:5,borderRadius:3},
- cardTitle:{fontSize:12,fontWeight:'700',letterSpacing:1.2,textTransform:'uppercase',color:'#b0b0c2'},
+ iconButton:{width:46,height:46,alignItems:'center',justifyContent:'center',backgroundColor:'#222238',borderRadius:10},iconSelected:{borderWidth:2,borderColor:'#818cf8'},swatch:{width:34,height:34,borderRadius:17},
+ 
   entry:{gap:6,paddingTop:6},chips:{flexDirection:'row',flexWrap:'wrap',gap:6},
-  link:{color:'#a5b4fc',fontWeight:'600',textDecorationLine:'underline'},
-  choice:{borderWidth:1,borderColor:'#3e3d50',paddingHorizontal:12,paddingVertical:10,minHeight:44,justifyContent:'center',borderRadius:18,backgroundColor:'#20202f'}, active:{backgroundColor:'#292843',borderColor:'#818cf8'},
   
-  header:{flexDirection:'row',alignItems:'center',paddingHorizontal:16,paddingTop:5,paddingBottom:5,backgroundColor:'#0d0d1a'},
+   active:{backgroundColor:'#292843',borderColor:'#818cf8'},
   
-  accountBar:{backgroundColor:'#20202f',paddingHorizontal:12,paddingBottom:5}, accountPicker:{flexDirection:'row',gap:10,alignItems:'center',padding:9,minHeight:44,backgroundColor:'#222238',borderRadius:9},
+  
+  
+   
   errorRecall:{position:'absolute',right:16,zIndex:30},recallButton:{minWidth:44,minHeight:44,borderRadius:22,alignItems:'center',justifyContent:'center',backgroundColor:'#403222',elevation:5},
   heroAmount:{color:'#ebebf4',fontSize:40,fontWeight:'800',fontVariant:['tabular-nums']},heroSub:{color:'#b0b0c2',fontSize:13},
   
-  muted:{color:'#b0b0c2',fontSize:12},listItem:{gap:6},txLine:{flexDirection:'row',alignItems:'center',gap:8,paddingVertical:11,minHeight:48},
-  nav:{position:'absolute',left:15,right:15,zIndex:10,flexDirection:'row',borderWidth:1,borderColor:'#3e3d50',borderRadius:50,paddingVertical:5,paddingHorizontal:8,elevation:7},
-  navTab:{flex:1,minWidth:0,alignItems:'center',justifyContent:'center',paddingVertical:5,minHeight:52,borderRadius:10,gap:3},navLabel:{fontSize:11,color:'#b0b0c2'},navSelected:{color:'#a5b4fc',fontWeight:'700'},
-  page: { padding: 16, gap: 16, paddingBottom:24 }, kicker: { color: '#6366f1', fontWeight: '700', letterSpacing: 1.1 },
-  title: { color: '#ebebf4', fontSize: 20, fontWeight: '700' }, note: { color: '#b0b0c2', lineHeight: 21 },
-  heading: { fontSize: 18, fontWeight: '700', color: '#ebebf4' }, card:cardSurface,
+  muted:{color:'#b0b0c2',fontSize:12},listItem:{gap:6},
+  
+  
+  page: { padding: 16, gap: 16, paddingBottom:24 }, 
+   note: { color: '#b0b0c2', lineHeight: 21 },
+  heading: { fontSize: 18, fontWeight: '700', color: '#ebebf4' }, 
   field: { gap: 6 }, label: { fontWeight: '600' }, input: { borderWidth: 1, borderColor: '#64647d', color: '#ebebf4', padding: 12, borderRadius: 7 },
   row: { flexDirection: 'row', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }, amount: { fontWeight: '700',fontVariant:['tabular-nums'] },
-  button: { backgroundColor: '#6366f1', alignItems: 'center', padding: 13, borderRadius: 8 },
+  
   warn: { color: '#ffe1a0', backgroundColor: '#403222', padding: 10, borderRadius: 6 },
 });

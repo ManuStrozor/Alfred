@@ -50,11 +50,11 @@ test('entrée Android : détail unique comptes, création manuelle retirée, act
 });
 
 test('entrée Android : carte partagée, carrousel natif, deux donuts et détail en panneau',()=>{
- const src=read('JalonDeux.tsx'),car=read('src/design/AccountCarousel.tsx'),row=read('src/design/SwipeRow.tsx'),theme=read('src/design/nativeTheme.tsx');
- assert.match(src,/budgetCard:cardSurface/);assert.match(src,/card:cardSurface/);assert.match(theme,/'#191928':'#eef0f4'/);
- assert.equal((src.match(/<AccountCarousel/g)||[]).length,2);
+ const src=read('JalonDeux.tsx'),car=read('src/design/AccountCarousel.tsx'),theme=read('src/design/nativeTheme.tsx');
+ assert.match(read('src/design/components.tsx'),/cardSurface,cardShadows/);assert.match(src,/<Card onLayout/);assert.match(theme,/'#191928':'#eef0f4'/);
+ assert.equal((src.match(/<AccountCarousel/g)||[]).length,1);
  assert.match(src,/<AccountCard title="Relevé"/);assert.match(src,/initialId=\{props.selected\?\?props.prefs.mainAccountId\}/);
- assert.match(car,/horizontal pagingEnabled nestedScrollEnabled disableIntervalMomentum snapToInterval=\{width\}/);assert.match(car,/animated:!!animated&&!reduceMotion/);assert.match(car,/scrollEnabled=\{!rowOwns/);assert.match(row,/ownCarousel\(true\)/);assert.match(row,/onTouchCancel=\{\(\)=>ownCarousel\(false\)\}/);
+ assert.match(car,/horizontal pagingEnabled nestedScrollEnabled disableIntervalMomentum snapToInterval=\{width\}/);assert.match(car,/animated:!!animated&&!reduceMotion/);assert.match(car,/scrollEnabled=\{scopes.length>1\}/);assert.doesNotMatch(src,/<SwipeRow/);
  const page=src.slice(src.indexOf('function BudgetDonutPage'),src.indexOf('function BudgetDonut(props'));
  assert.match(page,/if\(!level&&entry.children.length\)/);assert.match(page,/<BottomSheet title=\{selectedDetail.label\}/);assert.match(page,/selectedDetail.children.map/);assert.doesNotMatch(page,/setPath|for\(const id of path\)/);assert.match(page,/setRule\(null\)/);
  assert.match(read('src/design/AlertPanel.tsx'),/<KeyboardScroll keyboardShouldPersistTaps/);

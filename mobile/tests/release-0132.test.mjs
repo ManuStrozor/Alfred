@@ -35,7 +35,7 @@ test('active Android entry exposes label/count settings and never creates an emp
  const s=readFileSync(new URL('../JalonDeux.tsx',import.meta.url),'utf8');
  assert.match(s,/Masquer les libellés de navigation.*selected=\{draft.hideNavLabels\}/);
  assert.match(s,/Nombre de transactions récentes.*selected=\{draft.recent===n\}.*set\(\{recent:n\}\)/);
- assert.match(s,/const navigation=tabs;/);assert.match(s,/!prefs.hideNavLabels&&<Text/);
+ assert.match(s,/const navigation=tabs;/);assert.match(readFileSync(new URL('../src/design/NavigationTabs.tsx',import.meta.url),'utf8'),/!hideLabels&&<Text/);
  assert.match(s,/txs.slice\(0,prefs.transLimit\?\?5\)/);
  assert.match(s,/hasBankReviewWarning\(data.bankReferenceGaps,scope\)&&<Card><Text accessibilityRole="alert"/);
  assert.doesNotMatch(s,/section==='operations'&&data&&<View style=\{s.card\}/);

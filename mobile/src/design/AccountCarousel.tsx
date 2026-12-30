@@ -1,17 +1,12 @@
-import React,{createContext,useEffect,useLayoutEffect,useRef,useState,useContext,type ReactNode} from 'react';
+import React,{useEffect,useLayoutEffect,useRef,useState,type ReactNode} from 'react';
 import {Animated,Easing,ScrollView,useWindowDimensions,type NativeSyntheticEvent,type NativeScrollEvent} from 'react-native';
 import {View,Text,Pressable,usePresentation} from './nativeTheme';
 import {pageIndex,carouselIndex,carouselHeight,alignedPage,PAGINATION_DOT,PAGINATION_STEP,paginationWidth,paginationRange} from './carouselGeometry';
 import {frameAt,framePosition,type CarouselSync} from './carouselSync';
 type Scope={id:string;name:string};
-// Pocket rows own their horizontal gesture; the account heading and card
-// background remain available for native paging.
-const RowGestureContext=createContext<(active:boolean)=>void>(()=>{});
-export const useCarouselRowGesture=()=>useContext(RowGestureContext);
-
 export function AccountCarousel({scopes,initialId,onPick,renderPage,motionOffset,onViewport,onActive,sync}:{scopes:Scope[];initialId?:string|null;onPick?:(id:string)=>void;renderPage:(id:string)=>ReactNode;motionOffset?:Animated.Value;onViewport?:(width:number)=>void;onActive?:(id:string|undefined)=>void;sync?:CarouselSync}){
  const {reduceMotion}=usePresentation(),{fontScale}=useWindowDimensions(),headerHeight=Math.max(44,Math.ceil(46*fontScale)),ids=scopes.map(s=>s.id),identity=JSON.stringify(ids);
- const [width,setWidth]=useState(0),[chosen,setChosen]=useState(()=>scopes[carouselIndex(ids,initialId)]?.id),[rowOwns,setRowOwns]=useState(false),[heights,setHeights]=useState<Record<string,number>>({});
+ const [width,setWidth]=useState(0),[chosen,setChosen]=useState(()=>scopes[carouselIndex(ids,initialId)]?.id),[heights,setHeights]=useState<Record<string,number>>({});
  const owner=useRef({}).current;
  const localOffset=useRef(new Animated.Value(0)).current,scrollX=motionOffset??localOffset;
  const scroll=useRef<ScrollView>(null),offsetKey=useRef(''),latest=useRef(chosen),height=useRef(new Animated.Value(0)).current;
@@ -36,7 +31,7 @@ export function AccountCarousel({scopes,initialId,onPick,renderPage,motionOffset
   if(alignedPage(x,o.width,o.ids.length)===null||Math.abs(position.current-index*o.width)>1)scroll.current?.scrollTo({x:index*o.width,animated:false});
   busy.current=false;target.current=null;position.current=index*o.width;scrollX.setValue(position.current);
   if(latest.current!==id){latest.current=id;setChosen(id);o.onPick?.(id);}
-  setRowOwns(false);sync?.emit(owner,frameAt(o.ids,index,true));
+  sync?.emit(owner,frameAt(o.ids,index,true));
   adjust(carouselHeight(o.ids,o.heights,id,false),true);
  };
  // Android programmatic scrolls and slow drags do not always emit a momentum
@@ -74,7 +69,7 @@ export function AccountCarousel({scopes,initialId,onPick,renderPage,motionOffset
  if(!scopes.length)return null;
  return <View style={{gap:6}} onLayout={e=>{const w=e.nativeEvent.layout.width;if(w>0&&w!==width){offsetKey.current='';setHeights({});sized.current=false;scrollX.setValue(page*w);setWidth(w);onViewport?.(w);}}}>
   {width>0&&<Animated.View style={[{overflow:'hidden'},maxHeight?{height}:undefined]}>
-  <Animated.ScrollView key={width} ref={scroll} horizontal pagingEnabled nestedScrollEnabled disableIntervalMomentum snapToInterval={width} decelerationRate="fast" scrollEnabled={!rowOwns&&scopes.length>1} showsHorizontalScrollIndicator={false} contentContainerStyle={{alignItems:'flex-start'}} style={{flexGrow:0,flexShrink:0,minHeight:maxHeight}} onContentSizeChange={(w)=>{if(w>=width*scopes.length-1)align();}} scrollEventThrottle={16}
+  <Animated.ScrollView key={width} ref={scroll} horizontal pagingEnabled nestedScrollEnabled disableIntervalMomentum snapToInterval={width} decelerationRate="fast" scrollEnabled={scopes.length>1} showsHorizontalScrollIndicator={false} contentContainerStyle={{alignItems:'flex-start'}} style={{flexGrow:0,flexShrink:0,minHeight:maxHeight}} onContentSizeChange={(w)=>{if(w>=width*scopes.length-1)align();}} scrollEventThrottle={16}
    onScrollBeginDrag={()=>{sync?.claim(owner);target.current=null;dragging.current=true;begin();}}
    onScroll={Animated.event([{nativeEvent:{contentOffset:{x:scrollX}}}],{useNativeDriver:true,listener:record})}
    onMomentumScrollBegin={()=>{if(sync&&!sync.owns(owner))return;if(!dragging.current){begin();awaitStop();}}}
@@ -83,7 +78,7 @@ export function AccountCarousel({scopes,initialId,onPick,renderPage,motionOffset
    {scopes.map((account,i)=><View key={account.id} importantForAccessibility={page===i?'auto':'no-hide-descendants'} accessibilityElementsHidden={page!==i} style={{width,paddingHorizontal:1,alignSelf:'flex-start'}} onLayout={e=>{const h=e.nativeEvent.layout.height;if(h>0)setHeights(old=>old[account.id]===h?old:{...old,[account.id]:h});}}>
     <View style={{height:headerHeight,justifyContent:'center',paddingHorizontal:46}}><Text accessibilityLabel={account.name+' · '+(i+1)+' sur '+scopes.length} numberOfLines={2} adjustsFontSizeToFit minimumFontScale={.85} style={{textAlign:'center',fontSize:19,fontWeight:'700'}}>{account.name}</Text></View>
     {scopes.length>1&&<View style={{height:PAGINATION_DOT+8}}/>}
-    <RowGestureContext.Provider value={setRowOwns}>{renderPage(account.id)}</RowGestureContext.Provider>
+    {renderPage(account.id)}
    </View>)}
   </Animated.ScrollView></Animated.View>}
   {width>0&&scopes.length>1&&<View pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants" style={{position:'absolute',top:headerHeight,left:0,right:0,alignItems:'center'}}><View style={{width:paginationWidth(scopes.length),height:PAGINATION_DOT,flexDirection:'row',gap:PAGINATION_STEP-PAGINATION_DOT}}>{scopes.map(p=><View key={p.id} style={{width:PAGINATION_DOT,height:PAGINATION_DOT,borderRadius:4,backgroundColor:'#64647d'}}/>)}<Animated.View style={{position:'absolute',left:0,top:0,width:PAGINATION_DOT,height:PAGINATION_DOT,borderRadius:4,backgroundColor:'#818cf8',transform:[{translateX:dotPosition}]}}/></View></View>}

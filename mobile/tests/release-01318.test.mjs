@@ -97,5 +97,5 @@ test('raccordement réel RN : dimensions extérieures et un seul offset natif po
  assert.match(c,/scopes.length>1&&<View pointerEvents="none"/);
  const record=c.slice(c.indexOf('const record='),c.indexOf('if(!scopes.length)return null'));
  assert.doesNotMatch(record.split('useEffect(()=>sync?.subscribe')[0],/set[A-Z]|setState/);
- assert.equal((j.match(/<AccountCarousel/g)||[]).length,2);
+ assert.equal((j.match(/<AccountCarousel/g)||[]).length,1);
 });

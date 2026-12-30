@@ -47,7 +47,7 @@ test('le rendu des graphiques et des indicateurs de confort et rythme reste ind√
  assert.match(from('ExpenseEstimator','BudgetDonutPage'),/RhythmGauge|Rythme/);
  assert.doesNotMatch(b,/hideAmounts/);
  assert.match(b,/shown=level/);
- assert.match(j,/<Progress amount=\{g.saved\}/);assert.match(j,/<Progress amount=\{goal\?goal.saved/);assert.doesNotMatch(read('src/design/Charts.tsx'),/hidden|hideAmounts/);
+ assert.match(j,/<Progress amount=\{g.saved\}/);assert.match(j,/<Progress amount=\{goal\?goal.saved/);assert.doesNotMatch(read('src/design/Charts.tsx'),/hideAmounts|display:'none'/);
  assert.match(j,/\{!!projected.length&&<ForecastChart/);
  assert.match(j,/<Progress amount=\{x.cents\} total=\{a.expense\}/);
  assert.match(j,/formatEUR\(x.cents\)/);
@@ -56,7 +56,7 @@ test('tous les formulaires actifs distinguent montants explicites de taux et dur
  const j=read('JalonDeux.tsx');
  const fields=[...j.matchAll(/<Field label="([^"]*)"([^>]*?)(?:\/?>)/g)];
  const financial=fields.filter(m=>/(?:\(\u20ac(?:\/jour)?\)|Montant en euros)/.test(m[1]));
- assert.equal(financial.length,11);
+ assert.equal(financial.length,10);assert.match(j,/<InlineAmount label="Montant \(‚Ç¨\)"/);
  for(const [,label,props] of financial)assert.match(props,/\bmonetary\b/,label);
  for(const [,label,props] of fields.filter(m=>/Nombre de mois|Taux annuel|\(%\)/.test(m[1])))assert.doesNotMatch(props,/\bmonetary\b/,label);
  assert.match(read('src/design/components.tsx'),/<TextInput monetary accessibilityLabel=\{label\}/);

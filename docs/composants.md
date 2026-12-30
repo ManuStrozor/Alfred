@@ -18,6 +18,7 @@ Les pages secondaires restent accessibles par le retour Android et les onglets ;
 - [AlertPanel](../mobile/src/design/AlertPanel.tsx) : une pile de panneaux, une seule modale, actions et confirmations unifiées, titre éditable compact, clavier et gestes natifs conservés.
 - [Charts](../mobile/src/design/Charts.tsx), [BudgetIndicators](../mobile/src/design/BudgetIndicators.tsx) : anneau, courbe, progression, jauge et décor, indépendants du calcul.
 - [nativeTheme](../mobile/src/design/nativeTheme.tsx) et [uiProfile](../mobile/src/design/uiProfile.ts) : thèmes, masquage strict des valeurs, mouvements réduits, ombres opt-in. Anciennes préférences lisibles.
+- [PaginatedCard](../mobile/src/design/PaginatedCard.tsx) compose Carte et Pagination ; [Selectors](../mobile/src/design/Selectors.tsx) regroupe les choix ; [NavigationTabs](../mobile/src/design/NavigationTabs.tsx) est la barre unique. Les anciens gestes de révélation d’actions sont retirés de l’APK.
 - [DateSelector](../mobile/src/design/DateSelector.tsx), [KeyboardScroll](../mobile/src/design/KeyboardScroll.tsx), [PullSurface](../mobile/src/design/PullSurface.tsx) : dates adaptées, focus et synchronisation bancaire explicite.
 
 Validation CI : tests de coordonnées de pagination, changement de propriétaire, préférences compatibles, points d’entrée et invariants financiers. Les gestes, le rendu des cartes et TalkBack doivent encore être vérifiés sur un appareil Android ; les assertions de code ne sont pas un test de rendu.
