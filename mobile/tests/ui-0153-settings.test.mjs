@@ -114,12 +114,12 @@ test('launcher failure stays unconfirmed with explicit retry and unavailable nat
 test('navigation bar native animation uses non-layout properties, disables invisible hits, and respects reduced motion',()=>{
  const h=seam(),moves=[],animated={View:'AnimatedView',Value:class{constructor(v){this.v=v}interpolate(config){return config}stopAnimation(){}setValue(v){moves.push(['value',v]);this.v=v}},timing(_,config){moves.push(['animation',config]);return {start(){},stop(){}}}};
  const mod=loadComponent('src/design/NavigationTabs.tsx',{react:h.React,'react-native':{Animated:animated,Easing:{out:fn=>fn,cubic:()=>{}},AccessibilityInfo:{}},'./nativeTheme':{View:'View',Text:'Text',Pressable:'Pressable'},'./navigationVisibility':navigation,'react-native-svg':{default:'Svg',Defs:'Defs',LinearGradient:'LinearGradient',Stop:'Stop',Rect:'Rect'}});
- const props={tabs:[{id:'home',label:'Budget'}],active:'home',hideLabels:false,light:false,bottom:10,renderIcon:()=>null,onPick(){},onHeight(){},height:70,hidden:false,reduceMotion:false};
- h.render(mod.NavigationTabs,props);assert.equal(h.tree.props.pointerEvents,'auto');
+ const props={tabs:[{id:'home',label:'Budget'}],active:'home',hideLabels:false,light:false,bottomInset:0,renderIcon:()=>null,onPick(){},onHeight(){},height:70,hidden:false,reduceMotion:false};
+ h.render(mod.NavigationTabs,props);assert.equal(h.tree.props.pointerEvents,'box-none');
  props.hidden=true;h.render(mod.NavigationTabs,props);assert.equal(h.tree.props.pointerEvents,'none');assert.equal(h.tree.props.importantForAccessibility,'no-hide-descendants');assert.equal(h.tree.props.accessibilityElementsHidden,true);
  assert.ok(moves.some(x=>x[0]==='animation'&&x[1].toValue===1&&x[1].useNativeDriver===true));
- assert.deepEqual(h.tree.props.style.transform[0].translateY.outputRange,[0,92]);assert.equal(h.tree.props.style.bottom,10);
- props.hidden=false;props.reduceMotion=true;h.render(mod.NavigationTabs,props);assert.deepEqual(moves.at(-1),['value',0]);assert.equal(h.tree.props.pointerEvents,'auto');
+ const pill=h.tree.children.find(n=>n.type==='AnimatedView');assert.deepEqual(pill.props.style.transform[0].translateY.outputRange,[0,92]);assert.equal(pill.props.style.bottom,10);assert.equal(h.tree.props.style.bottom,0);assert.equal(h.tree.props.style.transform,undefined);
+ props.hidden=false;props.reduceMotion=true;h.render(mod.NavigationTabs,props);assert.deepEqual(moves.at(-1),['value',0]);assert.equal(h.tree.props.pointerEvents,'box-none');
 });
 test('true Android entry uses individual settings, only outer vertical scroll, modal guard, and stable donut-level transition keys',()=>{
  const j=read('JalonDeux.tsx'),nav=read('src/design/NavigationTabs.tsx'),p=read('src/design/AlertPanel.tsx');
