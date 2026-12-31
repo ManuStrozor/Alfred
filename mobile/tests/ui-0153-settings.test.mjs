@@ -113,7 +113,7 @@ test('launcher failure stays unconfirmed with explicit retry and unavailable nat
 });
 test('navigation bar native animation uses non-layout properties, disables invisible hits, and respects reduced motion',()=>{
  const h=seam(),moves=[],animated={View:'AnimatedView',Value:class{constructor(v){this.v=v}interpolate(config){return config}stopAnimation(){}setValue(v){moves.push(['value',v]);this.v=v}},timing(_,config){moves.push(['animation',config]);return {start(){},stop(){}}}};
- const mod=loadComponent('src/design/NavigationTabs.tsx',{react:h.React,'react-native':{Animated:animated,Easing:{out:fn=>fn,cubic:()=>{}},AccessibilityInfo:{}},'./nativeTheme':{View:'View',Text:'Text',Pressable:'Pressable'},'./navigationVisibility':navigation});
+ const mod=loadComponent('src/design/NavigationTabs.tsx',{react:h.React,'react-native':{Animated:animated,Easing:{out:fn=>fn,cubic:()=>{}},AccessibilityInfo:{}},'./nativeTheme':{View:'View',Text:'Text',Pressable:'Pressable'},'./navigationVisibility':navigation,'react-native-svg':{default:'Svg',Defs:'Defs',LinearGradient:'LinearGradient',Stop:'Stop',Rect:'Rect'}});
  const props={tabs:[{id:'home',label:'Budget'}],active:'home',hideLabels:false,light:false,bottom:10,renderIcon:()=>null,onPick(){},onHeight(){},height:70,hidden:false,reduceMotion:false};
  h.render(mod.NavigationTabs,props);assert.equal(h.tree.props.pointerEvents,'auto');
  props.hidden=true;h.render(mod.NavigationTabs,props);assert.equal(h.tree.props.pointerEvents,'none');assert.equal(h.tree.props.importantForAccessibility,'no-hide-descendants');assert.equal(h.tree.props.accessibilityElementsHidden,true);
@@ -136,7 +136,7 @@ test('true Android entry uses individual settings, only outer vertical scroll, m
 });
 
 test('visibility hook resets on route/modal/keyboard blockers and remains visible for accessibility readers',async()=>{
- const h=seam();let readerChanged;const mod=loadComponent('src/design/NavigationTabs.tsx',{react:h.React,'react-native':{Animated:{},Easing:{},AccessibilityInfo:{isScreenReaderEnabled:async()=>false,addEventListener:(_,fn)=>{readerChanged=fn;return{remove(){}}}}},'./nativeTheme':{View:'View',Text:'Text',Pressable:'Pressable'},'./navigationVisibility':navigation});
+ const h=seam();let readerChanged;const mod=loadComponent('src/design/NavigationTabs.tsx',{react:h.React,'react-native':{Animated:{},Easing:{},AccessibilityInfo:{isScreenReaderEnabled:async()=>false,addEventListener:(_,fn)=>{readerChanged=fn;return{remove(){}}}}},'./nativeTheme':{View:'View',Text:'Text',Pressable:'Pressable'},'./navigationVisibility':navigation,'react-native-svg':{default:'Svg',Defs:'Defs',LinearGradient:'LinearGradient',Stop:'Stop',Rect:'Rect'}});
  const props={enabled:true,blocked:false,route:'home'},paint=()=>h.render(p=>mod.useNavigationVisibility(p.enabled,p.blocked,p.route),props),e=y=>({nativeEvent:{contentOffset:{y},layoutMeasurement:{height:600},contentSize:{height:1500}}});
  paint();assert.deepEqual(h.tree.handlers,{});await new Promise(r=>setImmediate(r));paint();
  h.tree.handlers.onScrollBeginDrag(e(0));h.tree.handlers.onScroll(e(50));paint();assert.equal(h.tree.hidden,true);

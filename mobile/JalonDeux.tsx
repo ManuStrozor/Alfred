@@ -9,7 +9,7 @@ import {PaginatedCard} from './src/design/PaginatedCard';
 import {createCarouselSync,type CarouselSync} from './src/design/carouselSync';
 import {AccountCarousel} from './src/design/AccountCarousel';
 import {carouselIndex} from './src/design/carouselGeometry';
-import {NavigationTabs,useNavigationVisibility} from './src/design/NavigationTabs';
+import {NavigationTabs,SystemNavigationShade,useNavigationVisibility} from './src/design/NavigationTabs';
 import {DisplaySettingsPanel} from './src/design/DisplaySettingsPanel';
 import {CommitmentSettings} from './src/design/CommitmentEditor';
 import {CommitmentCalendar} from './src/design/CommitmentCalendar';
@@ -54,7 +54,6 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Constants from 'expo-constants';
 import { Animated, AppState, BackHandler, Keyboard, Platform, ScrollView, StyleSheet,useColorScheme,Linking } from 'react-native';
 import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import Svg,{Path,Rect} from 'react-native-svg';
 import { StatusBar } from 'expo-status-bar';
 import type { AlfredData } from './src/data/repositories';
 import { planMonthly, legacyAvailable } from './src/data/monthly';
@@ -77,11 +76,11 @@ import {maskMoneyText} from './src/design/privacy';
 import {Text,TextInput,View,Pressable,ThemeProvider} from './src/design/nativeTheme';
 import {matchingPresentation,homeMetrics,recentPresentation,forecastPresentation,lazyPresentation,accountDistributions,type MatchingPresentation,type BudgetPresentationProjection} from './src/design/presentationProjection';
 type NavSection=Exclude<Section,'accounts'>|'estimate'|'menu'|'plans'|'settings'|'budget-settings'|'weather-settings'|'matching'|'connections'|'verification'|'identity'|'movements'|'chatgpt-connection';
-const tabs=[{id:'home',label:'Budget'},{id:'pockets',label:'Pochettes'},{id:'forecast',label:'Analyse'},{id:'menu',label:'Menu'}] as const;
-function NavIcon({id,color}:{id:string;color:string}){
- if(id==='accounts'||id==='pockets'||id==='operations'||id==='plans')return <Icon name={id==='accounts'?'bank':id==='pockets'?'pockets':id==='operations'?'history':'calendar'} color={color}/>;
- const props={stroke:color,strokeWidth:2,fill:'none',strokeLinecap:'round' as const,strokeLinejoin:'round' as const};
- return <Svg width={23} height={23} viewBox="0 0 24 24">{id==='home'?<><Path {...props} d="M20 12V8H6a2 2 0 0 1 0-4h12v4"/><Path {...props} d="M4 6v12a2 2 0 0 0 2 2h14v-4"/><Path {...props} d="M18 12a2 2 0 0 0 0 4h4v-4Z"/></>:id==='forecast'?<><Rect {...props} x={3} y={4} width={18} height={18} rx={2}/><Path {...props} d="M16 2v4 M8 2v4 M4 10h16"/></>:<Path {...props} d="M3 6h18 M3 12h18 M3 18h18"/>}</Svg>;
+const tabs=[{id:'home',label:'Budget',icon:'navBudget'},{id:'pockets',label:'Pochettes',icon:'navPockets'},{id:'forecast',label:'Analyse',icon:'navAnalysis'}] as const;
+type PrimaryTab=typeof tabs[number]['id'];
+function NavIcon({id,color}:{id:PrimaryTab;color:string}){
+ const tab=tabs.find(x=>x.id===id)!;
+ return <Icon name={tab.icon} color={color} size={23}/>;
 }
 function today(){return parisBudgetDay();}
 type Row = ReturnType<typeof euroPortfolio>['rows'][number];
@@ -1023,10 +1022,10 @@ function Screen() {
   const chooseScope=(id:string|null)=>{setSelected(id);closeFeedback();};
   const homeScope=accountScope(visibleBudgetRows.map(r=>r.account.id),preferred,scope);
   const accountProps={rows,selected:scope,sync:pageSync,onPick:chooseScope};
-  const currentTitle=tabs.find(x=>x.id===section)?.label??sections.find(x=>x.id===section)?.label??({estimate:'Estimer',plans:'Prévisions',settings:'Paramètres','budget-settings':'Réglages du budget',matching:'Classement automatique','weather-settings':'Rythme et confort',verification:'Règles et vérifications',identity:'Identité bancaire',movements:'Déplacements internes',connections:'Connexions bancaires','chatgpt-connection':'Connexion ChatGPT',} as Record<string,string>)[section]??'Budget';
+  const currentTitle=tabs.find(x=>x.id===section)?.label??sections.find(x=>x.id===section)?.label??({menu:'Menu',estimate:'Estimer',plans:'Prévisions',settings:'Paramètres','budget-settings':'Réglages du budget',matching:'Classement automatique','weather-settings':'Rythme et confort',verification:'Règles et vérifications',identity:'Identité bancaire',movements:'Déplacements internes',connections:'Connexions bancaires','chatgpt-connection':'Connexion ChatGPT',} as Record<string,string>)[section]??'Budget';
   const navigation=tabs;
   return <ThemeProvider value={themeValue}><AlfredSheets onVisibilityChange={setSheetOpen}><SafeAreaView edges={['top','left','right']} style={{flex:1,backgroundColor:prefs.lightTheme?'#f8fafc':'#0d0d1a'}}><StatusBar style={prefs.lightTheme?'dark':'light'}/>
-    {section!=='home'&&<PageHeader title={currentTitle}/>}
+    <PageHeader title={section==='home'?undefined:currentTitle} onMenu={tabs.some(tab=>tab.id===section)?()=>navigate('menu'):undefined}/>
     <PullSurface style={{flex:1}} collapsable={false} pullTop={insets.top} pullEpoch={pullEpoch} pullEnabled={!!data&&!saving&&!keyboardOpen&&!pullRefreshing} onAlfredPull={e=>{if(e.nativeEvent.phase==='release'&&e.nativeEvent.armed){if(!saving&&!keyboardOpen)void refresh(true);else settlePull(false);}}}>
     <KeyboardScroll ref={scroll} style={{flex:1}} contentContainerStyle={[s.page,{paddingBottom:keyboardOpen?24:navHeight+34+insets.bottom}]} keyboardShouldPersistTaps="handled" overScrollMode="never" bounces={false} {...navigationVisibility.handlers}
       accessibilityActions={[{name:"refresh",label:"Synchroniser les comptes bancaires"},...(profile.hideNavOnScroll?[{name:"showNavigation",label:"Afficher la barre de navigation"}]:[])]} onAccessibilityAction={e=>{if(e.nativeEvent.actionName==="refresh"&&!saving)void refresh(true);else if(e.nativeEvent.actionName==="showNavigation")navigationVisibility.reveal();}}>
@@ -1061,6 +1060,7 @@ function Screen() {
       {section==='weather-settings'&&<WeatherSettings prefs={prefs} save={save} saving={saving} rows={budgetRows} selected={estimateScope} onPick={chooseScope} sync={pageSync}/>}
        {section==='budget-settings'&&data&&<><SalaryPanel rows={budgetRows} data={data} day={day} save={save} saving={saving} prefs={prefs}/><DailyGoalSettings prefs={prefs} save={save} saving={saving}/></>}
     </KeyboardScroll></PullSurface>
+    {Platform.OS==='android'&&!keyboardOpen&&!sheetOpen&&<SystemNavigationShade bottomInset={insets.bottom} light={!!prefs.lightTheme}/>}
     {!keyboardOpen&&<NavigationTabs tabs={navigation} active={section} hidden={navigationVisibility.hidden} height={navHeight} reduceMotion={profile.reduceMotion} hideLabels={!!prefs.hideNavLabels} bottom={insets.bottom+10} light={!!prefs.lightTheme} renderIcon={(id,selected)=><NavIcon id={id} color={selected?accentColor(!!prefs.lightTheme):prefs.lightTheme?'#64748b':'#aaaabd'}/>} onPick={tabTo} onHeight={setNavHeight}/>}
     {!!lastError&&!error&&<View style={[s.errorRecall,{bottom:keyboardOpen?12:navHeight+insets.bottom+25}]}><Pressable accessibilityRole="button" accessibilityLabel="Consulter la dernière erreur" onPress={()=>showAlfredMessage('Dernière erreur',prefs.hideAmounts?maskMoneyText(lastError):lastError,[{text:'Effacer',onPress:()=>setLastError('')},{text:'Fermer',style:'cancel'}])} style={s.recallButton}><Text style={{color:'#ffe1a0',fontWeight:'700'}}>!</Text></Pressable></View>}
     {section==='home'&&data&&accountSheetId&&rows.find(r=>r.account.id===accountSheetId)&&<AccountDetails key={accountSheetId} row={rows.find(r=>r.account.id===accountSheetId)!} data={data} day={day} save={save} saving={saving} prefs={prefs} rows={rows} close={()=>setAccountSheetId(null)}/>}

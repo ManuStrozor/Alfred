@@ -4,6 +4,7 @@ Les anciennes décisions, spécifications, tests, deltas et parcours restent tra
 
 | Archive | Périmètre |
 |---|---|
+| [État vérifié après livraison 0.15.6](https://github.com/ManuStrozor/Alfred/blob/60de14b783e0f00e87d5525164c4fdf88a0be0c0/docs/etat-actuel.md) | Preuves de livraison 0.15.6, avant candidature 0.15.7 |
 | [État vérifié après livraison 0.15.5](https://github.com/ManuStrozor/Alfred/blob/bb49f3fdbcf38824cb88da8d327cd0660b64aec1/docs/etat-actuel.md) | Preuves de livraison et validation sur téléphone, avant candidature 0.15.6 |
 | [État vérifié après livraison 0.15.4](https://github.com/ManuStrozor/Alfred/blob/f32cd5ab47d2727f99d1e0e27e4d1a797f24d770/docs/etat-actuel.md) | Preuves de livraison 0.15.4, avant candidature 0.15.5 |
 | [Registre des décisions avant consolidation](https://github.com/ManuStrozor/Alfred/blob/30a5d73b270161052cfd1005aed63c43596f7704/docs/decisions.md) | Repères 0.4.x à 0.13.x, anciens statuts et décisions remplacées |

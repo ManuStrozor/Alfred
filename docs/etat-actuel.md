@@ -12,6 +12,10 @@ Dernière vérification : **31 décembre 2026**. Cette fiche est l’unique tabl
 | Relais dédié ChatGPT | V2 consolidé **0.15.1**, déployé le 31/12 ; version Cloudflare `e420a47d-aae1-4716-88ab-890f53681bb8`. [Run commun de déploiement des Workers](https://github.com/ManuStrozor/Alfred/actions/runs/52933598071). |
 | Site/plugin privé | V6 déployé le 31/12, même projet, URL, accès propriétaire et stockage. Source Site `abe61bc55961e26af9842c8beefbd32b1a7a6993`. |
 
+## Candidat Android 0.15.7 (non signé)
+
+Version 0.15.7, code 83 : trois onglets Budget, Pochettes et Analyse et nouvelles icônes vectorielles ; accès Menu en haut à droite des pages principales, provenance de retour conservée ; ombre progressive de la barre flottante et fond dégradé derrière la navigation Android, sans intercepter les gestes ni masquer le clavier. Aucun changement de données, schéma, Worker, relais, Site ou protocole MCP. Voir [interface](interface.md) et [régressions de navigation](../mobile/tests/navigation-0157.test.mjs). Validation locale synthétique : 438 tests mobile, 42 banque/adaptateur, 8 relais, 21 Site (509 Node au total), 4 Python, typage TypeScript, 3 Workerd et 3 vecteurs Java natifs en mode source JVM. Expo prebuild réussi ; versionCode 83 et manifeste/Activity identiques à 0.15.6. Compilation officielle, revue indépendante, signature et validation téléphone restent à effectuer.
+
 ## Android 0.15.6
 
 Version 0.15.6, code 82 : calendrier des échéances configurées dans Analyse et prévisionnel indépendant par cycle (disponible courant réel ; cycles suivants sans report de disponibilités). Le calcul cumulatif de trésorerie existant reste disponible pour ses autres usages. Aucun changement de schéma, Worker, relais, Site ou protocole MCP. Validation locale synthétique : 433 tests mobile, 42 banque/adaptateur, 8 relais, 21 Site (504 Node au total), 4 Python, typage TypeScript, 3 Workerd et 3 vecteurs Java natifs. Expo prebuild réussi, versionCode 82 et manifeste identique à 0.15.5 ; sources natives générées conformes. Revue indépendante : 63 tests ciblés réussis et 26 blobs identiques à l’arbre validé. Compilation officielle et signature réussies ; essai téléphone attendu.
@@ -67,4 +71,4 @@ Version 0.15.5, code 81 ; correction de la référence de rythme sur les comptes
 
 ## Suite
 
-Valider la 0.15.6 sur téléphone. La 0.16 (automatisations) reste prospective, sans lancement autorisé. Nettoyer les branches obsolètes après vérification des références conservées et accord du propriétaire. Les nouvelles fonctionnalités de la [feuille de route](roadmap.md) restent hors périmètre. La présente fiche est un état documenté, pas une preuve d’absence de bug.
+Valider la nouvelle navigation et les ombres sur téléphone après revue, compilation et signature de la 0.15.7 ; essai téléphone 0.15.6 également non confirmé. La 0.16 (automatisations) reste prospective, sans lancement autorisé. Nettoyer les branches obsolètes après vérification des références conservées et accord du propriétaire. Les nouvelles fonctionnalités de la [feuille de route](roadmap.md) restent hors périmètre. La présente fiche est un état documenté, pas une preuve d’absence de bug.

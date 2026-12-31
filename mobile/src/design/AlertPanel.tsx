@@ -7,6 +7,7 @@ import {sheetViewport,type ImeViewport} from './keyboardInset';
 import {KeyboardScroll} from './KeyboardScroll';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {Button} from './components';
+import {SystemNavigationShade} from './NavigationTabs';
 import {Text,View,Pressable,TextInput,usePresentation} from './nativeTheme';
 
 export type AlertKind='notice'|'warning'|'error'|'progress';
@@ -44,7 +45,7 @@ function SheetOutlet({store,onVisibilityChange}:{store:ReturnType<typeof sheetSt
  return <SheetDialog entries={entries} topId={top.id} store={store} dismiss={dismiss}/>;
 }
 function SheetDialog({entries,topId,store,dismiss}:{entries:readonly SheetEntry[];topId:number;store:ReturnType<typeof sheetStore>;dismiss:React.RefObject<(()=>void)|null>}){
- const {height}=useWindowDimensions(),insets=useSafeAreaInsets();
+ const {height}=useWindowDimensions(),insets=useSafeAreaInsets(),{light}=usePresentation();
  const [rootHeight,setRootHeight]=useState(0),[nativeFrame,setNativeFrame]=useState<ImeViewport|null>(null),[keyboardY,setKeyboardY]=useState<number|null>(()=>Keyboard.metrics()?.screenY??null);
  const previousTop=useRef(topId),previousFrame=useRef<ImeViewport|null>(null);
  useEffect(()=>{
@@ -57,6 +58,7 @@ function SheetDialog({entries,topId,store,dismiss}:{entries:readonly SheetEntry[
  return <Modal transparent visible animationType="none" statusBarTranslucent navigationBarTranslucent onRequestClose={()=>{if(viewport.visible)Keyboard.dismiss();else dismiss.current?.();}}>
   <ImeViewportSurface style={{flex:1}} collapsable={false} onLayout={e=>setRootHeight(e.nativeEvent.layout.height)} onAlfredImeViewport={e=>{const frame=e.nativeEvent,old=previousFrame.current;previousFrame.current=frame;if(old?.visible&&!frame.visible)setKeyboardY(null);if(!old||old.screenY!==frame.screenY||old.height!==frame.height||old.overlap!==frame.overlap||old.visible!==frame.visible||old.authoritative!==frame.authoritative)setNativeFrame(frame);}}>
     {entries.map(e=><SheetLayer key={e.id} {...e} viewport={viewport} active={e.id===topId} isTop={()=>store.snapshot().at(-1)?.id===e.id} dismiss={dismiss}/>)}
+    {Platform.OS==='android'&&!viewport.visible&&<SystemNavigationShade bottomInset={insets.bottom} light={light}/>}
   </ImeViewportSurface>
  </Modal>;
 }
