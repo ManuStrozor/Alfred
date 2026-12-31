@@ -1,7 +1,7 @@
 import {DateSelector} from './src/design/DateSelector';
 import {KeyboardScroll} from './src/design/KeyboardScroll';
 import {AlertPanel,AlfredMessageHost,AlfredSheets,BottomSheet,showAlfredMessage} from './src/design/AlertPanel';
-import {ChartRing,ForecastChart,Progress} from './src/design/Charts';
+import {ChartRing,ForecastChart,Progress,RingLegendTransition} from './src/design/Charts';
 import {donutColors} from './src/design/donutPalette';
 import {publishDonutWidget,invalidateDonutWidget,readWidgetAccount} from './src/design/WidgetBridge';
 import {ChatGptConnector,publishChatGptRich,validateChatGptCommand} from './src/design/ChatGptConnector';
@@ -9,11 +9,13 @@ import {PaginatedCard} from './src/design/PaginatedCard';
 import {createCarouselSync,type CarouselSync} from './src/design/carouselSync';
 import {AccountCarousel} from './src/design/AccountCarousel';
 import {carouselIndex} from './src/design/carouselGeometry';
-import {NavigationTabs} from './src/design/NavigationTabs';
+import {NavigationTabs,useNavigationVisibility} from './src/design/NavigationTabs';
+import {DisplaySettingsPanel} from './src/design/DisplaySettingsPanel';
+import {rhythmThresholdEdit,comfortThresholdEdit} from './src/design/thresholdSettings';
 import {Selector} from './src/design/Selectors';
 import {Card,CardTitle,List,ListRow,EmptyState,Button,Link,Field,Radio,Toggle,IconAction,InlineAmount,SearchField,SearchFilterBar,PageHeader} from './src/design/components';
 import {BudgetAtmosphere,RhythmGauge} from './src/design/BudgetIndicators';
-import {rhythmLevel,comfortLevel,RHYTHM_LEVELS,COMFORT_LEVELS,DEFAULT_COMFORT_THRESHOLDS,validComfortThresholds} from './src/domain/budgetIndicators';
+import {rhythmLevel,comfortLevel,RHYTHM_LEVELS,COMFORT_LEVELS,DEFAULT_COMFORT_THRESHOLDS} from './src/domain/budgetIndicators';
 import {BankLogo} from './src/design/BankLogo';
 import {type BankBrands} from './src/design/bankBrands';
 import {accountScope,pocketSubtitle,toastTimeout,importantAlert} from './src/design/interaction';
@@ -33,7 +35,7 @@ import {generateOccurrences} from './src/domain/forecast';
 import * as NavigationBar from 'expo-navigation-bar';
 import {accountDailyBudget,accountRhythm,saveAccountRhythm,accountComfortThresholds,saveAccountComfortThresholds,budgetRules,budgetPrefs,saveBudgetPrefs,saveSalaryConfiguration,pocketRulePreferences,confirmLinkedSalary,previewSalaryAssociation,paydayExpenseBoundary,eligibleSalaryCredit,estimatedPayday,rhythmRate,type BudgetRhythm,type BudgetPrefs,type PaydaySchedule,type BudgetRule} from './src/data/dailyBudget';
 import {groupedCategories,isMatchable,matcherFrom,matchingCandidates,matcherApplicable,validCategory,type OperationMatcher} from './src/data/operationMatching';
-import {validWeatherThresholds,DEFAULT_WEATHER_THRESHOLDS,type WeatherThresholds} from './src/domain/budget';
+import {DEFAULT_WEATHER_THRESHOLDS,type WeatherThresholds} from './src/domain/budget';
 import {estimatePurchase} from './src/data/expenseEstimate';
 import {sections,operationList,historyStart,hasBankReviewWarning, type Section,type OperationMode} from './src/design/operationList';
 import {movementFields,validCustomRule,customCandidates,isBankMovementCandidate,type CustomMovementRule} from './src/data/customMovementRules';
@@ -556,12 +558,12 @@ function BudgetDonutPage({prefs,weather,v}:{prefs:BudgetPrefs;weather?:React.Rea
  const pick=(id:string)=>{const entry=visible.find(x=>x.id===id);if(!entry)return;if(!level&&entry.children.length){setDetail(null);setRule(id);}else setDetail(id);};
  const back=level?()=>{setDetail(null);setRule(null);}:undefined;
  const segments=visible.filter(x=>x.amount>0);
- const total=level?Math.max(0,level.amount):v.total;
+ const total=level?Math.max(0,level.amount):v.total,transitionKey=level?'rule:'+level.id:'root',reduceMotion=stableUi(prefs).reduceMotion;
  return <View style={{gap:8}}>
  {weather}
- <ChartRing slices={segments} total={total} amount={level?.amount??v.remaining} label={level?.label??"Reste disponible"} caption={level?.caption??(v.remaining<0?'Sur ce compte · déficit':v.total>0?'Sur ce compte · '+(v.slices.find(x=>x.label==='Reste')?.percent??0)+' %':'Données indisponibles')} background={track} onSlice={pick} onBack={back}/>
+ <ChartRing slices={segments} transitionKey={transitionKey} reduceMotion={reduceMotion} total={total} amount={level?.amount??v.remaining} label={level?.label??"Reste disponible"} caption={level?.caption??(v.remaining<0?'Sur ce compte · déficit':v.total>0?'Sur ce compte · '+(v.slices.find(x=>x.label==='Reste')?.percent??0)+' %':'Données indisponibles')} background={track} onSlice={pick} onBack={back}/>
  {!!level&&<View style={s.row}><Text style={s.muted}>Reste de ce compte</Text><Text style={s.amount}>{formatEUR(v.remaining)}</Text></View>}
- <View style={s.ruleLegend}>{visible.map(x=><ListRow key={x.id} accessibilityRole="button" accessibilityLabel={x.label+' · '+formatEUR(x.amount)} onPress={()=>pick(x.id)}><View style={{width:12,height:12,borderRadius:6,backgroundColor:x.color}}/><View style={{flex:1,minWidth:0}}><Text style={{fontWeight:x.label==='Reste'?'700':'400'}}>{x.label}</Text>{!!level&&<Text style={s.muted}>{x.caption}</Text>}</View><Text style={[s.amount,x.amount<0&&{color:'#f87171'}]}>{formatEUR(x.amount)}</Text><Text style={s.legendChevron}>›</Text></ListRow>)}</View>
+ <RingLegendTransition transitionKey={transitionKey} reduceMotion={reduceMotion}><View style={s.ruleLegend}>{visible.map(x=><ListRow key={x.id} accessibilityRole="button" accessibilityLabel={x.label+' · '+formatEUR(x.amount)} onPress={()=>pick(x.id)}><View style={{width:12,height:12,borderRadius:6,backgroundColor:x.color}}/><View style={{flex:1,minWidth:0}}><Text style={{fontWeight:x.label==='Reste'?'700':'400'}}>{x.label}</Text>{!!level&&<Text style={s.muted}>{x.caption}</Text>}</View><Text style={[s.amount,x.amount<0&&{color:'#f87171'}]}>{formatEUR(x.amount)}</Text><Text style={s.legendChevron}>›</Text></ListRow>)}</View></RingLegendTransition>
  {selectedDetail&&<BottomSheet title={selectedDetail.label} close={()=>setDetail(null)}><Text style={s.note}>{selectedDetail.caption}</Text><Text style={[s.heroAmount,{textAlign:'center'}]}>{formatEUR(selectedDetail.amount)}</Text>{selectedDetail.children.map(p=><ListRow key={p.id}><View style={{flex:1}}><Text>{p.label}</Text><Text style={s.muted}>{p.caption}</Text></View><Text style={s.amount}>{formatEUR(p.amount)}</Text></ListRow>)}{!selectedDetail.children.length&&<Text style={s.note}>{selectedDetail.id==='Reste'?'Disponible après les réserves de ce compte.':'Aucune opération ou réserve sur cette période.'}</Text>}</BottomSheet>}
  {v.remaining<0&&<Text style={s.warn}>Réserves supérieures au solde. Le déficit est exclu du cercle.</Text>}
  {!!v.uncategorized&&<Text style={s.muted}>Des montants restent à classer.</Text>}
@@ -592,27 +594,56 @@ function DailyBudgetCard({row,data,prefs,save,saving,v}:Shared&{prefs:BudgetPref
  {isPay&&<><View style={s.metricDivider}/><View style={s.budgetPayMetric}><Text accessibilityLabel={v.estimated?'Paie estimée':'Prochaine paie'} style={s.label}>{v.payday?frenchDate(v.payday):'Paie à définir'}</Text>{v.days!==null&&<Text style={s.muted}>{v.days} j restant{v.days>1?'s':''}{v.estimated&&v.payday?' · estimé':''}</Text>}</View></>}
  </View>;
 }
+type WeatherEditor={kind:'rhythm';index:number}|{kind:'comfort';accountId:string;index:number}|{kind:'rhythmReset'}|{kind:'comfortReset';accountId:string};
 function WeatherSettings({prefs,save,saving,rows,selected,onPick,sync}:{prefs:BudgetPrefs;save:Save;saving:boolean;rows:Row[];selected?:string|null;onPick?:(id:string|null)=>void;sync?:CarouselSync}){
- const [edit,setEdit]=useState(false),[values,setValues]=useState((prefs.weatherThresholds??DEFAULT_WEATHER_THRESHOLDS).map(String));
- const [comfortId,setComfortId]=useState<string|null>(null),[comfortValues,setComfortValues]=useState<string[]>([]);
- const parsed=values.map(v=>v.trim()?Number(v.replace(',','.')):NaN),valid=validWeatherThresholds(parsed);
- const comfortParsed=comfortValues.map(v=>readCents(v)),comfortValid=validComfortThresholds(comfortParsed);
- const comfortRow=rows.find(r=>r.account.id===comfortId),comfortUnit=comfortRow?accountRhythm(prefs,comfortRow.account.id):'day';
- const comfortRange=(thresholds:readonly number[],unit:BudgetRhythm,i:number)=>i===0?'Moins de 0 €':i===1?'À partir de 0 €':'À partir de '+formatEUR(rhythmRate(thresholds[i-2]!,unit))+' / '+(unit==='week'?'sem.':'j');
+ const [edit,setEdit]=useState<WeatherEditor|null>(null),[value,setValue]=useState(''),[applying,setApplying]=useState(false),inFlight=useRef(false);
+ const locked=saving||applying;
+ const thresholds=prefs.weatherThresholds??DEFAULT_WEATHER_THRESHOLDS;
+ const comfortRow=edit&&'accountId' in edit?rows.find(r=>r.account.id===edit.accountId):undefined,comfortUnit=comfortRow?accountRhythm(prefs,comfortRow.account.id):'day';
+ const currentComfort=comfortRow?accountComfortThresholds(prefs,comfortRow.account.id):DEFAULT_COMFORT_THRESHOLDS;
+ const parsed=edit?.kind==='rhythm'?(value.trim()?Number(value.replace(',','.')):NaN):readCents(value);
+ const rhythmNext=edit?.kind==='rhythm'?rhythmThresholdEdit(thresholds,edit.index,parsed):null;
+ const comfortNext=edit?.kind==='comfort'&&comfortRow?comfortThresholdEdit(currentComfort,edit.index,parsed):null;
+ const reset=edit?.kind==='rhythmReset'||edit?.kind==='comfortReset';
+ const valid=edit?.kind==='rhythmReset'||edit?.kind==='comfortReset'&&!!comfortRow||!!rhythmNext||!!comfortNext;
+ const title=edit?.kind==='rhythm'?RHYTHM_LEVELS[edit.index+2]!.label:edit?.kind==='comfort'?COMFORT_LEVELS[edit.index+2]:edit?.kind==='rhythmReset'?'Rétablir les paliers de rythme':'Rétablir les paliers de confort';
+ const comfortRange=(values:readonly number[],unit:BudgetRhythm,i:number)=>i===0?'Moins de 0 €':i===1?'À partir de 0 €':'À partir de '+formatEUR(rhythmRate(values[i-2]!,unit))+' / '+(unit==='week'?'sem.':'j');
+ const open=(target:WeatherEditor,draft='')=>{if(locked||inFlight.current)return;setValue(draft);setEdit(target);};
+ const close=()=>{if(!locked&&!inFlight.current)setEdit(null);};
+ const apply=async()=>{
+  if(!edit||!valid||locked||inFlight.current)return;
+  const target=edit,v=parsed;inFlight.current=true;setApplying(true);
+  try{
+   const ok=await save(async r=>{
+    const fresh=budgetPrefs(await r.getPreferencesJson());
+    if(target.kind==='rhythmReset')await saveBudgetPrefs(r,{weatherThresholds:DEFAULT_WEATHER_THRESHOLDS});
+    else if(target.kind==='comfortReset')await saveAccountComfortThresholds(r,target.accountId,DEFAULT_COMFORT_THRESHOLDS);
+    else if(target.kind==='rhythm'){
+     const next=rhythmThresholdEdit(fresh.weatherThresholds??DEFAULT_WEATHER_THRESHOLDS,target.index,v);
+     if(!next)throw Error('Le seuil doit rester strictement entre les paliers voisins, dans la limite de 1000 %.');
+     await saveBudgetPrefs(r,{weatherThresholds:next});
+    }else{
+     const next=comfortThresholdEdit(accountComfortThresholds(fresh,target.accountId),target.index,v);
+     if(!next)throw Error('Le seuil doit rester strictement entre les paliers voisins, en centimes positifs.');
+     await saveAccountComfortThresholds(r,target.accountId,next);
+    }
+   },target.kind==='rhythm'||target.kind==='rhythmReset'?'Paliers de rythme enregistrés.':'Paliers de confort enregistrés.');
+   if(ok)setEdit(null);
+  }finally{inFlight.current=false;setApplying(false);}
+ };
  return <><Card><CardTitle>Rythme budgétaire</CardTitle>
  <Text>Rythme actuel = reste disponible du compte après réserves et dépenses prévues ÷ jours restants du cycle. Semaine = rythme moyen × 7. Le ratio compare au rythme de départ, établi sur la paie reçue ou estimée moins les budgets et provisions du cycle. Pour le compteur uniquement, l’épargne supplémentaire confirmée hors réserves est neutralisée : elle ne redevient jamais disponible. Les provisions et dépenses prévues déjà réservées ne sont pas ajoutées une seconde fois.</Text>
  <Text style={s.note}>Compteur rouge : pression forte sur le budget ; aiguille basse : rythme économe. Sans référence initiale positive propre au compte, pas de ratio ni d’aiguille inventés ; un déficit reste signalé. Les paliers ne modifient jamais le budget réel.</Text>
- {RHYTHM_LEVELS.map((w,i)=><View key={w.label} style={s.row}><RhythmGauge level={w}/><Text style={{flex:1}}>{w.label}</Text><Text style={s.muted}>{i===0?'Moins de 0 %':i===1?'À partir de 0 %':'À partir de '+(prefs.weatherThresholds??DEFAULT_WEATHER_THRESHOLDS)[i-2]+' %'}</Text></View>)}
- <Link label="Configurer les paliers de rythme" disabled={saving} run={()=>{setValues((prefs.weatherThresholds??DEFAULT_WEATHER_THRESHOLDS).map(String));setEdit(true)}}/>
- {edit&&<BottomSheet title="Paliers de rythme" close={()=>setEdit(false)} dismissible={!saving}>{RHYTHM_LEVELS.map((w,i)=><View key={w.label} style={s.entry}><View style={s.row}><RhythmGauge level={w}/><Text style={{flex:1,fontWeight:'700'}}>{w.label}</Text></View>{i<2?<Text style={s.muted}>{i===0?'Moins de 0 %':'À partir de 0 %'}</Text>:<Field label="À partir de (%)" value={values[i-2]!} set={v=>setValues(old=>old.map((x,j)=>j===i-2?v:x))} numeric/>}</View>)}
- {!valid&&<Text style={s.warn}>Entre quatre seuils strictement croissants, supérieurs à 0 et au plus 1000 %.</Text>}
- <Button label="Enregistrer les paliers" disabled={saving||!valid} onPress={async()=>{if(valid&&await save(r=>saveBudgetPrefs(r,{weatherThresholds:parsed}),'Paliers enregistrés.'))setEdit(false)}}/>
- <Link label="Rétablir les paliers par défaut" disabled={saving} run={()=>setValues(DEFAULT_WEATHER_THRESHOLDS.map(String))}/></BottomSheet>}
- </Card><AccountCard title="Confort budgétaire" rows={rows} selected={selected} sync={sync} onPick={onPick} renderPage={id=>{const row=rows.find(r=>r.account.id===id);if(!row)return null;const unit=accountRhythm(prefs,row.account.id),thresholds=accountComfortThresholds(prefs,row.account.id);return <List><Text style={s.note}>Paliers de confort du compte, sans modification du budget.</Text>{COMFORT_LEVELS.map((w,i)=><ListRow key={w}><Text style={{flex:1}}>{w}</Text><Text>{comfortRange(thresholds,unit,i)}</Text></ListRow>)}<Button label="Configurer le confort" secondary disabled={saving} onPress={()=>{setComfortValues(thresholds.map(euroInput));setComfortId(row.account.id)}}/></List>;}}/>
- {comfortRow&&<BottomSheet title="Paliers de confort" close={()=>setComfortId(null)} dismissible={!saving}><Text style={s.label}>{comfortRow.account.name}</Text>{COMFORT_LEVELS.map((w,i)=><View key={w} style={s.entry}><Text style={s.label}>{w}</Text>{i<2?<Text style={s.muted}>{comfortRange(DEFAULT_COMFORT_THRESHOLDS,'day',i)}</Text>:<Field label="À partir de (€/jour)" monetary value={comfortValues[i-2]!} set={v=>setComfortValues(old=>old.map((x,j)=>j===i-2?v:x))} numeric/>}{i>=2&&comfortUnit==='week'&&comfortValid&&<Text style={s.muted}>{formatEUR(rhythmRate(comfortParsed[i-2]!,'week'))} / sem.</Text>}</View>)}
- {!comfortValid&&<Text style={s.warn}>Entre quatre seuils en euros strictement croissants et positifs (deux décimales au plus, maximum 1 000 000 € par jour).</Text>}
- <Button label="Enregistrer les paliers" disabled={saving||!comfortValid} onPress={async()=>{if(comfortValid&&await save(r=>saveAccountComfortThresholds(r,comfortRow.account.id,comfortParsed),'Paliers de confort enregistrés.'))setComfortId(null)}}/>
- <Link label="Rétablir les paliers par défaut" disabled={saving} run={()=>setComfortValues(DEFAULT_COMFORT_THRESHOLDS.map(euroInput))}/></BottomSheet>}
+ {RHYTHM_LEVELS.map((w,i)=><ListRow key={w.label} disabled={locked||i<2} onPress={i<2?undefined:()=>open({kind:'rhythm',index:i-2},String(thresholds[i-2]!))}><RhythmGauge level={w}/><Text style={{flex:1}}>{w.label}</Text><Text style={s.muted}>{i===0?'Moins de 0 %':i===1?'À partir de 0 %':'À partir de '+thresholds[i-2]+' %'}{i>=2?' ›':''}</Text></ListRow>)}
+ <Link label="Rétablir les paliers de rythme par défaut" disabled={locked} run={()=>open({kind:'rhythmReset'})}/>
+ </Card><AccountCard title="Confort budgétaire" rows={rows} selected={selected} sync={sync} onPick={onPick} renderPage={id=>{const row=rows.find(r=>r.account.id===id);if(!row)return null;const unit=accountRhythm(prefs,row.account.id),limits=accountComfortThresholds(prefs,row.account.id);return <List><Text style={s.note}>Paliers de confort du compte, sans modification du budget.</Text>{COMFORT_LEVELS.map((w,i)=><ListRow key={w} disabled={locked||i<2} onPress={i<2?undefined:()=>open({kind:'comfort',accountId:row.account.id,index:i-2},euroInput(limits[i-2]!))}><Text style={{flex:1}}>{w}</Text><Text>{comfortRange(limits,unit,i)}{i>=2?' ›':''}</Text></ListRow>)}<Link label="Rétablir les paliers de confort par défaut" disabled={locked} run={()=>open({kind:'comfortReset',accountId:row.account.id})}/></List>;}}/>
+ {edit&&<BottomSheet title={title} close={close} dismissible={!locked}>
+ {comfortRow&&<Text style={s.label}>{comfortRow.account.name}</Text>}
+ {edit.kind==='rhythm'&&<><View style={{alignItems:'center'}}><RhythmGauge level={RHYTHM_LEVELS[edit.index+2]!}/></View><Field label="À partir de (%)" value={value} set={setValue} numeric/>{!rhythmNext&&<Text style={s.warn}>Le seuil doit être strictement compris entre les paliers voisins, supérieur à 0 et au plus 1000 %.</Text>}</>}
+ {edit.kind==='comfort'&&<><Field label="À partir de (€/jour)" monetary value={value} set={setValue} numeric/>{comfortUnit==='week'&&comfortNext&&<Text style={s.muted}>{formatEUR(rhythmRate(comfortNext[edit.index]!,'week'))} / sem.</Text>}{!comfortNext&&<Text style={s.warn}>Le seuil doit être strictement compris entre les paliers voisins, positif (deux décimales au plus, maximum 1 000 000 € par jour).</Text>}</>}
+ {reset&&<Text>Rétablir les quatre seuils configurables aux valeurs par défaut ? Aucun montant budgétaire ne sera modifié.</Text>}
+ <Button label={reset?'Rétablir les paliers':'Enregistrer le palier'} disabled={locked||!valid} onPress={()=>{void apply();}}/>
+ </BottomSheet>}
  </>;
 }
 function DailyGoalSettings({prefs,save,saving}:{prefs:BudgetPrefs;save:Save;saving:boolean}){
@@ -778,12 +809,7 @@ function MonthlyAnalysis({data,day,prefs,account,cycle,projection,portfolio}:{da
  {a[by].map(x=><View key={x.label} style={s.entry}><View style={s.row}><Text>{x.label}</Text><Text style={s.amount}>{formatEUR(x.cents)}</Text></View><Progress amount={x.cents} total={a.expense} color="#818cf8"/></View>)}</>}
  </List>;
 }
-function DisplaySettings({profile,save,saving}:{profile:UiProfile;save:Save;saving:boolean}){
- const [edit,setEdit]=useState(false),[draft,setDraft]=useState(profile);
- const set=(patch:Partial<Pick<UiProfile,'theme'|'hideAmounts'|'hideNavLabels'|'recent'|'reduceMotion'|'cardShadows'>>)=>setDraft(old=>({...old,...patch}));
- const open=()=>{setDraft(profile);setEdit(true)};
- return <Card title="Affichage"><List>{[['Thème',profile.theme==='dark'?'Sombre':profile.theme==='light'?'Clair':'Système'],['Masquer les montants',profile.hideAmounts?'Activé':'Désactivé'],['Libellés de navigation',profile.hideNavLabels?'Masqués':'Visibles'],['Ombres des cartes',profile.cardShadows?'Activées':'Désactivées'],['Animations',profile.reduceMotion?'Réduites':'Complètes'],['Transactions récentes',String(profile.recent)]].map(([label,value])=><ListRow key={label} disabled={saving} onPress={open}><Text style={{flex:1}}>{label}</Text><Text>{value} ›</Text></ListRow>)}</List>{edit&&<BottomSheet title="Affichage" close={()=>setEdit(false)} dismissible={!saving}><View style={s.chips}>{([['dark','Sombre'],['light','Clair'],['system','Système']] as const).map(([x,label])=><Radio key={x} label={label} selected={draft.theme===x} disabled={saving} run={()=>set({theme:x})}/>)}</View><Toggle label="Masquer les montants" selected={draft.hideAmounts} disabled={saving} run={()=>set({hideAmounts:!draft.hideAmounts})}/><Toggle label="Masquer les libellés de navigation" selected={draft.hideNavLabels} disabled={saving} run={()=>set({hideNavLabels:!draft.hideNavLabels})}/><Toggle label="Ombres des cartes" selected={!!draft.cardShadows} disabled={saving} run={()=>set({cardShadows:!draft.cardShadows})}/><Toggle label="Réduire les animations" selected={draft.reduceMotion} disabled={saving} run={()=>set({reduceMotion:!draft.reduceMotion})}/><Text style={s.label}>Nombre de transactions récentes</Text><View style={s.chips}>{Array.from({length:10},(_,i)=>i+1).map(n=><Radio key={n} label={String(n)} selected={draft.recent===n} disabled={saving} run={()=>set({recent:n})}/>)}</View><Button label="Appliquer" disabled={saving} onPress={async()=>{if(await save(r=>saveBudgetPrefs(r,{uiProfile:draft}),'Affichage enregistré.'))setEdit(false)}}/></BottomSheet>}</Card>;
-}
+function DisplaySettings(props:{profile:UiProfile;save:Save;saving:boolean}){return <DisplaySettingsPanel {...props}/>;}
 async function patchCurrentAccount(r:LiveRepository,id:string,patch:Partial<AlfredData['accounts'][number]>){const fresh=(await r.loadAll()).accounts.find(a=>a.id===id);if(!fresh)throw Error('Compte introuvable.');await r.updateAccount({...fresh,...patch});}
 function AccountDisplay({row,data,save,saving,prefs}:Shared&{prefs:BudgetPrefs}){
  const hidden=(prefs.hiddenAccountIds??[]).includes(row.account.id),other=data.bankBalanceReferences?.[row.account.id]?.balanceType==='OTHR';
@@ -835,7 +861,8 @@ function Screen() {
   const bankRefresh=useRef<BankRefreshHandle>(null),pullInFlight=useRef(false);
   useEffect(()=>{if(Platform.OS==='android')NavigationBar.setStyle(prefs.lightTheme?'dark':'light');},[prefs.lightTheme]);
   const [selected,setSelected] = useState<string|null|undefined>(undefined),[accountSheetId,setAccountSheetId]=useState<string|null>(null),[showHidden,setShowHidden]=useState(false),[bankBrands,setBankBrands]=useState<BankBrands>({});
-  const [section,setSection]=useState<NavSection>('home');
+  const [section,setSection]=useState<NavSection>('home'),[sheetOpen,setSheetOpen]=useState(false);
+  const navigationVisibility=useNavigationVisibility(!!profile.hideNavOnScroll,keyboardOpen||sheetOpen||pullRefreshing||saving||!data,section);
   const [widgetRoute,setWidgetRoute]=useState<{account:string|null}|null>(null);
   useEffect(()=>{let mounted=true;const open=(url:string|null)=>{if(!url||!/^alfred-prive:\/\/widget\/budget\/[1-9]\d{0,9}$/.test(url))return;void readWidgetAccount(url).then(account=>{if(mounted)setWidgetRoute({account});});};const link=Linking.addEventListener('url',e=>open(e.url));void Linking.getInitialURL().then(open).catch(()=>{});return()=>{mounted=false;link.remove();};},[]);
   const pageSync=useMemo(()=>createCarouselSync(),[section]);
@@ -843,7 +870,7 @@ function Screen() {
   const scroll=useRef<ScrollView>(null);
   const stack=useRef<{section:NavSection;selected:string|null|undefined}[]>([]),started=useRef(false);
   useEffect(()=>{if(snapshot&&!started.current){started.current=true;setSection('home')}},[snapshot]);
-  const showRoute=(next:NavSection,scope?:string|null)=>{setSection(next);setSelected(routeScope(selected,scope));setAccountSheetId(null);scroll.current?.scrollTo({y:0,animated:false});};
+  const showRoute=(next:NavSection,scope?:string|null)=>{navigationVisibility.reveal();setSection(next);setSelected(routeScope(selected,scope));setAccountSheetId(null);scroll.current?.scrollTo({y:0,animated:false});};
   const navigate=(next:NavSection,scope?:string|null)=>{if(next!==section){stack.current.push({section,selected});if(stack.current.length>30)stack.current.shift();}showRoute(next,scope);};
   const tabTo=(next:NavSection)=>{stack.current=[];showRoute(next)};
   const back=()=>{const prev=stack.current.pop();if(prev){showRoute(prev.section,prev.selected);setSelected(prev.selected);}else tabTo('home');};
@@ -921,7 +948,7 @@ function Screen() {
   const metricsView=useMemo(()=>data&&projection?lazyPresentation(()=>homeMetrics(data,day,budgetIds,prefs,projection)):null,[data,day,budgetIds,prefs.dailyGoalEuros,prefs.paydaySchedule,prefs.weatherThresholds,prefs.operationRules,projection]);
   const metrics=section==='home'?metricsView?.()??new Map<string,ReturnType<typeof accountDailyBudget>>():new Map<string,ReturnType<typeof accountDailyBudget>>();
   const distribution=useMemo(()=>data&&projection?accountDistributions(data,day,prefs,projection):null,[data,day,prefs.pocketRules,prefs.operationRules,prefs.paydaySchedule,projection]);
-  useEffect(()=>{if(!widgetRoute||!snapshot)return;const account=widgetRoute.account,allowed=budgetRows.some(r=>r.account.id===account&&!(prefs.hiddenAccountIds??[]).includes(r.account.id)&&(!r.account.id.startsWith('eb:')||Number.isFinite(Date.parse(snapshot.data.bankBalanceReferences?.[r.account.id]?.observedAt??''))));stack.current=[];setAccountSheetId(null);setSection('home');setSelected(allowed?account:undefined);scroll.current?.scrollTo({y:0,animated:false});setWidgetRoute(null);},[snapshot,widgetRoute]);
+  useEffect(()=>{if(!widgetRoute||!snapshot)return;const account=widgetRoute.account,allowed=budgetRows.some(r=>r.account.id===account&&!(prefs.hiddenAccountIds??[]).includes(r.account.id)&&(!r.account.id.startsWith('eb:')||Number.isFinite(Date.parse(snapshot.data.bankBalanceReferences?.[r.account.id]?.observedAt??''))));stack.current=[];navigationVisibility.reveal();setAccountSheetId(null);setSection('home');setSelected(allowed?account:undefined);scroll.current?.scrollTo({y:0,animated:false});setWidgetRoute(null);},[snapshot,widgetRoute]);
   const recentView=useMemo(()=>projection?lazyPresentation(()=>recentPresentation(projection,budgetIds)):null,[projection,budgetIds]);
   const recent=section==='home'?recentView?.()??{pending:[],byAccount:new Map<string,Transaction[]>()}:{pending:[],byAccount:new Map<string,Transaction[]>()};
   const {pending:pendingRecent,byAccount:recentByAccount}=recent;
@@ -963,11 +990,11 @@ function Screen() {
   const accountProps={rows,selected:scope,sync:pageSync,onPick:chooseScope};
   const currentTitle=tabs.find(x=>x.id===section)?.label??sections.find(x=>x.id===section)?.label??({estimate:'Estimer',plans:'Prévisions',settings:'Paramètres','budget-settings':'Réglages du budget',matching:'Classement automatique','weather-settings':'Rythme et confort',verification:'Règles et vérifications',identity:'Identité bancaire',movements:'Déplacements internes',connections:'Connexions bancaires','chatgpt-connection':'Connexion ChatGPT',} as Record<string,string>)[section]??'Budget';
   const navigation=tabs;
-  return <ThemeProvider value={themeValue}><AlfredSheets><SafeAreaView edges={['top','left','right']} style={{flex:1,backgroundColor:prefs.lightTheme?'#f8fafc':'#0d0d1a'}}><StatusBar style={prefs.lightTheme?'dark':'light'}/>
+  return <ThemeProvider value={themeValue}><AlfredSheets onVisibilityChange={setSheetOpen}><SafeAreaView edges={['top','left','right']} style={{flex:1,backgroundColor:prefs.lightTheme?'#f8fafc':'#0d0d1a'}}><StatusBar style={prefs.lightTheme?'dark':'light'}/>
     {section!=='home'&&<PageHeader title={currentTitle}/>}
     <PullSurface style={{flex:1}} collapsable={false} pullTop={insets.top} pullEpoch={pullEpoch} pullEnabled={!!data&&!saving&&!keyboardOpen&&!pullRefreshing} onAlfredPull={e=>{if(e.nativeEvent.phase==='release'&&e.nativeEvent.armed){if(!saving&&!keyboardOpen)void refresh(true);else settlePull(false);}}}>
-    <KeyboardScroll ref={scroll} style={{flex:1}} contentContainerStyle={[s.page,{paddingBottom:keyboardOpen?24:navHeight+34+insets.bottom}]} keyboardShouldPersistTaps="handled" overScrollMode="never" bounces={false}
-      accessibilityActions={[{name:"refresh",label:"Synchroniser les comptes bancaires"}]} onAccessibilityAction={e=>{if(e.nativeEvent.actionName==="refresh"&&!saving)void refresh(true)}}>
+    <KeyboardScroll ref={scroll} style={{flex:1}} contentContainerStyle={[s.page,{paddingBottom:keyboardOpen?24:navHeight+34+insets.bottom}]} keyboardShouldPersistTaps="handled" overScrollMode="never" bounces={false} {...navigationVisibility.handlers}
+      accessibilityActions={[{name:"refresh",label:"Synchroniser les comptes bancaires"},...(profile.hideNavOnScroll?[{name:"showNavigation",label:"Afficher la barre de navigation"}]:[])]} onAccessibilityAction={e=>{if(e.nativeEvent.actionName==="refresh"&&!saving)void refresh(true);else if(e.nativeEvent.actionName==="showNavigation")navigationVisibility.reveal();}}>
       {!data&&(bootError?<Card title="Stockage indisponible"><Text accessibilityRole="alert">{bootError}</Text><Button label="Réessayer" disabled={saving} onPress={()=>{void initialize()}}/></Card>:<Text>Ouverture…</Text>)}
       {!!data&&!complete&&<Card><Text style={s.warn} accessibilityRole="alert">Certains comptes ne peuvent pas être évalués à la date actuelle du téléphone. Les totaux et prévisions globaux sont masqués. Vérifie la date et l’heure de l’appareil ; aucune donnée bancaire n’est supprimée.</Text>{data.accounts.filter(a=>projection?.unavailableAccountIds.has(a.id)&&!(prefs.hiddenAccountIds??[]).includes(a.id)).map(a=><Text key={a.id}>{a.name} · indisponible</Text>)}</Card>}
       {widgetWarning&&<Card><Text accessibilityRole="alert" style={s.warn}>Le widget Android n’a pas confirmé sa mise à jour. Vérifie son affichage sur le lanceur ; retire-le si des montants sensibles restent visibles.</Text></Card>}
@@ -999,7 +1026,7 @@ function Screen() {
       {section==='weather-settings'&&<WeatherSettings prefs={prefs} save={save} saving={saving} rows={budgetRows} selected={estimateScope} onPick={chooseScope} sync={pageSync}/>}
        {section==='budget-settings'&&data&&<><SalaryPanel rows={budgetRows} data={data} day={day} save={save} saving={saving} prefs={prefs}/><DailyGoalSettings prefs={prefs} save={save} saving={saving}/></>}
     </KeyboardScroll></PullSurface>
-    {!keyboardOpen&&<NavigationTabs tabs={navigation} active={section} hideLabels={!!prefs.hideNavLabels} bottom={insets.bottom+10} light={!!prefs.lightTheme} renderIcon={(id,selected)=><NavIcon id={id} color={selected?accentColor(!!prefs.lightTheme):prefs.lightTheme?'#64748b':'#aaaabd'}/>} onPick={tabTo} onHeight={setNavHeight}/>}
+    {!keyboardOpen&&<NavigationTabs tabs={navigation} active={section} hidden={navigationVisibility.hidden} height={navHeight} reduceMotion={profile.reduceMotion} hideLabels={!!prefs.hideNavLabels} bottom={insets.bottom+10} light={!!prefs.lightTheme} renderIcon={(id,selected)=><NavIcon id={id} color={selected?accentColor(!!prefs.lightTheme):prefs.lightTheme?'#64748b':'#aaaabd'}/>} onPick={tabTo} onHeight={setNavHeight}/>}
     {!!lastError&&!error&&<View style={[s.errorRecall,{bottom:keyboardOpen?12:navHeight+insets.bottom+25}]}><Pressable accessibilityRole="button" accessibilityLabel="Consulter la dernière erreur" onPress={()=>showAlfredMessage('Dernière erreur',prefs.hideAmounts?maskMoneyText(lastError):lastError,[{text:'Effacer',onPress:()=>setLastError('')},{text:'Fermer',style:'cancel'}])} style={s.recallButton}><Text style={{color:'#ffe1a0',fontWeight:'700'}}>!</Text></Pressable></View>}
     {section==='home'&&data&&accountSheetId&&rows.find(r=>r.account.id===accountSheetId)&&<AccountDetails key={accountSheetId} row={rows.find(r=>r.account.id===accountSheetId)!} data={data} day={day} save={save} saving={saving} prefs={prefs} rows={rows} close={()=>setAccountSheetId(null)}/>}
     <AlfredMessageHost feedback={(error||warning||notice||(saving&&!pullRefreshing))?<AlertPanel kind={error?'error':warning?'warning':notice?'notice':'progress'} message={error||warning||notice||'Actualisation…'} close={closeFeedback}/>:undefined}/>
