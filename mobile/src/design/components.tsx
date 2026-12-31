@@ -1,4 +1,4 @@
-import React,{useState,type ReactNode} from 'react';
+import React,{type ReactNode} from 'react';
 import {StyleSheet,Switch,type PressableProps,type ViewProps,type StyleProp,type ViewStyle} from 'react-native';
 import {View,Text,TextInput,Pressable,usePresentation} from './nativeTheme';
 import {cardSurface} from './cardSurface';

@@ -1,4 +1,4 @@
-import React,{useState,type ReactNode} from 'react';
+import React,{useState} from 'react';
 import {View,Text} from './nativeTheme';
 import {BottomSheet} from './AlertPanel';
 import {List,ListRow,EmptyState,SearchField} from './components';

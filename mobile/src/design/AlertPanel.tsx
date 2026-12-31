@@ -1,7 +1,7 @@
 import React,{createContext,useContext,useEffect,useLayoutEffect,useRef,useState,useSyncExternalStore,type ReactNode} from 'react';
-import {ActivityIndicator,Animated,Modal,PanResponder,Easing,Platform} from 'react-native';
+import {ActivityIndicator,Animated,Modal,PanResponder,Easing,Platform,useWindowDimensions} from 'react-native';
 import {createSheetStack} from './sheetStack';
-import {createSheetMotion,SHEET_NATIVE_DRIVER,sheetWantsDrag} from './sheetMotion';
+import {createSheetMotion,SHEET_NATIVE_DRIVER,sheetWantsDrag,sheetOffscreenDistance} from './sheetMotion';
 import {SheetSurface} from './SheetSurface';
 import {KeyboardScroll} from './KeyboardScroll';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
@@ -44,8 +44,8 @@ function SheetOutlet({store}:{store:ReturnType<typeof sheetStore>}){
  </Modal>;
 }
 function SheetLayer({title,editableTitle,children,close,dismissible=true,active,isTop,dismiss}:SheetProps&{active:boolean;isTop:()=>boolean;dismiss:React.RefObject<(()=>void)|null>}){
- const {reduceMotion}=usePresentation(),insets=useSafeAreaInsets(),offset=useRef(new Animated.Value(400)).current;
- const latest=useRef({close,dismissible,reduceMotion,isTop});latest.current={close,dismissible,reduceMotion,isTop};
+ const {reduceMotion}=usePresentation(),insets=useSafeAreaInsets(),{height}=useWindowDimensions(),offscreen=sheetOffscreenDistance(height),offset=useRef(new Animated.Value(offscreen)).current;
+ const latest=useRef({close,dismissible,reduceMotion,isTop,offscreen});latest.current={close,dismissible,reduceMotion,isTop,offscreen};
  const motionRef=useRef<ReturnType<typeof createSheetMotion>|null>(null);
  if(!motionRef.current)motionRef.current=createSheetMotion({
   stop:()=>offset.stopAnimation(),
@@ -54,7 +54,7 @@ function SheetLayer({title,editableTitle,children,close,dismissible=true,active,
    const reduced=latest.current.reduceMotion;
    const animation=kind==='settle'&&!reduced
     ?Animated.spring(offset,{toValue:0,useNativeDriver:SHEET_NATIVE_DRIVER})
-    :Animated.timing(offset,{toValue:kind==='close'?700:0,duration:reduced?0:kind==='close'?170:230,easing:kind==='close'?Easing.in(Easing.quad):Easing.out(Easing.cubic),useNativeDriver:SHEET_NATIVE_DRIVER});
+    :Animated.timing(offset,{toValue:kind==='close'?latest.current.offscreen:0,duration:reduced?0:kind==='close'?170:230,easing:kind==='close'?Easing.in(Easing.quad):Easing.out(Easing.cubic),useNativeDriver:SHEET_NATIVE_DRIVER});
    animation.start(({finished})=>complete(finished));
   },
  },{isTop:()=>latest.current.isTop(),dismissible:()=>latest.current.dismissible,close:()=>latest.current.close()});
