@@ -39,7 +39,8 @@
       "./plugins/withTransparentBars.js",
       "./plugins/withAlfredPull.js",
       "./plugins/withAlfredWidget.js",
-      "./plugins/withAlfredExport.js"
+      "./plugins/withAlfredExport.js",
+      "./plugins/withAlfredLauncherIcon.js"
     ],
     "scheme": "alfred-prive",
     "slug": "alfred",
