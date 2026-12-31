@@ -3,18 +3,24 @@ import type {LocalSnapshot} from '../data/localRefresh';
 import {parisBudgetDay} from '../data/localRefresh';
 import {widgetProjection} from '../data/widgetProjection';
 
-type Module={publish:(json:string)=>Promise<void>;invalidate:()=>Promise<void>;accountForWidget:(id:number)=>Promise<string|null>};
+type Module={publish:(json:string)=>Promise<boolean>;invalidate:(revision:number)=>Promise<boolean>;accountForWidget:(id:number)=>Promise<string|null>};
 const native=Platform.OS==='android'?NativeModules.AlfredDonutWidget as Module|undefined:undefined;
 let revision=0;
 const nextRevision=()=>revision=Math.max(Date.now(),revision+1);
-export async function publishDonutWidget(snapshot:LocalSnapshot){
- if(!native)return;
+export async function publishDonutWidget(snapshot:LocalSnapshot):Promise<boolean>{
+ if(!native)return true;
  try{
-  if(snapshot.day!==parisBudgetDay()){await native.invalidate();return;}
-  await native.publish(JSON.stringify(widgetProjection(snapshot,Appearance.getColorScheme()==='light',nextRevision())));
- }catch{try{await native.invalidate();}catch{}}
+  if(snapshot.day!==parisBudgetDay())return await invalidateDonutWidget();
+  const ok=await native.publish(JSON.stringify(widgetProjection(snapshot,Appearance.getColorScheme()==='light',nextRevision())));
+  if(ok)return true;
+ }catch{}
+ await invalidateDonutWidget();
+ return false;
 }
-export async function invalidateDonutWidget(){try{await native?.invalidate();}catch{}}
+export async function invalidateDonutWidget():Promise<boolean>{
+ if(!native)return true;
+ try{return await native.invalidate(nextRevision())===true;}catch{return false;}
+}
 /** Only the exact widget URI used by our immutable PendingIntent is accepted.
  * It carries a launcher widget id, never a bank handle. Native verifies the id
  * and its local binding; the screen rechecks account eligibility after refresh. */

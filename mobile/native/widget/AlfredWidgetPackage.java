@@ -18,11 +18,23 @@ public final class AlfredWidgetPackage implements ReactPackage {
   Module(ReactApplicationContext c){super(c);context=c;}
   @Override public String getName(){return "AlfredDonutWidget";}
   @ReactMethod public void publish(String json,Promise promise){
-   try{if(!DonutWidgetStore.publish(context,json))DonutWidgetStore.clear(context);DonutWidgetProvider.updateAll(context);promise.resolve(null);}
-   catch(Exception ignored){DonutWidgetStore.clear(context);promise.reject("WIDGET","Projection widget indisponible.");}
+   synchronized(DonutWidgetProvider.class){try{
+    if(!DonutWidgetStore.publish(context,json)){DonutWidgetStore.clear(context,0);DonutWidgetProvider.blankAll(context);promise.resolve(false);return;}
+    promise.resolve(DonutWidgetProvider.updateAll(context));
+   }catch(Exception ignored){
+    try{DonutWidgetStore.clear(context,0);DonutWidgetProvider.blankAll(context);}catch(Exception failure){}
+    promise.resolve(false);
+   }}
   }
-  @ReactMethod public void invalidate(Promise promise){
-   try{DonutWidgetStore.clear(context);DonutWidgetProvider.updateAll(context);promise.resolve(null);}catch(Exception ignored){promise.reject("WIDGET","Widget indisponible.");}
+  @ReactMethod public void invalidate(double revision,Promise promise){
+   synchronized(DonutWidgetProvider.class){try{
+    boolean stored=DonutWidgetStore.clear(context,(long)revision);
+    boolean rendered=DonutWidgetProvider.blankAll(context);
+    promise.resolve(stored&&rendered);
+   }catch(Exception ignored){
+    try{DonutWidgetProvider.blankAll(context);}catch(Exception failure){}
+    promise.resolve(false);
+   }}
   }
   @ReactMethod public void accountForWidget(int id,Promise promise){
    if(!DonutWidgetStore.owns(context,id)){promise.resolve(null);return;}

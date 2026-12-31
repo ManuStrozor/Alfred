@@ -1,6 +1,6 @@
 import React,{useEffect,useState} from 'react';
 import {Linking,NativeModules,Platform} from 'react-native';
-import type {LocalSnapshot} from '../data/localRefresh';
+import {parisBudgetDay,type LocalSnapshot} from '../data/localRefresh';
 import {chatGptAccounts,chatGptProjection} from '../data/chatGptExport';
 import {richSnapshot,defaultRichScope,previewChange,type RichScope,type RequestedChange} from '../data/chatGptRich';
 import {stableUi} from './uiProfile';
@@ -11,7 +11,7 @@ import {Text,TextInput} from './nativeTheme';
 
 export const ALFRED_CHATGPT_SITE='https://alfred-demo-budget-mcp.levelstrawberry4.chatgpt.site';
 type ExportModule={save:(json:string)=>Promise<boolean>};
-type DirectModule={status:()=>Promise<'absente'|'active'|'expirée'>;pair:(code:string)=>Promise<boolean>;publish:(json:string)=>Promise<number>;disconnect:()=>Promise<boolean>;forgetLocal:()=>Promise<boolean>;publishRich:(json:string,proof:string)=>Promise<number>;readCommand:()=>Promise<string|null>;validateCommand:(id:string,generation:number,json:string,proof:string,commit:boolean)=>Promise<boolean>;commandReceipt:(id:string,status:'applied'|'rejected'|'conflict')=>Promise<boolean>};
+type DirectModule={status:()=>Promise<'absente'|'active'|'expirée'>;pair:(code:string)=>Promise<boolean>;publish:(json:string)=>Promise<number>;disconnect:()=>Promise<boolean>;forgetLocal:()=>Promise<boolean>;publishRich:(json:string,proof:string)=>Promise<number>;readCommand:()=>Promise<string|null>;validateCommand:(id:string,generation:number,json:string,proof:string,commit:boolean)=>Promise<boolean>;commandReceipt:(id:string,status:'applied'|'rejected'|'conflict')=>Promise<string>};
 const direct=Platform.OS==='android'?NativeModules.AlfredDirectPublish as DirectModule|undefined:undefined;
 const native=Platform.OS==='android'?NativeModules.AlfredBudgetExport as ExportModule|undefined:undefined;
 /** Explicit consent at the UI boundary; JSON is not cached, logged or sent
@@ -32,7 +32,7 @@ export async function publishChatGptRich(snapshot:LocalSnapshot,scope:RichScope)
 export async function validateChatGptCommand(snapshot:LocalSnapshot,scope:RichScope,cmd:RequestedChange,commit=false){
  if(!direct)throw Error('Connexion indisponible.');
  const p=richSnapshot(snapshot,scope,new Date(cmd.base));const action=previewChange(p,cmd);
- if(!await direct.validateCommand(cmd.id,cmd.base,p.json,p.proof,commit))throw Error('Les données ont changé ou la demande n’est plus valide. Republie ton budget.');
+ if(!await direct.validateCommand(cmd.id,cmd.base,p.json,p.proof,commit)||snapshot.day!==parisBudgetDay()||cmd.expires<=Date.now())throw Error('Les données ont changé ou la demande n’est plus valide. Republie ton budget.');
  return action;
 }
 export function ChatGptConnector({snapshot,saving,exportAccount,publishAccount,publishRich,applyChange}:{snapshot:LocalSnapshot;saving:boolean;exportAccount:(id:string)=>Promise<boolean>;publishAccount:(id:string)=>Promise<number>;publishRich:(scope:RichScope)=>Promise<number>;applyChange:(scope:RichScope,cmd:RequestedChange)=>Promise<boolean>}){
@@ -74,10 +74,11 @@ export function ChatGptConnector({snapshot,saving,exportAccount,publishAccount,p
  };
  const decide=async(approve:boolean)=>{
   if(!direct||!candidate||locked||masked)return;const c=candidate;setCandidate(null);setDirectBusy(true);setMessage('');
-  try{if(!approve){await direct.commandReceipt(c.command.id,'rejected');setMessage('Demande refusée.');return;}
-   const ok=await applyChange(c.scope,c.command);if(!ok){await direct.commandReceipt(c.command.id,'conflict');setMessage('Modification non appliquée. Vérifie le budget puis republie.');return;}
-   setMessage('Modification enregistrée localement. Republie si tu veux actualiser ChatGPT.');
-   try{await direct.commandReceipt(c.command.id,'applied');}catch{setMessage('Modification enregistrée. Accusé de réception distant non confirmé ; vérifie les demandes pour le renvoyer.');}
+  try{
+   const ok=approve?await applyChange(c.scope,c.command):false;
+   const receipt=JSON.parse(await direct.commandReceipt(c.command.id,approve?(ok?'applied':'conflict'):'rejected')) as {status:string;sent:boolean};
+   const result=receipt.status==='unknown'?'Résultat local incertain. Vérifie Alfred avant de republier.':receipt.status==='applied'?'Modification enregistrée localement. Republie si tu veux actualiser ChatGPT.':receipt.status==='rejected'?'Demande refusée.':'Modification non appliquée. Vérifie le budget puis republie.';
+   setMessage(result+(receipt.sent?'':' Accusé de réception distant non confirmé ; vérifie les demandes pour le renvoyer.'));
   }catch(e){setMessage(e instanceof Error?e.message:'Impossible de traiter la demande.');}finally{setDirectBusy(false);}
  };
  const disconnect=async()=>{

@@ -72,3 +72,18 @@ test('disabled relay preserves old manual only if no pair; configured pair fails
  const removed=await f.call('/api/snapshot','DELETE');assert.equal(removed.status,200);assert.equal((await removed.json()).relais_revoque,false);assert.equal((await f.rpc()).isError,true);assert.equal(f.raw.prepare('SELECT COUNT(*) AS n FROM alfred_direct_pairs').get().n,0);
  }finally{globalThis.fetch=original;}
 });
+
+test('0.15.1: expired Site key is erased on next authorised access, watermark remains',async()=>{
+ const f=fixture(),original=globalThis.fetch;globalThis.fetch=f.fetch;
+ try{
+  const created=await f.call('/api/direct','POST','owner-one',{consentement:true});assert.equal(created.status,201);
+  const old=Date.now()-1000;
+  f.raw.prepare('UPDATE alfred_direct_pairs SET pair_expiry_ms=? WHERE owner_id=?').run(old,'owner-one');
+  assert.equal((await f.rpc('owner-two')).isError,true);
+  assert.notEqual(f.raw.prepare('SELECT aead_key FROM alfred_direct_pairs WHERE owner_id=?').get('owner-one').aead_key,'');
+  assert.equal((await f.rpc()).isError,true);
+  const row=f.raw.prepare('SELECT aead_key,watermark_ms FROM alfred_direct_pairs WHERE owner_id=?').get('owner-one');
+  assert.equal(row.aead_key,'');assert.equal(row.watermark_ms,old);
+  assert.equal((await f.call('/api/direct','DELETE')).status,200);
+ }finally{globalThis.fetch=original;}
+});

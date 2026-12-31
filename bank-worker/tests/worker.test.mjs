@@ -289,3 +289,64 @@ test('opt-in SDDM HMAC stable per account, different amount, no raw mandate or n
  assert.ok(!JSON.stringify(fresh.observations.slice(0,2)).includes(mandate));
  assert.equal(fresh.balance,old.balance);
 });
+
+test('0.15.1: lost consent response is durable and never replayed, explicit resolution required',async()=>{
+ const f=fixture(),base=f.obj.context.bind(f.obj);let posts=0;
+ f.obj.context=()=>{const c=base(),old=c.transport;c.transport=async(url,opt)=>{
+  if(new URL(url).pathname==='/sessions'&&opt.method==='post'){posts++;await old(url,opt);throw Error('synthetic response lost');}
+  return old(url,opt);
+ };return c};
+ const modern=(a,args={})=>f.call(a,{protocol:2,...args});
+ assert.equal((await modern('begin',{bank:f.bank})).status,200);
+ await f.ret(f.calls.find(x=>x[0]==='/auth')[2].state);
+ assert.deepEqual(await(await modern('finish')).json(),{error:'SESSION_UNKNOWN'});
+ let status=await(await modern('status')).json();
+ assert.deepEqual(status.pending,{institution:f.bank,ready:false,unknown:true});
+ assert.equal(status.connections.length,0);
+ assert.deepEqual(await(await modern('finish')).json(),{error:'SESSION_UNKNOWN'});assert.equal(posts,1);
+ assert.deepEqual(await(await modern('begin',{bank:f.bank})).json(),{error:'PENDING'});
+ assert.deepEqual(await(await modern('cancel',{institution:f.bank})).json(),{error:'SESSION_UNKNOWN'});
+ // Legacy client cannot erase unknown consent accidentally.
+ await f.call('revoke');assert.equal((await(await modern('status')).json()).pending.unknown,true);
+ status=await(await modern('cancel',{institution:f.bank,acknowledgeUnknown:true})).json();
+ assert.equal(status.pending,null);assert.equal(posts,1);
+ assert.equal((await modern('begin',{bank:f.bank})).status,200);
+});
+
+test('0.15.1: total RPC deadline and oversized provider response never return partial bank rows',async()=>{
+ const f=fixture();assert.equal((await f.call('begin',{bank:f.bank})).status,200);
+ await f.ret(f.calls.find(x=>x[0]==='/auth')[2].state);
+ const key=(await(await f.call('finish')).json()).accounts[0].key;
+ const base=f.obj.context.bind(f.obj),realNow=Date.now;
+ let mode='timeout',advance=0;
+ f.obj.context=()=>{const c=base(),old=c.transport;c.transport=async(url,opt)=>{
+  const u=new URL(url);
+  if(mode==='size'&&u.pathname.endsWith('/balances'))return new Response('{}',{headers:{'Content-Length':String(9*1024*1024)}});
+  const response=await old(url,opt);
+  if(mode==='timeout'&&u.pathname.endsWith('/transactions')&&!u.searchParams.get('continuation_key'))advance=61000;
+  return response;
+ };return c};
+ try{
+  Date.now=()=>realNow()+advance;
+  assert.deepEqual(await(await f.call('sync',{key})).json(),{error:'TIMEOUT'});
+  assert.equal(f.calls.filter(x=>x[0].endsWith('/transactions')).length,1);
+ }finally{Date.now=realNow;}
+ mode='size';
+ assert.deepEqual(await(await f.call('sync',{key})).json(),{error:'VOLUME'});
+ const status=await(await f.call('status')).json();assert.equal(status.status,'active');
+});
+
+test('0.15.1: pending timeout preserves the complete BOOK/balance response, never asserts an empty pending list',async()=>{
+ const f=fixture(),base=f.obj.context.bind(f.obj);
+ f.obj.context=()=>{const c=base(),old=c.transport;c.transport=async(url,opt)=>{
+  const u=new URL(url);if(u.searchParams.get('transaction_status')==='PDNG')throw new DOMException('synthetic timeout','TimeoutError');
+  return old(url,opt);
+ };return c};
+ const modern=(a,args={})=>f.call(a,{protocol:2,...args});
+ assert.equal((await modern('begin',{bank:f.bank})).status,200);await f.ret(f.calls.find(x=>x[0]==='/auth')[2].state);
+ const key=(await(await modern('finish')).json()).connections[0].accounts[0].key;
+ const result=await(await modern('sync',{institution:f.bank,key,pendingVersion:1})).json();
+ assert.equal(result.balance,16200);assert.equal(result.entries.length,1);assert.equal(result.entries[0].cents,-1800);
+ assert.equal(result.pendingRead.status,'unavailable');assert.equal(result.pendingRead.rows,undefined);
+ const legacy=await(await f.call('sync',{key:'wrong'})).json();assert.deepEqual(legacy,{error:'NO_SESSION'});
+});

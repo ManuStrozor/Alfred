@@ -1,6 +1,6 @@
 // Independent encrypted relay. No bank bindings, no raw budget, no CORS, no logs.
 // Service secret exists only in this Worker and the private Site.
-const DAY=86400000,PAIR_TTL=90*DAY,CLAIM_TTL=10*60000,MAX_BODY=100000;
+const DAY=86400000,PAIR_TTL=90*DAY,CLAIM_TTL=10*60000,MAX_BODY=100000,MAX_RECEIPTS=256;
 const idOk=s=>typeof s==="string"&&/^[A-Za-z0-9_-]{22}$/.test(s);
 const secretOk=s=>typeof s==="string"&&/^[A-Za-z0-9_-]{43}$/.test(s);
 const digestOk=s=>typeof s==="string"&&/^[a-f0-9]{64}$/.test(s);
@@ -19,6 +19,17 @@ async function bounded(r){if(Number(r.headers.get("content-length"))>MAX_BODY||!
 function envelopeOK(e,now){
  return exact(e,["v","pair","generated","day","nonce","ciphertext"])&&[1,2].includes(e.v)&&idOk(e.pair)&&Number.isSafeInteger(e.generated)&&e.generated>now-DAY&&e.generated<=now+300000&&e.day===parisDay(now)&&parisDay(e.generated)===e.day&&typeof e.nonce==="string"&&/^[A-Za-z0-9_-]{16}$/.test(e.nonce)&&typeof e.ciphertext==="string"&&/^[A-Za-z0-9_-]{23,87403}$/.test(e.ciphertext)&&(e.v===2||e.ciphertext.length<=21867);
 }
+// Persist terminal outcomes independently of the currently active order. A lost
+// HTTP response must not erase a local receipt when another order is proposed.
+function terminal(p,id,status,now,late=false){
+ const r={id,status,at:now,...(late?{late:true}:{})};
+ p.receipts=[...(p.receipts??[]).filter(x=>x.id!==id),r].slice(-MAX_RECEIPTS);
+ return r;
+}
+function expireCommand(p,now){
+ if(p.command&&p.command.expires<=now){p.receipt=terminal(p,p.command.id,"expired",now);delete p.command;return true;}
+ return false;
+}
 const serviceRoutes=new Set(["create","read","revoke","propose"]);
 const appRoutes=new Set(["claim","publish","disconnect","commands","receipt"]);
 export default {async fetch(r,env){
@@ -28,6 +39,8 @@ export default {async fetch(r,env){
  if(!serviceRoutes.has(op)&&!appRoutes.has(op))return fail(404);
  if(!secretOk(env.SITE_SECRET)||!env.RELAY)return fail(503);
  if(serviceRoutes.has(op)&&!await isService(r,env))return fail(401);
+ if(appRoutes.has(op)&&op!=="claim"&&!/^Bearer [A-Za-z0-9_-]{43}$/.test(r.headers.get("Authorization")||""))return fail(401);
+ if(!r.headers.get("content-type")?.toLowerCase().startsWith("application/json")||r.headers.get("Origin"))return fail(400);
  let body;try{body=await bounded(r);}catch{return fail(400);}
  if(!idOk(body?.pair))return fail(400);
  // One serialised SQLite DO prevents arbitrary attacker-created object IDs.
@@ -46,7 +59,7 @@ export class EncryptedRelay{
   if(deadline<=now){await this.s.delete(k);continue;}
   next=Math.min(next,deadline);
   if(p.claim_hash){if(p.claim_expiry<=now){delete p.claim_hash;await this.s.put(k,p);}else next=Math.min(next,p.claim_expiry);}
-  if(p.command&&p.command.expires<=now){p.receipt={id:p.command.id,status:"expired",at:now};delete p.command;await this.s.put(k,p);}else if(p.command)next=Math.min(next,p.command.expires);
+  if(expireCommand(p,now))await this.s.put(k,p);else if(p.command)next=Math.min(next,p.command.expires);
   if(p.envelope){if(p.expires<=now){delete p.envelope;delete p.expires;await this.s.put(k,p);}else next=Math.min(next,p.expires);}
  }if(next!==Infinity)await this.s.setAlarm(next);else await this.s.deleteAlarm();}
  async alarm(){await this.state.blockConcurrencyWhile(()=>this.schedule());}
@@ -66,13 +79,14 @@ export class EncryptedRelay{
  if(!p)return fail(404);
  // Read retains watermark even after clear/revoke until pair lifetime expires.
  if(p.pair_expiry<=now){await this.s.delete(key);return fail(404);}
+ if(expireCommand(p,now))await this.s.put(key,p);
  if(op==="read"&&exact(b,["pair"])){
   if(p.envelope&&p.expires<=now){delete p.envelope;delete p.expires;await this.s.put(key,p);}
-  return json({ok:true,last:p.last,paired:!!p.token_hash&&!p.revoked,revoked:p.revoked,claim_expiry:p.claim_expiry,pair_expiry:p.pair_expiry,envelope:p.envelope??null,expires:p.expires??null,stored:p.last_write??null,command:p.command&&p.command.expires>now?{id:p.command.id,expires:p.command.expires}:null,receipt:p.receipt??null});
+  return json({ok:true,last:p.last,paired:!!p.token_hash&&!p.revoked,revoked:p.revoked,claim_expiry:p.claim_expiry,pair_expiry:p.pair_expiry,envelope:p.envelope??null,expires:p.expires??null,stored:p.last_write??null,command:p.command&&p.command.expires>now?{id:p.command.id,expires:p.command.expires}:null,receipt:p.receipt??null,receipts:(p.receipts??[]).slice(-20)});
  }
  if(op==="revoke"){
   if(!exact(b,["pair"]))return fail(400);
-  delete p.envelope;delete p.expires;delete p.command;delete p.receipt;
+  delete p.envelope;delete p.expires;delete p.command;delete p.receipt;delete p.receipts;
   p.revoked=true;if(p.token_hash)p.revoked_token_hash=p.token_hash;delete p.token_hash;delete p.claim_hash;
   // Keep the tombstone until pair expiry, even for an unclaimed pair.
   if(p.revoked)p.claim_expiry=p.pair_expiry;
@@ -85,7 +99,8 @@ export class EncryptedRelay{
  }
  if(op==="propose"){
   const c=b.command; if(!exact(b,["pair","command"])||!exact(c,["id","base","expires","nonce","ciphertext"])||!idOk(c.id)||!Number.isSafeInteger(c.base)||c.base!==p.last||p.envelope?.v!==2||p.expires<=now||p.envelope.day!==parisDay(now)||!p.token_hash||!Number.isSafeInteger(c.expires)||c.expires<=now||c.expires>now+15*60000||!(/^[A-Za-z0-9_-]{16}$/.test(c.nonce))||typeof c.ciphertext!=="string"||!(/^[A-Za-z0-9_-]{23,3000}$/.test(c.ciphertext)))return fail(400);
-  if(p.command&&p.command.expires>now||p.receipt?.id===c.id||(p.commandIds??[]).includes(c.id))return fail(409);
+  if(p.command&&p.command.expires>now||p.receipt?.id===c.id||(p.commandIds??[]).includes(c.id)||(p.receipts??[]).some(x=>x.id===c.id))return fail(409);
+  if(p.receipt&&!(p.receipts??[]).some(x=>x.id===p.receipt.id))p.receipts=[...(p.receipts??[]),p.receipt].slice(-MAX_RECEIPTS);
   p.commandIds=[...(p.commandIds??[]),c.id].slice(-256);p.command=c;delete p.receipt;await this.s.put(key,p);await this.schedule();return json({ok:true,id:c.id},201);
  }
  if(op==="claim"){
@@ -98,15 +113,22 @@ export class EncryptedRelay{
  const auth=r.headers.get("Authorization")||"";
  if(!p.token_hash||!auth.startsWith("Bearer ")||!secretOk(auth.slice(7))||!equal(await digest(auth.slice(7)),p.token_hash))return fail(401);
  if(op==="disconnect"&&exact(b,["pair"])){
-  p.revoked=true;p.claim_expiry=p.pair_expiry;p.revoked_token_hash=p.token_hash;delete p.token_hash;delete p.envelope;delete p.expires;delete p.command;delete p.receipt;
+  p.revoked=true;p.claim_expiry=p.pair_expiry;p.revoked_token_hash=p.token_hash;delete p.token_hash;delete p.envelope;delete p.expires;delete p.command;delete p.receipt;delete p.receipts;
   await this.s.put(key,p);await this.schedule();return json({ok:true});
  }
  if(op==="commands"&&exact(b,["pair"])){return json({ok:true,command:p.command&&p.command.expires>now&&p.command.base===p.last?p.command:null});}
  if(op==="receipt"&&exact(b,["pair","id","status"])&&idOk(b.id)&&["applied","rejected","conflict","unknown"].includes(b.status)){
-  if(p.receipt?.id===b.id&&p.receipt.status===b.status)return json({ok:true});
-  if(p.receipt?.id===b.id&&["expired","superseded"].includes(p.receipt.status)){p.receipt={id:b.id,status:b.status,at:now,late:true};await this.s.put(key,p);return json({ok:true});}
-  if(!p.command||p.command.id!==b.id)return fail(409);
-  p.receipt={id:b.id,status:b.status,at:now};delete p.command;await this.s.put(key,p);await this.schedule();return json({ok:true});
+  // Existing v2 records may contain only the latest receipt. Migrate lazily.
+  const prior=(p.receipts??[]).find(x=>x.id===b.id)??(p.receipt?.id===b.id?p.receipt:null);
+  if(prior?.status===b.status)return json({ok:true});
+  if(prior&&["expired","superseded"].includes(prior.status)){
+   const r=terminal(p,b.id,b.status,now,true);
+   // A late receipt must not overwrite the outcome or active order of another id.
+   if(p.receipt?.id===b.id)p.receipt=r;
+   await this.s.put(key,p);return json({ok:true});
+  }
+  if(prior||!p.command||p.command.id!==b.id)return fail(409);
+  p.receipt=terminal(p,b.id,b.status,now);delete p.command;await this.s.put(key,p);await this.schedule();return json({ok:true});
  }
  if(op!=="publish"||!exact(b,["pair","envelope"])||!envelopeOK(b.envelope,now)||b.envelope.pair!==b.pair)return fail(400);
  const e=b.envelope;
@@ -114,7 +136,7 @@ export class EncryptedRelay{
  if(e.generated<=p.last||(p.nonces??[]).includes(e.nonce))return fail(409);
  // Bound authorised write frequency; changing budget does not trigger a write.
  if(p.last_write&&now-p.last_write<1000)return fail(429);
- p.nonces=[...(p.nonces??[]),e.nonce].slice(-256);p.last=e.generated;p.last_write=now;p.envelope=e;if(p.command){p.receipt={id:p.command.id,status:"superseded",at:now};delete p.command;}p.expires=e.v===2?p.pair_expiry:Math.min(e.generated+DAY,now+DAY,nextParisDay(now));if(p.expires<=now)return fail(400);
+ p.nonces=[...(p.nonces??[]),e.nonce].slice(-256);p.last=e.generated;p.last_write=now;p.envelope=e;if(p.command){p.receipt=terminal(p,p.command.id,"superseded",now);delete p.command;}p.expires=e.v===2?p.pair_expiry:Math.min(e.generated+DAY,now+DAY,nextParisDay(now));if(p.expires<=now)return fail(400);
  await this.s.put(key,p);await this.schedule();return json({ok:true,expires:p.expires},201);
  }
 }
