@@ -4,7 +4,7 @@ Dernière vérification : **31 décembre 2026**. Cette fiche est l’unique tabl
 
 | Élément | État vérifié |
 |---|---|
-| Android | **0.15.5**, versionCode **81** ; signé et publié ; test sur téléphone attendu. 0.15.4 validé par Manu. Services inchangés. |
+| Android | **0.15.5**, versionCode **81** ; signé, publié et validé par Manu sur son téléphone. 0.15.4 validé par Manu. Services inchangés. |
 | Source binaire exacte | [cc68510a](https://github.com/ManuStrozor/Alfred/commit/cc68510a487bc5e068ac8d78232c576b67bfc1d0) ; branche cumulative `android/alfred-build`. Des commits documentaires ultérieurs ne changent pas le binaire. |
 | CI officielle non signée | [Run 99](https://github.com/ManuStrozor/Alfred/actions/runs/52964368326) : réussite ; release `apk-alfred-0.15.5-99`. SHA256 APK non signée : `07797a05fcae7523218b91be6eaf0470e47e8f054fa0e9abf519869ffc2301cf`. |
 | Signature protégée et publication | [Run 62](https://github.com/ManuStrozor/Alfred/actions/runs/52965328489) : réussite après approbation. [APK signée](https://github.com/ManuStrozor/Alfred/releases/download/apk-alfred-signed-0.15.5-62/Alfred-0.15.5.apk), tag `apk-alfred-signed-0.15.5-62`, SHA256 `a2d3e7abc7dcc7dfc4ed39487292437ad10d9e5024db48803aa86d9fbfc54964`. Certificat du projet vérifié. |
@@ -14,7 +14,7 @@ Dernière vérification : **31 décembre 2026**. Cette fiche est l’unique tabl
 
 ## Android 0.15.5
 
-Version 0.15.5, code 81 ; correction de la référence de rythme sur les comptes secondaires et panneau Jour/Semaine allégé (nom, confort, choix de rythme, avertissements utiles). Le compte de paie conserve sa logique ; engagements 0.15.4, protocole MCP et services inchangés. Validation locale synthétique : 418 tests mobile, 42 banque/adaptateur, 8 relais, 21 Site (489 Node au total), 4 Python, typage TypeScript, 3 Workerd et 3 vecteurs Java natifs. Expo prebuild réussi ; manifeste identique à 0.15.4, code 81. Revue indépendante : 8 tests ciblés réussis et 15 blobs identiques à l’arbre validé. Compilation officielle et signature réussies ; essai sur téléphone attendu.
+Version 0.15.5, code 81 ; correction de la référence de rythme sur les comptes secondaires et panneau Jour/Semaine allégé (nom, confort, choix de rythme, avertissements utiles). Le compte de paie conserve sa logique ; engagements 0.15.4, protocole MCP et services inchangés. Validation locale synthétique : 418 tests mobile, 42 banque/adaptateur, 8 relais, 21 Site (489 Node au total), 4 Python, typage TypeScript, 3 Workerd et 3 vecteurs Java natifs. Expo prebuild réussi ; manifeste identique à 0.15.4, code 81. Revue indépendante : 8 tests ciblés réussis et 15 blobs identiques à l’arbre validé. Compilation officielle et signature réussies ; essai sur téléphone confirmé par Manu le 31/12.
 
 ## Ce qui est livré
 
@@ -59,4 +59,4 @@ Version 0.15.5, code 81 ; correction de la référence de rythme sur les comptes
 
 ## Suite
 
-Valider la 0.15.5 sur téléphone. La 0.16 (automatisations) reste prospective, sans lancement autorisé. Nettoyer les branches obsolètes après vérification des références conservées et accord du propriétaire. Les nouvelles fonctionnalités de la [feuille de route](roadmap.md) restent hors périmètre. La présente fiche est un état documenté, pas une preuve d’absence de bug.
+La 0.15.5 est validée par Manu. La 0.16 (automatisations) reste prospective, sans lancement autorisé. Nettoyer les branches obsolètes après vérification des références conservées et accord du propriétaire. Les nouvelles fonctionnalités de la [feuille de route](roadmap.md) restent hors périmètre. La présente fiche est un état documenté, pas une preuve d’absence de bug.
