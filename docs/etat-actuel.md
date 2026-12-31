@@ -4,17 +4,17 @@ Dernière vérification : **31 décembre 2026**. Cette fiche est l’unique tabl
 
 | Élément | État vérifié |
 |---|---|
-| Android | **0.15.8**, versionCode **84** ; signé et publié, installé par Manu : ombres jugées satisfaisantes en clair et sombre, bouton Menu à adapter au thème en 0.15.9. Validation exhaustive non confirmée. Services inchangés. |
-| Source binaire exacte | [9087aedb](https://github.com/ManuStrozor/Alfred/commit/9087aedb514820b78b756d38960518166c32619e) ; branche cumulative `android/alfred-build`. Des commits documentaires ultérieurs ne changent pas le binaire. |
-| CI officielle non signée | [Run 102](https://github.com/ManuStrozor/Alfred/actions/runs/52995637870) : réussite ; release `apk-alfred-0.15.8-102`. SHA256 APK non signée : `4293361dc60bbec20aee9aed300e6b68d8bc116940082629be0bf828c248de22`. |
-| Signature protégée et publication | [Run 65](https://github.com/ManuStrozor/Alfred/actions/runs/52996629213) : réussite après approbation. [APK signée](https://github.com/ManuStrozor/Alfred/releases/download/apk-alfred-signed-0.15.8-65/Alfred-0.15.8.apk), tag `apk-alfred-signed-0.15.8-65`, SHA256 `b2e98ad1ca4b9e547df536b633b5b83ccb7608a9122035cf54cd969a224b85e3`. Certificat du projet vérifié. |
+| Android | **0.15.9**, versionCode **85** ; signé et publié, validation téléphone attendue. 0.15.8 installée et ombres jugées satisfaisantes. Services historiques inchangés. |
+| Source binaire exacte | [2ac8ff81](https://github.com/ManuStrozor/Alfred/commit/2ac8ff81cc57dc439c984425d23a42ee23a23f84) ; branche cumulative `android/alfred-build`. Des commits documentaires ultérieurs ne changent pas le binaire. |
+| CI officielle non signée | [Run 103](https://github.com/ManuStrozor/Alfred/actions/runs/53000013074) : réussite ; release `apk-alfred-0.15.9-103`. SHA256 APK non signée : `b002242fd836ff14c683b6c873b99a9ed38d6888fa842f4b2aeee7ca535b3e6b`. |
+| Signature protégée et publication | [Run 66](https://github.com/ManuStrozor/Alfred/actions/runs/53001117183) : réussite après approbation. [APK signée](https://github.com/ManuStrozor/Alfred/releases/download/apk-alfred-signed-0.15.9-66/Alfred-0.15.9.apk), tag `apk-alfred-signed-0.15.9-66`, SHA256 `4f08d1caf778ca1baf65632660c0d05ee9e6c86acc53bf18cdf3dbecb7d72e1d`. Certificat du projet vérifié. |
 | Worker bancaire | Consolidation **0.15.1**, déployée le 31/12 ; version Cloudflare `68a5bace-05e2-4484-b4bf-9eab9821bcf5`. Lecture des comptes AIS exclusivement. |
 | Relais dédié ChatGPT | V2 consolidé **0.15.1**, déployé le 31/12 ; version Cloudflare `e420a47d-aae1-4716-88ab-890f53681bb8`. [Run commun de déploiement des Workers](https://github.com/ManuStrozor/Alfred/actions/runs/52933598071). |
 | Site/plugin privé | V6 déployé le 31/12, même projet, URL, accès propriétaire et stockage. Source Site `abe61bc55961e26af9842c8beefbd32b1a7a6993`. Nom Alfred et description [sur la fiche ChatGPT](https://chatgpt.com/plugins/plugin_asdk_app_sites_22f97e4ce9008191b46dc4be198c74e9) vérifiés le 31/12 : « Assistant budgétaire personnel. Analyse les instantanés Alfred et propose des modifications à valider dans l’application, sans écriture bancaire. » Aucun champ d’édition du logo disponible dans cette interface ; pas de recréation, URL/association et services inchangés. |
 
-## Candidat Android 0.15.9 (non signé)
+## Android 0.15.9
 
-Version 0.15.9, code 85 : barre supérieure commune fixe transparente, titre centré, boutons Menu/Retour ronds adaptés au thème et à la hiérarchie. Onglets uniquement sur Budget/Pochettes/Analyse. Retour commun Android et bouton, Menu sans boucle et conservation du compte d’origine. Transition native du contenu entrant (220 ms, 16 dp, opacité), respect des mouvements réduits système et Alfred, sans conserver deux écrans montés. Le clavier masque uniquement la barre supérieure, sans changement de géométrie du scroll ; les panneaux, les insets, la lecture bancaire, la pagination et les ombres 0.15.8 demeurent inchangés. Aucun changement de données, schéma ou service. Validation synthétique : 446 tests mobile, 42 banque/adaptateur, 8 relais, 21 Site (517 Node), 4 Python, typage TypeScript, 3 Workerd (version épinglée), 3 vecteurs JVM source et prébuild Android réussi (code 85, manifeste/Activity/Application identiques à 0.15.8). Revue indépendante 19 tests ciblés et typage réussis ; [navigation](../mobile/tests/navigation-0157.test.mjs) et [mouvements](../mobile/tests/navigation-0159-motion.test.mjs). La compilation officielle, la signature et l'essai sur téléphone restent distincts.
+Version 0.15.9, code 85 : barre supérieure commune fixe transparente, titre centré, boutons Menu/Retour ronds adaptés au thème et à la hiérarchie. Onglets uniquement sur Budget/Pochettes/Analyse. Retour commun Android et bouton, Menu sans boucle et conservation du compte d’origine. Transition native du contenu entrant (220 ms, 16 dp, opacité), respect des mouvements réduits système et Alfred, sans conserver deux écrans montés. Le clavier masque uniquement la barre supérieure, sans changement de géométrie du scroll ; les panneaux, les insets, la lecture bancaire, la pagination et les ombres 0.15.8 demeurent inchangés. Aucun changement de données, schéma ou service. Validation synthétique : 446 tests mobile, 42 banque/adaptateur, 8 relais, 21 Site (517 Node), 4 Python, typage TypeScript, 3 Workerd (version épinglée), 3 vecteurs JVM source et prébuild Android réussi (code 85, manifeste/Activity/Application identiques à 0.15.8). Revue indépendante 19 tests ciblés et typage réussis ; [navigation](../mobile/tests/navigation-0157.test.mjs) et [mouvements](../mobile/tests/navigation-0159-motion.test.mjs). Compilation officielle et signature réussies ; validation visuelle téléphone attendue.
 
 ## Android 0.15.8
 
@@ -51,6 +51,10 @@ Version 0.15.5, code 81 ; correction de la référence de rythme sur les comptes
 - **Banque :** pas de nouvel essai bancaire ni de donnée financière réelle utilisée dans CI ; la disponibilité dépend du consentement et des champs transmis.
 
 ## Repères historiques
+
+### 0.15.8
+
+- Source [9087aedb](https://github.com/ManuStrozor/Alfred/commit/9087aedb514820b78b756d38960518166c32619e), code 84 ; [CI 102](https://github.com/ManuStrozor/Alfred/actions/runs/52995637870), [signature 65](https://github.com/ManuStrozor/Alfred/actions/runs/52996629213), [APK](https://github.com/ManuStrozor/Alfred/releases/download/apk-alfred-signed-0.15.8-65/Alfred-0.15.8.apk). Ombres jugées satisfaisantes sur téléphone.
 
 ### 0.15.7
 
