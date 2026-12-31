@@ -12,7 +12,7 @@ import type { AlfredData, AlfredRepository } from './repositories.ts';
 
 /** Les anciennes pochettes sans compte restent sur le principal, jamais sur deux comptes. */
 export function reservationView(data: AlfredData, accountId: string, today: CivilDate,schedule?:PaydaySchedule,projection?:BudgetProjection) {
-  const project=budgetProjection(data,today,projection);
+  const project=budgetProjection(data,today,projection,schedule);
   const active = data.accounts.filter(a => !a.archivedAt);
   const primary = active.find(a => a.type === 'checking' && a.pinned)
     ?? active.find(a => a.type === 'checking') ?? active[0];
@@ -25,7 +25,7 @@ export function reservationView(data: AlfredData, accountId: string, today: Civi
   const real = bankReference ? assertCents(bankReference.amountCents) : balanceAt(toForecastInput(data), accountId, today);
   const effectiveReal=assertCents(real+pendingCashProjection(data,accountId,today,project));
   const balances=pockets.map(p=>({pocketId:p.id,balanceCents:envelopeFigures(data,p,today,project).left}));
-  const pocketReservedCents=balances.reduce((n,b,i)=>assertCents(n+Math.max(0,b.balanceCents)+protectedFuture(data,pockets[i]!,today)),0);
+  const pocketReservedCents=balances.reduce((n,b,i)=>assertCents(n+Math.max(0,b.balanceCents)+protectedFuture(data,pockets[i]!,today,project)),0);
   const planned=plannedExpenseReserves(data,accountId,today,schedule,project),plannedReservedCents=planned.reduce((n,x)=>assertCents(n+x.amount),0);
   const totalReservedCents=assertCents(pocketReservedCents+plannedReservedCents);
   return {real,effectiveReal,pockets,balances,totalReservedCents,planned,plannedReservedCents,unallocatedCents:assertCents(effectiveReal-totalReservedCents)};
@@ -58,7 +58,7 @@ export function readCents(input: string, signed = false): number | null {
 
 /** Ce jalon est en EUR : pas de conversion ni cumul entre devises. */
 export function euroPortfolio(data: AlfredData, day: CivilDate,schedule?:PaydaySchedule,projection?:BudgetProjection) {
-  const project=budgetProjection(data,day,projection);
+  const project=budgetProjection(data,day,projection,schedule);
   const accounts = data.accounts.filter(a => !a.archivedAt && a.currency === 'EUR' && !(project.excludeUnavailable&&project.unavailableAccountIds.has(a.id)));
   const rows = accounts.map(account => ({ account, view: reservationView(data, account.id, day,schedule,project) }));
   const real = rows.reduce((sum, row) => assertCents(sum + row.view.real), 0);

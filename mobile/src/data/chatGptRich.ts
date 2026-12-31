@@ -1,3 +1,4 @@
+import {commitmentRate} from './commitments.ts';
 import type {LocalSnapshot} from './localRefresh.ts';
 import {parisBudgetDay} from './localRefresh.ts';
 import {chatGptProjection,chatGptAccounts} from './chatGptExport.ts';
@@ -51,7 +52,7 @@ export function richSnapshot(snapshot:LocalSnapshot,scope:RichScope,now:Date){
  const rules=stable((prefs.operationMatchers??[]).filter(r=>accountMap.has(r.accountId)));
  const rulesMap=new Map(rules.map((r,i)=>[r.id,'R'+(i+1)]));
  const from=scope.historique?addDays(day,1-scope.historique):day;
- const projection=budgetProjection(d,day),pending=projection.effective.filter(p=>!p.ignored),internal=new Set((d.bankInternalMovements??[]).map(t=>t.id)),projected=[...projection.booked,...(d.bankInternalMovements??[]),...pending.map(p=>pendingTransaction(p))];
+ const projection=budgetProjection(d,day,undefined,prefs.paydaySchedule),pending=projection.effective.filter(p=>!p.ignored),internal=new Set((d.bankInternalMovements??[]).map(t=>t.id)),projected=[...projection.booked,...(d.bankInternalMovements??[]),...pending.map(p=>pendingTransaction(p))];
  const txAll=scope.historique?projected.filter(t=>accountMap.has(t.accountId)&&t.date>=from&&t.date<=day).sort((a,b)=>b.date.localeCompare(a.date)||a.id.localeCompare(b.id)):[];
  const tx=txAll.slice(0,250),txMap=new Map(tx.map((t,i)=>[t.id,'O'+(i+1)]));
  const eligible=new Set(chatGptAccounts(snapshot).map(a=>a.id));
@@ -64,7 +65,7 @@ export function richSnapshot(snapshot:LocalSnapshot,scope:RichScope,now:Date){
    let budget=null; if(fresh)try{budget=chatGptProjection(snapshot,a.id,now,projection)}catch{}
    return {ref:accountMap.get(a.id)!,nom:scope.libelles?displayAccountName(a.name,connected):accountMap.get(a.id)!,type:a.type,hors_budget:!!a.excludedFromBudget||isSavingsAccount(a),solde_centimes:balance,observe_le:connected?(known?ref.observedAt:null):now.toISOString(),budget};
  });
- const pocketRows=pockets.map(p=>{const f=envelopeFigures(d,p,day,projection),g=p.budgetFrequency==='goal'?goalProgress(d,p,day,undefined,undefined,projection):null;return {ref:pocketMap.get(p.id)!,compte:accountMap.get(pocketAccount(p)!)!,nom:scope.libelles?displayText(p.name):pocketMap.get(p.id)!,frequence:p.budgetFrequency??'once',budget_centimes:p.budgetCents??null,regle:p.budgetFrequency==='goal'?'Épargne':prefs.pocketRules?.[p.id]??null,finance_centimes:f.funded,depense_centimes:f.spent,reste_centimes:f.left,cible_centimes:g?.target??null,epargne_centimes:g?.saved??null}});
+ const pocketRows=pockets.map(p=>{const f=envelopeFigures(d,p,day,projection),g=p.budgetFrequency==='goal'?goalProgress(d,p,day,undefined,undefined,projection):null;return {ref:pocketMap.get(p.id)!,compte:accountMap.get(pocketAccount(p)!)!,nom:scope.libelles?displayText(p.name):pocketMap.get(p.id)!,frequence:p.budgetFrequency??'once',budget_centimes:p.commitment?commitmentRate(p.commitment,day):p.budgetCents??null,regle:p.budgetFrequency==='goal'?'Épargne':prefs.pocketRules?.[p.id]??null,finance_centimes:f.funded,depense_centimes:f.spent,reste_centimes:f.left,cible_centimes:g?.target??null,epargne_centimes:g?.saved??null}});
  const planRows=plans.map(f=>({ref:planMap.get(f.id)!,compte:accountMap.get(f.accountId!)!,nom:scope.libelles?displayText(f.label):planMap.get(f.id)!,type:f.kind,montant_centimes:f.amountCents,debut:f.startDate,fin:f.endDate??null,intervalle_mois:f.intervalMonths,mois_actifs:f.activeMonths??[],regle:f.budgetRule??null}));
  const operationRows=tx.map(t=>({ref:txMap.get(t.id)!,compte:accountMap.get(t.accountId)!,date:t.date,montant_centimes:t.amountCents,libelle:scope.libelles?displayText(t.label):null,categorie:sharedCategory(t.categoryId,scope),regle:opRules[t.id]??null,statut:t.status,paie:payIds.has(t.id),historique_seul:!!d.bankHistoryOnlyIds?.includes(t.id),ignoree:internal.has(t.id),pochettes:t.pocketAssignments.filter(p=>pocketMap.has(p.pocketId)).map(p=>({ref:pocketMap.get(p.pocketId)!,centimes:p.amountCents}))}));
  const movementsAll=scope.historique?d.transfers.filter(t=>accountMap.has(t.fromAccountId)&&accountMap.has(t.toAccountId)&&t.date>=from&&t.date<=day).sort((a,b)=>b.date.localeCompare(a.date)||a.id.localeCompare(b.id)):[];
@@ -101,7 +102,7 @@ export function previewChange(p:RichProjection,c:RequestedChange){
  if(c.action==='creer_pochette'&&a&&!a.excludedFromBudget&&!isSavingsAccount(a)&&exact(['name','cents','rule'])&&label(c.name)&&cents(c.cents)&&rule(c.rule)){
   title='Créer une pochette mensuelle';before='Aucune';after=a.name+' · '+c.name+' · '+(c.cents!/100).toFixed(2)+' € · '+(c.rule??'Sans règle');
   run=async r=>saveEnvelope(r,a.id,{id:id('pocket'),name:c.name!,budget:c.cents!,frequency:'monthly',words:[]},day,true,pocketRulePreferences(await r.getPreferencesJson(),id('pocket'),c.rule??undefined));
- }else if(c.action==='modifier_pochette'&&pocket&&pocket.accountId&&pocket.budgetFrequency!=='goal'&&exact(['cents','rule'])&&cents(c.cents)&&rule(c.rule)){
+ }else if(c.action==='modifier_pochette'&&pocket&&pocket.accountId&&pocket.budgetFrequency!=='goal'&&!pocket.commitment&&exact(['cents','rule'])&&cents(c.cents)&&rule(c.rule)){
   const row=p.payload.pochettes[idx]!;title='Modifier le budget de '+pocket.name;before=(row.budget_centimes??row.finance_centimes)/100+' € · '+(row.regle??'Sans règle');after=c.cents!/100+' € · '+(c.rule??'Sans règle');
   run=async r=>saveEnvelope(r,pocket.accountId!,{id:pocket.id,name:pocket.name,budget:c.cents!,frequency:pocket.budgetFrequency??'once',calendarRule:pocket.schedule?.rule,words:pocket.merchantPatterns??[]},day,false,pocketRulePreferences(await r.getPreferencesJson(),pocket.id,c.rule??undefined));
  }else if(c.action==='creer_objectif'&&a&&!a.excludedFromBudget&&!isSavingsAccount(a)&&exact(['name','cents'])&&label(c.name)&&cents(c.cents)){

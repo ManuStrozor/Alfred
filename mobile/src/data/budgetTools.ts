@@ -1,3 +1,4 @@
+import {commitmentForecastCosts} from './commitments.ts';
 import type { AlfredData } from './repositories.ts';
 import { reservationView } from './reservation.ts';
 import {budgetProjection,type BudgetProjection} from './bankPending.ts';
@@ -23,11 +24,11 @@ export function forecastMonths(d:AlfredData,day:string, count:number,schedule?:P
   if(!Number.isInteger(count)||count<1||count>24)throw Error('Choisis entre 1 et 24 mois.');
   if(!d.salary)return null;
   validateSalary(d,d.salary);
-  const project=budgetProjection(d,day,projection),{accountId,monthlyCents}=d.salary, v=reservationView(d,accountId,day,schedule,project);
-  const budget=v.pockets.filter(p=>p.budgetFrequency==='monthly').reduce((n,p)=>assertCents(n+envelopeFigures(d,p,day,project).funded),0);
+  const project=budgetProjection(d,day,projection,schedule),{accountId,monthlyCents}=d.salary, v=reservationView(d,accountId,day,schedule,project);
+  const budget=v.pockets.filter(p=>!p.commitment&&p.budgetFrequency==='monthly').reduce((n,p)=>assertCents(n+envelopeFigures(d,p,day,project).funded),0);
   const start=(d.renewals??[]).filter(e=>e.accountId===accountId && e.day<=day&&!e.historicalOnly).reduce((m,e)=>e.month>m?e.month:m,monthKeyOf(day));
   let available=v.unallocatedCents;
-  const calendar=v.pockets.filter(p=>p.budgetFrequency==='weekly'||p.budgetFrequency==='yearly');
+  const calendar=v.pockets.filter(p=>!p.commitment&&(p.budgetFrequency==='weekly'||p.budgetFrequency==='yearly'));
   const pending=calendar.filter(p=>!p.schedule).map(p=>p.name);
   let previous=day;
   const endDate=monthEnd(addMonths(start,count)), expected=lastPay(d,accountId,day)?.until;
@@ -35,13 +36,14 @@ export function forecastMonths(d:AlfredData,day:string, count:number,schedule?:P
   const nextEstimated=configured?estimatedPayday(d,accountId,day,configured)?.date:undefined;
   const anchor=configured?.dayOfMonth??Number((expected??day).slice(8));
   let next=expected&&expected>day?expected:nextEstimated??nextPay(day), payMonth=addMonths(start,1);
-  const pays:{date:string;period:string}[]=[];
+  const pays:{date:string;period:string;until?:string}[]=[];
   while(next<=endDate){
     // Month labels denote the next financed period; a delayed payday may
     // skip a label. Never credit a pay in a month ending before its date.
     if(monthKeyOf(next)>payMonth)payMonth=monthKeyOf(next);
-    pays.push({date:next,period:payMonth});
-    next=dateInMonth(addMonths(monthKeyOf(next),1),anchor);payMonth=addMonths(payMonth,1);
+    const until=dateInMonth(addMonths(monthKeyOf(next),1),anchor);
+    pays.push({date:next,period:payMonth,until});
+    next=until;payMonth=addMonths(payMonth,1);
   }
   const projected:{day:string;cost:number}[]=[];
   for(const p of calendar.filter(p=>p.schedule)){
@@ -66,6 +68,7 @@ export function forecastMonths(d:AlfredData,day:string, count:number,schedule?:P
       for(let due=first;due<=endDate;due=nextBoundary(schedule,due))projected.push({day:due,cost:Math.max(0,target-(bag.get(due)??0))});
     }
   }
+  for(const p of v.pockets.filter(p=>p.commitment))projected.push(...commitmentForecastCosts(d,p,day,endDate,pays,project));
   const dated=(after:string,end:string)=>projected.filter(t=>t.day>after&&t.day<=end).reduce((n,t)=>assertCents(n+t.cost),0);
   const goals=v.pockets.filter(p=>p.budgetFrequency==='goal').map(p=>({remaining:Math.max(0,p.targetCents!-Math.max(0,envelopeFigures(d,p,day,project).left)),step:p.paydayFundingCents??0}));
   const months=Array.from({length:count},(_,i)=>{

@@ -9,7 +9,7 @@ export function dueOpenings(d:AlfredData,day:string):CalendarOpening[]{
   const accounts=new Set(d.accounts.filter(a=>!a.archivedAt&&a.currency==='EUR'&&a.openingDate<=day).map(a=>a.id));
   const result:CalendarOpening[]=[];
   for(const p of d.pockets){
-    if(!p.schedule||p.archivedAt||!p.accountId||!accounts.has(p.accountId))continue;
+    if(p.commitment||!p.schedule||p.archivedAt||!p.accountId||!accounts.has(p.accountId))continue;
     const when=latestBoundary(p.schedule,day);
     if(!when || (d.calendarOpenings??[]).some(e=>e.pocketId===p.id&&e.day>=when))continue;
     const raw=rawFunding(d,p.id,when);

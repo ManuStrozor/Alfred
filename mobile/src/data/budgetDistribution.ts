@@ -17,7 +17,7 @@ export type RuleDetailSlice={id:string;label:string;kind:'pocket'|'category'|'pl
  * posted debit back to the represented total only affects this visualization;
  * never changes the balance, weather or available budget. */
 export function budgetDistribution(data:AlfredData,day:string,rules:Record<string,BudgetRule>={},operationRules:Record<string,BudgetRule>={},schedule?:PaydaySchedule,scope?:string|null,projection?:BudgetProjection){
- const project=budgetProjection(data,day,projection);
+ const project=budgetProjection(data,day,projection,schedule);
  if(scope&&project.excludeUnavailable&&project.unavailableAccountIds.has(scope))throw Error("Budget indisponible pour ce compte à cette date.");
  const rows=scope?data.accounts.filter(a=>a.id===scope&&!a.archivedAt&&a.currency==='EUR'&&!isSavingsAccount(a)&&!a.excludedFromBudget&&!(project.excludeUnavailable&&project.unavailableAccountIds.has(a.id))).map(account=>({account,view:reservationView(data,account.id,day,schedule,project)})):monthlyBudgetPortfolio(data,day,euroPortfolio(data,day,schedule,project)).rows;
  const real=rows.reduce((n,r)=>assertCents(n+r.view.real),0),reserved=rows.reduce((n,r)=>assertCents(n+r.view.totalReservedCents),0);
@@ -45,7 +45,7 @@ export function budgetDistribution(data:AlfredData,day:string,rules:Record<strin
   const balances=new Map(view.balances.map(b=>[b.pocketId,b]));
   for(const p of view.pockets){
    const b=balances.get(p.id)!;
-   const amount=assertCents(Math.max(0,b.balanceCents)+protectedFuture(data,p,day));const rule=category(p.budgetFrequency==='goal'?'Épargne':rules[p.id]);plus(rule,'reserved',amount);partition(rule,'reserved',amount,p.id);
+   const amount=assertCents(Math.max(0,b.balanceCents)+protectedFuture(data,p,day,project));const rule=category(p.budgetFrequency==='goal'?'Épargne':rules[p.id]);plus(rule,'reserved',amount);partition(rule,'reserved',amount,p.id);
   }
   for(const item of view.planned){const rule=category(item.rule);plus(rule,'reserved',item.amount);partition(rule,'reserved',item.amount,undefined,item.label,item.id);}
  }

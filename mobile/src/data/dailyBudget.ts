@@ -1,3 +1,4 @@
+import {commitmentActive,commitmentOccurrences,commitmentAnnualProvision} from './commitments.ts';
 import type {AlfredData,AlfredRepository} from './repositories.ts';
 import type {Salary} from './budgetTools.ts';
 import {assertCents} from '../domain/money.ts';
@@ -282,7 +283,11 @@ function initialCycleBudget(data:AlfredData,accountId:string,day:string,cycle:No
  for(const p of v.pockets){
   const budget=p.budgetCents??rawFunding(data,p.id,day);
   let cost=0;
-  if(p.budgetFrequency==='monthly')cost=confirmed?.pockets.find(x=>x.id===p.id)?.target??budget;
+  if(p.commitment&&commitmentActive(p,day)){
+   const c=p.commitment,from=cycle.start>(c.since??c.rates[0]!.from)?cycle.start:(c.since??c.rates[0]!.from);
+   const due=commitmentOccurrences(c,from,addDays(cycle.end,-1)).reduce((n,x)=>assertCents(n+x.amountCents),0);
+   cost=c.frequency==='yearly'?confirmed?.annual?.find(x=>x.id===p.id)?.amount??commitmentAnnualProvision(data,p,day,fundsMonth,cycle.end)?.amount??due:due;
+  }else if(p.budgetFrequency==='monthly')cost=confirmed?.pockets.find(x=>x.id===p.id)?.target??budget;
   else if(p.budgetFrequency==='weekly'){
    if(p.schedule&&p.schedule.since<cycle.end){
     const from=p.schedule.since>cycle.start?p.schedule.since:cycle.start;
@@ -314,7 +319,7 @@ function initialCycleBudget(data:AlfredData,accountId:string,day:string,cycle:No
 export function savingsRhythmAdjustment(data:AlfredData,accountId:string,day:string,schedule?:PaydaySchedule,operationRules:Record<string,BudgetRule>={},projection?:BudgetProjection){
  const account=data.accounts.find(a=>a.id===accountId&&!a.archivedAt&&a.currency==='EUR'&&!a.excludedFromBudget&&a.type!=='regulated_savings'&&a.type!=='bank_savings');
  if(!account||data.salary?.accountId!==accountId)return 0;
- const project=budgetProjection(data,day,projection),period=budgetPeriod(data,day,schedule,0,project),history=new Set(data.bankHistoryOnlyIds??[]),ignored=new Set((data.bankInternalMovements??[]).map(t=>t.id));
+ const project=budgetProjection(data,day,projection,schedule),period=budgetPeriod(data,day,schedule,0,project),history=new Set(data.bankHistoryOnlyIds??[]),ignored=new Set((data.bankInternalMovements??[]).map(t=>t.id));
  const observed=data.bankBalanceReferences?.[accountId]?.asOf??day;
  const transactions=project.transactions;operationRules={...operationRules,...project.rules};
  const eligible=(t:Transaction)=>t.accountId===accountId&&t.status==='booked'&&t.source!=='adjustment'&&t.date>=account.openingDate&&t.date<=observed&&inBudgetPeriod(period,t,day)&&!history.has(t.id)&&!ignored.has(t.id);
@@ -360,7 +365,7 @@ export function adjustedRhythmRatio(available:number,days:number|null,pace:numbe
 }
 export function dailyBudget(data:AlfredData,accountId:string,day:string,goalCents:number,schedule?:PaydaySchedule,thresholds?:WeatherThresholds,operationRules:Record<string,BudgetRule>={},projection?:BudgetProjection){
  assertCivilDate(day);assertCents(goalCents);if(goalCents<0)throw Error('Objectif négatif.');
- const project=budgetProjection(data,day,projection),v=reservationView(data,accountId,day,schedule,project),cycle=budgetCycle(data,accountId,day,schedule);
+ const project=budgetProjection(data,day,projection,schedule),v=reservationView(data,accountId,day,schedule,project),cycle=budgetCycle(data,accountId,day,schedule);
  const days=cycle?inclusiveDays(day,addDays(cycle.end,-1)):null;
  const cycleDays=cycle?inclusiveDays(cycle.start,addDays(cycle.end,-1)):null;
  const margin=days?Math.floor(v.unallocatedCents/days):null;
@@ -386,7 +391,7 @@ export function budgetMonthLabel(day:string,payday:string|null):string{
  * horizon. An account without a documented salary baseline has indicative
  * weather only; never use the salary of a different account. */
 export function accountDailyBudget(data:AlfredData,accountId:string,day:string,goalCents:number,schedule?:PaydaySchedule,thresholds?:WeatherThresholds,operationRules:Record<string,BudgetRule>={},projection?:BudgetProjection){
- const project=budgetProjection(data,day,projection),own=dailyBudget(data,accountId,day,goalCents,schedule,thresholds,operationRules,project);
+ const project=budgetProjection(data,day,projection,schedule),own=dailyBudget(data,accountId,day,goalCents,schedule,thresholds,operationRules,project);
  if(data.salary?.accountId===accountId)return own;
  const account=data.accounts.find(a=>a.id===accountId);
  if(!account||account.archivedAt||account.currency!=='EUR'||account.excludedFromBudget||account.type==='bank_savings'||account.type==='regulated_savings')return own;

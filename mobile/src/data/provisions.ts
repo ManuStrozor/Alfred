@@ -1,3 +1,5 @@
+import {budgetProjection,type BudgetProjection} from './bankPending.ts';
+import {commitmentActive,historicalPocket,commitmentProtected,commitmentAnnualOutlook,commitmentCycle,commitmentOccurrences} from './commitments.ts';
 import type { AlfredData } from './repositories.ts';
 import type { Pocket } from '../domain/types.ts';
 import { addDays,addMonths,dateInMonth,monthKeyOf } from '../domain/dates.ts';
@@ -10,7 +12,8 @@ export function lastPay(d:AlfredData,account:string|undefined,day:string) {
 }
 // Weekly reserve is a view of one confirmed horizon, not a series of ledger movements.
 // Key = (pocket, civil renewal date). Editing the rule or amount replaces the projection.
-export function weeklyDates(d:AlfredData,p:Pocket,day:string):string[] {
+export function weeklyDates(d:AlfredData,p:Pocket,day:string,projection?:BudgetProjection):string[] {
+  if(p.commitment){if(commitmentActive(p,day)){if(p.commitment.frequency!=='weekly')return [];return commitmentOccurrences(p.commitment,addDays(day,1),addDays(commitmentCycle(d,p,day,projection).end,-1)).map(x=>x.date);}p=historicalPocket(p);}
   const pay=lastPay(d,p.accountId,day);
   const end=!pay||((pay.provisionedOn??pay.day)>day)?undefined:pay.until;
   if(!end||p.budgetFrequency!=='weekly'||!p.schedule)return [];
@@ -25,13 +28,15 @@ export function annualCredits(d:AlfredData,p:Pocket,day:string,due:string) {
   return (d.renewals??[]).filter(e=>e.accountId===p.accountId&&(e.provisionedOn??e.day)<=day)
     .reduce((n,e)=>assertCents(n+(e.annual??[]).filter(c=>c.id===p.id&&c.due===due).reduce((s,c)=>s+c.amount,0)),0);
 }
-export function protectedFuture(d:AlfredData,p:Pocket,day:string) {
+export function protectedFuture(d:AlfredData,p:Pocket,day:string,projection?:BudgetProjection) {
+  if(p.commitment){if(commitmentActive(p,day))return commitmentProtected(d,p,day,projection);p=historicalPocket(p);}
   if(!p.schedule)return 0;
-  if(p.budgetFrequency==='weekly')return assertCents(weeklyDates(d,p,day).length*(p.budgetCents??0));
+  if(p.budgetFrequency==='weekly')return assertCents(weeklyDates(d,p,day,projection).length*(p.budgetCents??0));
   if(p.budgetFrequency==='yearly')return annualCredits(d,p,day,nextBoundary(p.schedule,day));
   return 0;
 }
-export function annualOutlook(d:AlfredData,p:Pocket,day:string,legacy:number,projectedPay?:string,configuredDay?:number) {
+export function annualOutlook(d:AlfredData,p:Pocket,day:string,legacy:number,projectedPay?:string,configuredDay?:number,projection?:BudgetProjection) {
+  if(p.commitment){if(commitmentActive(p,day))return commitmentAnnualOutlook(d,p,day,projectedPay,configuredDay,projection??budgetProjection(d,day,undefined,d.salary&&configuredDay?{accountId:d.salary.accountId,dayOfMonth:configuredDay}:undefined));p=historicalPocket(p);}
   if(!p.schedule)return null;
   const target=p.budgetCents??0,due=nextBoundary(p.schedule,day),saved=annualCredits(d,p,day,due);
   const event=lastPay(d,p.accountId,day);
@@ -45,14 +50,14 @@ export function annualOutlook(d:AlfredData,p:Pocket,day:string,legacy:number,pro
 /** A newly created annual envelope joins the already-confirmed current pay
  * horizon at most once. Never invent a past pay or provision retroactively. */
 export function fundNewAnnual(d:AlfredData,p:Pocket,day:string){
- if(p.budgetFrequency!=='yearly'||!p.schedule)return null;
+ if(p.commitment||p.budgetFrequency!=='yearly'||!p.schedule)return null;
  const pay=lastPay(d,p.accountId,day);if(!pay?.until||pay.until<=day||pay.annual?.some(c=>c.id===p.id))return null;
  const target=p.budgetCents??0,due=nextBoundary(p.schedule,day);
  return {...pay,annual:[...(pay.annual??[]),{id:p.id,due,amount:annualInstalment(target,pay.month)}]};
 }
 // Retarget only still-locked annual money when the user changes the anniversary.
 export function retimeAnnual(d:AlfredData,old:Pocket,p:Pocket,day:string) {
-  if(old.budgetFrequency!=='yearly'||!old.schedule)return [];
+  if(old.commitment||p.commitment||old.budgetFrequency!=='yearly'||!old.schedule)return [];
   const previous=nextBoundary(old.schedule,day),next=p.budgetFrequency==='yearly'&&p.schedule?nextBoundary(p.schedule,day):null;
   let room=p.budgetCents??0;
   return (d.renewals??[]).filter(e=>e.accountId===old.accountId&&e.annual?.some(c=>c.id===p.id&&c.due===previous))

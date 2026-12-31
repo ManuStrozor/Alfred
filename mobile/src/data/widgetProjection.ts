@@ -19,7 +19,7 @@ export type WidgetProjection={version:1;revision:number;day:string;month:string;
  * must additionally enforce the independent per-instance opt-in to show money. */
 export function widgetProjection(snapshot:LocalSnapshot,systemLight:boolean,revision:number):WidgetProjection{
  const {data,prefs,day}=snapshot,profile=stableUi(prefs),light=profile.theme==='system'?systemLight:profile.theme==='light',colors=donutColors(light),hideAmounts=profile.hideAmounts;
- const projection=createBudgetProjection(data,day);
+ const projection=createBudgetProjection(data,day,{schedule:prefs.paydaySchedule});
  const rows=monthlyBudgetPortfolio(data,day,euroPortfolio(data,day,prefs.paydaySchedule,projection)).rows;
  const visible=rows.filter(({account})=>!(prefs.hiddenAccountIds??[]).includes(account.id)&&account.id.length<=256&&(!account.id.startsWith('eb:')||Number.isFinite(Date.parse(data.bankBalanceReferences?.[account.id]?.observedAt??''))));
  const dailyRow=rows.find(x=>x.account.id===data.salary?.accountId)??rows[0];

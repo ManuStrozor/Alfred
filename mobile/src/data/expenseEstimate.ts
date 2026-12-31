@@ -14,7 +14,7 @@ import {accountDailyBudget,adjustedRhythmRatio,type PaydaySchedule,type BudgetRu
 import {weatherForRatio,type WeatherThresholds} from '../domain/budget.ts';
 export function estimatePurchase(data:AlfredData,accountId:string,pocketId:string|null,amount:number,day:string,schedule?:PaydaySchedule,thresholds?:WeatherThresholds,operationRules:Record<string,BudgetRule>={},projection?:BudgetProjection){
  assertCivilDate(day);assertCents(amount);if(amount<=0)throw Error('Indique un montant positif.');
- const view=budgetProjection(data,day,projection);
+ const view=budgetProjection(data,day,projection,schedule);
  const before=reservationView(data,accountId,day,schedule,view);
  const account=data.accounts.find(a=>a.id===accountId)!;
  if(isSavingsAccount(account))throw Error('Choisis un compte du budget, hors épargne.');
@@ -29,11 +29,11 @@ export function estimatePurchase(data:AlfredData,accountId:string,pocketId:strin
  while(used.has(id))id+='-x';
  const simulated:Transaction={id,accountId,label:'Simulation de dépense',date:day,amountCents:-amount,status:'booked',source:'manual',pocketAssignments:pocket&&assignment>0?[{pocketId:pocket.id,amountCents:assignment}]:[]};
  const scenario:AlfredData={...data,transactions:[...data.transactions,simulated]};
- const provisional=reservationView(scenario,accountId,day,schedule);
+ const provisional=reservationView(scenario,accountId,day,schedule,view);
  const realAfter=assertCents(before.real-amount);
  const reservedAfter=provisional.totalReservedCents;
  const availableAfter=assertCents(before.effectiveReal-amount-reservedAfter);
- const pocketAfter=pocket?envelopeFigures(scenario,pocket,day).left:null;
+ const pocketAfter=pocket?envelopeFigures(scenario,pocket,day,view).left:null;
  const current=accountDailyBudget(data,accountId,day,0,schedule,thresholds,operationRules,view),remainingDays=current.days;
  const daily=remainingDays?{days:remainingDays,payday:current.payday,before:Math.floor(before.unallocatedCents/remainingDays),after:Math.floor(availableAfter/remainingDays)}:null;
  const afterWeather=daily?weatherForRatio(adjustedRhythmRatio(availableAfter,daily.days,current.initialPace,current.savingsAdjustment),daily.after,thresholds):null;
@@ -41,7 +41,7 @@ export function estimatePurchase(data:AlfredData,accountId:string,pocketId:strin
  return {
   before:{real:before.real,reserved:before.totalReservedCents,available:before.unallocatedCents},
   after:{real:realAfter,reserved:reservedAfter,available:availableAfter},
-  pocket:pocket?{id:pocket.id,name:pocket.name,before:beforePocket!,after:pocketAfter!,protected:protectedFuture(data,pocket,day),overflow:Math.max(0,amount-Math.max(0,beforePocket??0))}:null,
+  pocket:pocket?{id:pocket.id,name:pocket.name,before:beforePocket!,after:pocketAfter!,protected:protectedFuture(data,pocket,day,view),overflow:Math.max(0,amount-Math.max(0,beforePocket??0))}:null,
   daily,initialPace:current.initialPace,cycleKind:current.cycleKind,beforeWeather:current.weather,afterWeather,tomorrowWeather
  };
 }
