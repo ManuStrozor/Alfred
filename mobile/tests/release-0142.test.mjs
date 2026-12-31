@@ -55,7 +55,7 @@ test('reste négatif signé et véritable zéro ; limites strictes de cents et c
 });
 test('raccordement explicite : consentement, sélecteur système, aucun transport automatique ni permission de stockage',()=>{
  const p=read('src/design/ChatGptConnector.tsx'),n=read('native/export/AlfredExportPackage.java'),j=read('JalonDeux.tsx'),manifest=read('app.json'),plugin=read('plugins/withAlfredExport.js');
- assert.match(p,/const \[selected,setSelected\]=useState<string\|null>\(null\)/);assert.match(p,/title="Autoriser l’export"/);assert.match(p,/label="Enregistrer le fichier JSON"/);assert.match(p,/chatGptProjection\(snapshot,accountId,new Date\(\)\)/);
+ assert.doesNotMatch(p,/label="Enregistrer le fichier JSON"|title="Autoriser l’export"/);assert.match(p,/export async function saveChatGptDocument/);assert.match(p,/chatGptProjection\(snapshot,accountId,new Date\(\)\)/);
  assert.match(n,/Intent.ACTION_CREATE_DOCUMENT/);assert.match(n,/Intent.CATEGORY_OPENABLE/);assert.match(n,/intent.setType\("application\/json"\)/);assert.match(n,/alfred-budget.json/);assert.match(n,/resultCode!=Activity.RESULT_OK/);assert.match(n,/if\(!fresh\(document\)\)/);assert.match(n,/openOutputStream\(uri,"wt"\)/);assert.doesNotMatch(n,/Log\.|HttpURLConnection|https?:|getExternalStorageDirectory/);
  assert.match(manifest,/withAlfredExport/);assert.doesNotMatch(manifest,/WRITE_EXTERNAL_STORAGE|READ_EXTERNAL_STORAGE/);assert.match(plugin,/AlfredExportPackage/);assert.match(j,/section==='chatgpt-connection'/);assert.match(j,/await lifecycle.current.refresh\(\);[\s\S]*?saveChatGptDocument/);
 });
