@@ -74,7 +74,16 @@ export function cyclePocketCosts(data:AlfredData,day:string,pockets:Pocket[],cyc
   // all earlier contributions, then the next anniversary starts a new bag.
   const first=nextBoundary(schedule,day),bag=new Map<string,number>([[first,Math.min(target,protectedFuture(data,p,day,projection)+legacyAvailable(data,p,day))]]);
   for(let i=0;i<future.length;i++){
-   const cycle=future[i]!,due=nextBoundary(schedule,addDays(cycle.from,-1)),saved=bag.get(due)??0,room=Math.max(0,target-saved);
+   const cycle=future[i]!;
+   // Calendar renewal happens at midnight, before the next payroll. A due on
+   // the opening payday consumes the prior year's provision AND leaves this
+   // payday's normal instalment earmarked for the following annual deadline.
+   let due=nextBoundary(schedule,addDays(cycle.from,-1));
+   if(due===cycle.from){
+    const shortfall=Math.max(0,target-(bag.get(due)??0));plus(i,shortfall);
+    bag.set(due,target);due=nextBoundary(schedule,cycle.from);
+   }
+   const saved=bag.get(due)??0,room=Math.max(0,target-saved);
    const contribution=due<cycle.end?room:Math.min(room,annualInstalment(target,cycle.month));
    bag.set(due,assertCents(saved+contribution));plus(i,contribution);
   }

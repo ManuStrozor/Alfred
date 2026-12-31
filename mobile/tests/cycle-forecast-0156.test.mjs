@@ -128,3 +128,17 @@ test('SQLite verified PDNG and BOOK linked to next-cycle expense never double th
  d=await r.loadAll();assert.deepEqual(cycleOutlook(d,'2027-01-28',2),v);
  }finally{db.close();}
 });
+test('legacy annual deadline exactly on payday: finish old provision and start the next year once',async()=>{
+ const r=new MemoryAlfredRepository(),{a,schedule}=await salary(r,100000,100000);
+ await saveEnvelope(r,a,{id:'annual-boundary',name:'Annuel',budget:12000,frequency:'yearly',calendarRule:'A02-01',words:[]},start,true);
+ await r.confirmSalaryPeriod(a,start,'2027-01',end);
+ const before=await r.loadAll(),v=cycleOutlook(before,day,3,schedule),cash=portfolioOutlook(before,day,1,schedule);
+ assert.equal(v[0].available,99000);
+ assert.equal(v[1].rows[0].planned,12000); // 11000 old deadline + 1000 for next February
+ assert.equal(v[1].available,88000);assert.equal(v[2].rows[0].planned,1000);
+ assert.equal(cash[0].available-v[0].available,v[1].available);
+ await r.refreshCalendar(end);await r.confirmSalaryPeriod(a,end,'2027-02','2027-03-01');
+ const actual=await r.loadAll(),next=actual.renewals.find(e=>e.month==='2027-02').annual.find(x=>x.id==='annual-boundary');
+ assert.deepEqual(next,{id:'annual-boundary',due:'2028-02-01',amount:1000});
+ assert.deepEqual(actual.renewals[0].annual,before.renewals[0].annual);
+});
