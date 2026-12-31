@@ -54,11 +54,11 @@ function loadComponent(path,deps){
  const code=ts.transpileModule(read(path),{compilerOptions:{jsx:ts.JsxEmit.React,module:ts.ModuleKind.CommonJS,esModuleInterop:true}}).outputText;
  const module={exports:{}};new Function('require','exports','module',code)(id=>{assert.ok(id in deps,id);return deps[id]},module.exports,module);return module.exports;
 }
-async function settings({available=true,fail=false}={}){
- const h=seam(),r=new MemoryAlfredRepository(),calls=[];let actual='original',resume,failNext=fail;
+async function settings({available=true,fail=false,reduced=false,settingsFail=false}={}){
+ const h=seam(),r=new MemoryAlfredRepository(),calls=[];let actual='original',failNext=fail,systemReduced=reduced;const resumes=new Set(),motionEvents=new Set();
  const base={...ui.stableUi({}),hideAmounts:true,hideNavOnScroll:false};await r.setPreferencesJson(JSON.stringify({uiProfile:base,dailyGoalEuros:19}));
  const mod=loadComponent('src/design/DisplaySettingsPanel.tsx',{
-  react:h.React,'react-native':{AppState:{addEventListener:(_,fn)=>{resume=fn;return {remove(){}}}},Image:'Image'},
+  react:h.React,'react-native':{Platform:{OS:'android'},AccessibilityInfo:{isReduceMotionEnabled:async()=>systemReduced,addEventListener:(_,fn)=>{motionEvents.add(fn);return {remove(){motionEvents.delete(fn)}}}},Linking:{sendIntent:async action=>{calls.push(['intent',action]);if(settingsFail)throw Error('fixture')}},AppState:{addEventListener:(_,fn)=>{resumes.add(fn);return {remove(){resumes.delete(fn)}}}},Image:'Image'},
   '../data/dailyBudget':daily,'./uiProfile':ui,'./AlertPanel':{BottomSheet:'BottomSheet'},
   './components':Object.fromEntries(['Card','List','ListRow','Button','Radio','Toggle'].map(k=>[k,k])),
   './nativeTheme':{Text:'Text',View:'View',Pressable:'Pressable'},
@@ -69,7 +69,7 @@ async function settings({available=true,fail=false}={}){
  const open=async label=>{const row=h.all('ListRow').find(x=>x.props.accessibilityLabel?.startsWith(label+' ·'));assert.ok(row,label);row.props.onPress();await flush();assert.equal(h.find('BottomSheet').props.title,label);};
  const press=async(type,label)=>{const n=h.find(type,label);assert.ok(n,label);assert.ok(!n.props.disabled,label);(n.props.onPress??n.props.run)();await flush();};
  const close=()=>{h.find('BottomSheet').props.close();render();};
- render();await flush();return {...h,r,props,calls,render,flush,open,press,close,externalIcon(id){actual=id;resume?.('active');}};
+ render();await flush();return {...h,r,props,calls,render,flush,open,press,close,externalIcon(id){actual=id;for(const resume of resumes)resume('active');},externalMotion(reduced,emit=false){systemReduced=reduced;if(emit){for(const event of motionEvents)event(reduced)}else{for(const resume of resumes)resume('active');}}};
 }
 test('every settings row opens exactly its single parameter panel; cancel never saves or changes launcher',async()=>{
  const h=await settings();
@@ -181,4 +181,14 @@ test('Rythme & confort entry opens one threshold field, validates fresh neighbou
  rows[4].props.onPress();paint();assert.equal(h.find('BottomSheet').props.title,indicators.COMFORT_LEVELS[4]);assert.equal(h.all('Field').length,1);assert.equal(h.find('Field').props.monetary,true);
  editValue('24,00');await submit();assert.deepEqual(daily.accountComfortThresholds(props.prefs,a),[500,1500,2400,4000]);assert.deepEqual(daily.accountComfortThresholds(props.prefs,b),[100,200,300,400]);assert.equal(daily.accountRhythm(props.prefs,a),'week');
  h.find('Link','Rétablir les paliers de rythme par défaut').props.run();paint();assert.equal(h.all('Field').length,0);assert.ok(h.find('BottomSheet','Rétablir les paliers de rythme'));h.find('BottomSheet').props.close();paint();assert.deepEqual(props.prefs.weatherThresholds,[20,51,52,110]);
+});
+
+test('Animations panel warns only for actual Android reduced motion, refreshes after settings, never changes system preference',async()=>{
+ const h=await settings({reduced:true});await h.open('Animations');
+ assert.equal(h.find('Toggle','Réduire les animations').props.selected,false);assert.ok(h.text('Android réduit les animations'));
+ await h.press('Button','Réglages d’accessibilité Android');assert.ok(h.calls.some(c=>c[0]==='intent'&&c[1]==='android.settings.ACCESSIBILITY_SETTINGS'));
+ assert.equal(h.calls.filter(c=>c[0]==='save').length,0);h.externalMotion(false);await h.flush();assert.ok(!h.text('Android réduit les animations'));
+ h.externalMotion(true,true);await h.flush();assert.ok(h.text('Android réduit les animations'));
+ h.close();assert.equal(h.all('BottomSheet').length,0);
+ const f=await settings({reduced:true,settingsFail:true});await f.open('Animations');await f.press('Button','Réglages d’accessibilité Android');assert.ok(f.text('Impossible d’ouvrir les réglages'));
 });
