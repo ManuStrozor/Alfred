@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
+import {readFileSync} from 'node:fs';
 import {LiveRepository} from '../src/data/liveBank.ts';
 import {pendingDisplay,budgetTransactions,createBudgetProjection,operationData} from '../src/data/bankPending.ts';
 import {reservationView,euroPortfolio,createTestAccount} from '../src/data/reservation.ts';
@@ -128,4 +129,46 @@ test('pending exclusion edited after historical read is the final live BOOK deci
  assert.equal(d.transactions.length,0);assert.equal(d.bankInternalMovements.length,1);assert.equal(d.bankHistoryOnlyIds?.length??0,0);
  assert.equal(pendingDisplay(d).length,0);
  }finally{db.close();}
+});
+
+test('current sync historical fallback suspends unavailable PDNG without changing booked balance; custom history does not',async()=>{
+ const {db,r}=await setup();try{
+  const current={...statement([row],0,[],100000),balanceKind:'booked',balanceType:'ITBD'};
+  await r.importStatement(current);
+  await saveEnvelope(r,accountId,{id:'p',name:'Pochette',budget:20000,frequency:'monthly',words:[]},day,true);
+  await r.editPendingOperation(pendingDisplay(await r.loadAll())[0],{classification:{pocketId:'p',budgetRule:'Envies',category:'Test'}});
+  const original=await r.loadAll(),before=reservationView(original,accountId,day);
+  assert.equal(before.effectiveReal,95000);assert.equal(before.totalReservedCents,15000);
+  const history={historyOnly:true,key,currency:'EUR',institution:'Fictif',accountName:'Test',from:day,to:day,metadataVersion:1,balanceUnavailable:['ITBD'],entries:[],pendingRead:{status:'unavailable',observedAt:at(1),reason:'unavailable'}};
+  await r.importHistorical(history,'custom');
+  let d=await r.loadAll();assert.deepEqual(d.bankPending,original.bankPending);
+  const {pendingRead,...withoutRead}=history;await assert.rejects(r.importHistorical(withoutRead,'current-fallback'),/manquant/);assert.deepEqual(await r.loadAll(),d);
+  await r.importHistorical(history,'current-fallback');
+  d=await r.loadAll();const after=reservationView(d,accountId,day);
+  assert.equal(d.bankPending[accountId].status,'unavailable');
+  assert.deepEqual(d.bankPending[accountId].rows,original.bankPending[accountId].rows);
+  assert.deepEqual(d.bankPending[accountId].edits,original.bankPending[accountId].edits);
+  assert.deepEqual(d.bankBalanceReferences,original.bankBalanceReferences);
+  assert.equal(pendingDisplay(d)[0].stale,true);
+  assert.equal(after.real,100000);assert.equal(after.effectiveReal,100000);assert.equal(after.totalReservedCents,20000);
+  // A later verified current fallback re-establishes the pending projection,
+  // still without replacing the cash snapshot or consuming the deferred edit.
+  await r.importHistorical({...history,pendingRead:read([row],2)},'current-fallback');
+  d=await r.loadAll();assert.equal(d.bankPending[accountId].status,'complete');assert.equal(reservationView(d,accountId,day).effectiveReal,95000);
+  assert.equal(pendingDisplay(d)[0].edit.classification.category,'Test');
+  await r.importStatement({...current,asOf:day,observedAt:at(3),balance:95000,entries:[booked],pendingRead:read([],3)});
+  d=await r.loadAll();assert.equal(d.transactions.length,1);assert.equal(d.transactions[0].categoryId,'Test');
+  assert.equal(d.transactions[0].pocketAssignments[0].pocketId,'p');assert.equal(pendingDisplay(d).length,0);
+  assert.equal(reservationView(d,accountId,day).effectiveReal,95000);
+ }finally{db.close();}
+});
+
+test('both current-reading fallback branches pass explicit current mode; custom route remains isolated',()=>{
+ const panel=readFileSync(new URL('../LiveBankPanel.tsx',import.meta.url),'utf8'),screen=readFileSync(new URL('../JalonDeux.tsx',import.meta.url),'utf8');
+ const current=panel.slice(panel.indexOf('const fetchCurrent='),panel.indexOf('const syncAll='));
+ const custom=panel.slice(panel.indexOf('const fetchCustom='));
+ assert.match(current,/commitHistory\(result,'current-fallback'\)/);
+ assert.match(current,/commitHistory\(history,'current-fallback'\)/);
+ assert.match(custom,/commitHistory\(result,'custom'\)/);
+ assert.match(screen,/r\.importHistorical\(statement,mode\)/);
 });

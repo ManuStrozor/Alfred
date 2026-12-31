@@ -21,6 +21,7 @@ type Row={id:string;date:string;cents:number;label:string;metadata?:unknown};
 export type BankAccountKind='savings'|'checking'|'unknown';
 export type ReferenceGap={missing:number;ambiguous:number;withheld:number};
 export type Statement={accountKind?:BankAccountKind;key:string;institution:string;accountName:string;currency:'EUR';from:string;asOf:string;balance:number;entries:Row[];metadataVersion?:number;balanceKind?:'available'|'booked'|'instant'|'other';balanceType?:'ITAV'|'CLAV'|'ITBD'|'CLBD'|'XPCD'|'OTHR';observedAt?:string;referenceDateKnown?:boolean;referenceGap?:ReferenceGap;reconcileVersion?:1|2|3;observations?:BankObservation[];observationGap?:ObservationGap;pendingRead?:PendingRead};
+export type HistoricalImportMode='custom'|'current-fallback';
 export type HistoricalStatement={historyOnly:true;key:string;institution:string;accountName:string;currency:'EUR';from:string;to:string;entries:Row[];metadataVersion:1;balanceUnavailable?:string[];referenceGap?:ReferenceGap;reconcileVersion?:1|2|3;observations?:BankObservation[];observationGap?:ObservationGap;pendingRead?:PendingRead};
 export function checkHistorical(x:HistoricalStatement){
  if(!x||x.historyOnly!==true||x.metadataVersion!==1||'balance' in x||'asOf' in x||'balanceKind' in x||'observedAt' in x)throw Error('Historique sans solde attendu.');
@@ -466,8 +467,8 @@ export class LiveRepository extends SqliteAlfredRepository{
    await this.insertPeriod(corrected);d.renewals=d.renewals?.map(x=>x.accountId===e.accountId&&x.month===e.month?corrected:x);
   }}
  }
- async importHistorical(x:HistoricalStatement){
-   checkHistorical(x);const id='eb:'+x.key;let count=0;
+ async importHistorical(x:HistoricalStatement,mode:HistoricalImportMode='custom'){
+   checkHistorical(x);if(mode==='current-fallback'&&!x.pendingRead)throw Error('État des opérations en attente manquant.');const id='eb:'+x.key;let count=0;
    await this.io.withTransactionAsync(async()=>{
     const d=await this.loadAll(),existing=d.accounts.find(a=>a.id===id&&!a.archivedAt);
     const watermark=(await this.io.getAllAsync<{latest_day:string}>('SELECT latest_day FROM mb_watermark WHERE account_id=?',[id]))[0];
@@ -497,8 +498,11 @@ export class LiveRepository extends SqliteAlfredRepository{
      // live statement later, the same reference may carry its deferred intent.
      if(entry.date<existing.openingDate)this.consumePendingEdit(d,t);
     }
-    await this.persistPending(id,d,undefined);
-    // Never update the balance, its timestamp, current pending snapshot, account opening, or live watermark.
+    // A custom history request has no authority over the current pending
+    // snapshot. A current-reading fallback explicitly carries its pending
+    // result, including unavailable: preserve rows/edits but suspend effects.
+    await this.persistPending(id,d,mode==='current-fallback'?x.pendingRead:undefined);
+    // Neither import changes the balance, its timestamp, opening or live watermark.
    });return count;
  }
  async importStatement(x:Statement){

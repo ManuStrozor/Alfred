@@ -106,7 +106,7 @@ test('actual Android entry publishes one composite snapshot and uses same lane f
  assert.match(screen,/lifecycle\.current\.mutate\(fn,bank\?undefined:day\)/);
  assert.match(screen,/lifecycle\.current\.refresh\(\)/);
  assert.match(screen,/saveLocal\(async r=>\{n=await r\.importStatement\(statement\);\}/);
- assert.match(screen,/saveLocal\(async r=>\{n=await r\.importHistorical\(statement\);\}/);
+ assert.match(screen,/saveLocal\(async r=>\{n=await r\.importHistorical\(statement,mode\);\}/);
  assert.match(panel,/localAccess\(r=>r\.claimBankRead\(a\.key\)\)/);
  assert.doesNotMatch(panel,/await repo\./);
  assert.match(screen,/forecastPresentation\(data,day,prefs\.forecastHorizonMonths,prefs\.paydaySchedule,projection\)/);
