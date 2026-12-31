@@ -1,4 +1,4 @@
-import {commitmentActive,commitmentOccurrences,commitmentAnnualProvision} from './commitments.ts';
+import {commitmentActive,commitmentOccurrences,commitmentAnnualProvision,commitmentReferenceCost} from './commitments.ts';
 import type {AlfredData,AlfredRepository} from './repositories.ts';
 import type {Salary} from './budgetTools.ts';
 import {assertCents} from '../domain/money.ts';
@@ -274,9 +274,9 @@ export async function setPaydayExpensePeriod(r:AlfredRepository,id:string,accoun
  * pocket balances. A confirmed period uses its recorded amounts where
  * available; otherwise the configured budget is an explicit estimate.
  * No accumulated bank balance is treated as salary. No writes or new credits. */
-function initialCycleBudget(data:AlfredData,accountId:string,day:string,cycle:NonNullable<ReturnType<typeof budgetCycle>>,projection?:BudgetProjection){
+function initialCycleBudget(data:AlfredData,accountId:string,day:string,cycle:Pick<NonNullable<ReturnType<typeof budgetCycle>>,"start"|"end"|"kind"|"linked">,projection?:BudgetProjection,receivedIncome?:number){
  const salary=data.salary?.accountId===accountId?data.salary.monthlyCents:0, v=reservationView(data,accountId,day,undefined,projection);
- const received=cycle.linked?.amountCents, income=received??salary;
+ const received=cycle.linked?.amountCents, income=receivedIncome??received??salary;
  const event=lastPay(data,accountId,day),confirmed=cycle.kind==='confirmed'&&event?.day===cycle.start?event:undefined;
  const fundsMonth=confirmed?.month??inferFundsMonth(cycle.start);
  let planned=0;
@@ -284,9 +284,13 @@ function initialCycleBudget(data:AlfredData,accountId:string,day:string,cycle:No
   const budget=p.budgetCents??rawFunding(data,p.id,day);
   let cost=0;
   if(p.commitment&&commitmentActive(p,day)){
-   const c=p.commitment,from=cycle.start>(c.since??c.rates[0]!.from)?cycle.start:(c.since??c.rates[0]!.from);
-   const due=commitmentOccurrences(c,from,addDays(cycle.end,-1)).reduce((n,x)=>assertCents(n+x.amountCents),0);
-   cost=c.frequency==='yearly'?confirmed?.annual?.find(x=>x.id===p.id)?.amount??commitmentAnnualProvision(data,p,day,fundsMonth,cycle.end)?.amount??due:due;
+   if(receivedIncome!==undefined){
+    cost=p.commitment.frequency==='yearly'?confirmed?.annual?.find(x=>x.id===p.id)?.amount??commitmentReferenceCost(data,p,cycle.start,cycle.end,day,projection):commitmentReferenceCost(data,p,cycle.start,cycle.end,day,projection);
+   }else{
+    const c=p.commitment,from=cycle.start>(c.since??c.rates[0]!.from)?cycle.start:(c.since??c.rates[0]!.from);
+    const due=commitmentOccurrences(c,from,addDays(cycle.end,-1)).reduce((n,x)=>assertCents(n+x.amountCents),0);
+    cost=c.frequency==='yearly'?confirmed?.annual?.find(x=>x.id===p.id)?.amount??commitmentAnnualProvision(data,p,day,fundsMonth,cycle.end)?.amount??due:due;
+   }
   }else if(p.budgetFrequency==='monthly')cost=confirmed?.pockets.find(x=>x.id===p.id)?.target??budget;
   else if(p.budgetFrequency==='weekly'){
    if(p.schedule&&p.schedule.since<cycle.end){
@@ -308,10 +312,12 @@ function initialCycleBudget(data:AlfredData,accountId:string,day:string,cycle:No
  // Explicitly planned exceptional cashflows are part of the opening plan,
  // whether realized or not. Do not separately count unrelated bank credits,
  // which could be salary or a transfer.
- const matched=new Set(budgetTransactions(data,day,projection).filter(t=>t.status==='booked'&&t.date<=day&&!data.bankHistoryOnlyIds?.includes(t.id)).map(t=>t.forecastOccurrenceId));
+ const linked=budgetTransactions(data,day,projection).filter(t=>t.status==='booked'&&t.date<=day&&!data.bankHistoryOnlyIds?.includes(t.id));
+ const matched=new Set(linked.map(t=>t.forecastOccurrenceId));
+ const priorExpenses=receivedIncome===undefined?new Set():new Set(linked.filter(t=>t.accountId===accountId&&t.amountCents<0&&t.date<cycle.start&&!data.bankInternalMovements?.some(x=>x.id===t.id)).map(t=>t.forecastOccurrenceId));
  const extra=data.recurring.filter(f=>f.id.startsWith('flow-')&&f.accountId===accountId&&f.kind!=='transfer'&&!f.pocketId)
-  .flatMap(f=>generateOccurrences(f,cycle.start,addDays(cycle.end,-1))).filter(o=>o.amountCents<0||matched.has(o.id)).reduce((n,o)=>assertCents(n+o.amountCents),0);
- return {initial:income>0?assertCents(income-planned+extra):null,income,planned,extra,source:received!==undefined?'linked' as const:'estimated' as const};
+  .flatMap(f=>generateOccurrences(f,cycle.start,addDays(cycle.end,-1))).filter(o=>o.amountCents<0&&!priorExpenses.has(o.id)||receivedIncome===undefined&&matched.has(o.id)).reduce((n,o)=>assertCents(n+o.amountCents),0);
+ return {initial:income>0?assertCents(income-planned+extra):null,income,planned,extra,source:receivedIncome!==undefined?'received' as const:received!==undefined?'linked' as const:'estimated' as const};
 }
 /** Only explicitly classified, booked, unreserved savings reduce consumption pressure.
  * The bank ledger and reserves remain untouched. Unrecognized or ignored bank
@@ -387,18 +393,46 @@ export function budgetMonthLabel(day:string,payday:string|null):string{
  return names[Number(month.slice(5))-1]+' '+month.slice(0,4);
 }
 
-/** Each eligible account has its own available amount, on the same budget
- * horizon. An account without a documented salary baseline has indicative
- * weather only; never use the salary of a different account. */
+/** Actual credits on this account only. The bank's civil date is not a
+ * verified hour or sequence. On a shared payday boundary, same-day credits
+ * (including typed transfers) are withheld until order is provable; on an
+ * ordinary calendar cycle the first day is included normally.
+ * Reading the booked register deliberately excludes PDNG promoted only in
+ * the budget projection, and a linked forecast is not another receipt. */
+function secondaryCycleIncome(data:AlfredData,accountId:string,day:string,period:ReturnType<typeof budgetPeriod>,projection:BudgetProjection){
+ const account=data.accounts.find(a=>a.id===accountId)!;
+ const history=new Set(data.bankHistoryOnlyIds??[]),ignored=new Set((data.bankInternalMovements??[]).map(t=>t.id)),observed=data.bankBalanceReferences?.[accountId]?.asOf??day;
+ const inCycle=(t:{id:string;date:string})=>t.date>=account.openingDate&&t.date<=observed&&inBudgetPeriod(period,t,day)&&(period.calendar||t.date>period.from);
+ let income=0;
+ for(const t of projection.booked){
+  if(t.accountId!==accountId||t.amountCents<=0||t.status!=='booked'||t.source==='adjustment'||history.has(t.id)||ignored.has(t.id)||!inCycle(t))continue;
+  income=assertCents(income+t.amountCents);
+ }
+ // Typed transfers are ledger facts separate from bank transactions. A
+ // synchronized available-balance account cannot be manually transferred
+ // to; do not infer a duplicate from labels, dates or equal amounts.
+ if(!data.bankBalanceReferences?.[accountId])for(const t of data.transfers){
+  if(t.toAccountId===accountId&&t.amountCents>0&&inCycle(t))income=assertCents(income+t.amountCents);
+ }
+ return income;
+}
+/** Each eligible account has its own available amount on the shared horizon.
+ * The payroll account retains its existing reference. Secondary accounts
+ * derive a dynamic opening pace only from receipts on that account less its
+ * own cycle budgets/provisions; no accumulated bank balance is income. */
 export function accountDailyBudget(data:AlfredData,accountId:string,day:string,goalCents:number,schedule?:PaydaySchedule,thresholds?:WeatherThresholds,operationRules:Record<string,BudgetRule>={},projection?:BudgetProjection){
  const project=budgetProjection(data,day,projection,schedule),own=dailyBudget(data,accountId,day,goalCents,schedule,thresholds,operationRules,project);
  if(data.salary?.accountId===accountId)return own;
  const account=data.accounts.find(a=>a.id===accountId);
  if(!account||account.archivedAt||account.currency!=='EUR'||account.excludedFromBudget||account.type==='bank_savings'||account.type==='regulated_savings')return own;
- const period=budgetPeriod(data,day,schedule,0,project),days=inclusiveDays(day,addDays(period.end,-1)),margin=Math.floor(own.available/days);
- // No genuine opening salary/reference for this account: only sign-based
- // indicative levels. The configured shared horizon isn't a promised payday.
- return {...own,days,cycleDays:inclusiveDays(period.from,addDays(period.end,-1)),cycleStart:period.from,cycleEnd:period.end,margin,goalMet:own.runway!==null?own.runway>=days:null,weather:weatherForRatio(null,margin,thresholds)};
+ const period=budgetPeriod(data,day,schedule,0,project),days=inclusiveDays(day,addDays(period.end,-1)),margin=Math.floor(own.available/days),cycleDays=inclusiveDays(period.from,addDays(period.end,-1));
+ const income=secondaryCycleIncome(data,accountId,day,period,project);
+ const cycle={start:period.from,end:period.end,kind:period.calendar?'calendar' as const:period.estimated?'schedule' as const:'confirmed' as const,linked:undefined};
+ const base=initialCycleBudget(data,accountId,day,cycle,project,income);
+ const pace=base.initial!==null&&base.initial>0&&cycleDays>0?base.initial/cycleDays:null;
+ const ratio=adjustedRhythmRatio(own.available,days,pace,0);
+ return {...own,days,cycleDays,cycleStart:period.from,cycleEnd:period.end,margin,goalMet:own.runway!==null?own.runway>=days:null,
+  initial:base.initial,initialPace:pace,initialSource:base.initial===null?null:base.source,planned:base.planned,extra:base.extra,weather:weatherForRatio(ratio,margin,thresholds)};
 }
 export function accountRhythm(prefs:BudgetPrefs,id:string):BudgetRhythm{
  return Object.prototype.hasOwnProperty.call(prefs.accountRhythms??{},id)?prefs.accountRhythms![id]!:prefs.budgetRhythm??'day';

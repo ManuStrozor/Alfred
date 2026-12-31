@@ -4,6 +4,7 @@ Les anciennes décisions, spécifications, tests, deltas et parcours restent tra
 
 | Archive | Périmètre |
 |---|---|
+| [État vérifié après livraison 0.15.4](https://github.com/ManuStrozor/Alfred/blob/f32cd5ab47d2727f99d1e0e27e4d1a797f24d770/docs/etat-actuel.md) | Preuves de livraison 0.15.4, avant candidature 0.15.5 |
 | [Registre des décisions avant consolidation](https://github.com/ManuStrozor/Alfred/blob/30a5d73b270161052cfd1005aed63c43596f7704/docs/decisions.md) | Repères 0.4.x à 0.13.x, anciens statuts et décisions remplacées |
 | [Procédures et recettes de jalons](https://github.com/ManuStrozor/Alfred/blob/30a5d73b270161052cfd1005aed63c43596f7704/docs/livraison.md) | Anciennes releases, références à retrouver à leur SHA ; workflows retirés |
 | [Ancien connecteur v1 / export manuel](https://github.com/ManuStrozor/Alfred/blob/30a5d73b270161052cfd1005aed63c43596f7704/docs/chatgpt.md) | 0.14.2–0.14.3, compatibilité antérieure |

@@ -6,7 +6,7 @@
         "foregroundImage": "./assets/alfred-adaptive.png"
       },
       "package": "fr.manu.alfred.banque",
-      "versionCode": 80,
+      "versionCode": 81,
       "softwareKeyboardLayoutMode": "resize",
       "allowBackup": false,
       "edgeToEdgeEnabled": true,
@@ -45,7 +45,7 @@
     "scheme": "alfred-prive",
     "slug": "alfred",
     "userInterfaceStyle": "light",
-    "version": "0.15.4",
+    "version": "0.15.5",
     "androidNavigationBar": {
       "backgroundColor": "#00000000",
       "barStyle": "light-content"

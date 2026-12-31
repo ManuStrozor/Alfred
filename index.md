@@ -7,7 +7,7 @@
 | Version livrée, candidat, déploiement, tests et limites actuelles | [État actuel](docs/etat-actuel.md) |
 | Architecture et point d’entrée | [Architecture](docs/architecture.md) |
 | Règles durables de conception et de collaboration | [Décisions](docs/decisions.md) |
-| Objectif produit et travaux non encore autorisés | [Feuille de route](docs/roadmap.md) |
+| Objectif produit, automatisations 0.16 proposées et travaux non autorisés | [Feuille de route](docs/roadmap.md) |
 | Flux local et recalcul après mutation | [Actualisation locale](docs/actualisation-locale.md) |
 | SQLite, migrations et intégrité | [Données](docs/donnees.md) |
 | Budget entre paies, provisions, pochettes, prévisions, rythme | [Budget](docs/budget.md) |

@@ -115,6 +115,26 @@ export function commitmentAnnualProvision(d:AlfredData,p:Pocket,day:string,month
  const share=Math.ceil(target/(12*p.commitment!.interval));
  return {id:p.id,due:next.date,amount:Math.min(Math.max(0,target-saved),until&&next.date<until?target:share)};
 }
+/**
+ * Opening reference for a secondary account. A paid-in-cycle charge remains a
+ * budget cost (not today's remaining reserve); an exact obligation already
+ * settled before the cycle is not charged a second time. Annual amounts are
+ * the top-up/instalment for this cycle, not all previous annual contributions.
+ * This only informs the rhythm denominator: it never changes actual reserves.
+ */
+export function commitmentReferenceCost(d:AlfredData,p:Pocket,start:string,end:string,day:string,projection?:BudgetProjection){
+ const c=p.commitment!,since=c.since??c.rates[0]!.from,from=start>since?start:since;
+ if(from>=end)return 0;
+ const project=budgetProjection(d,day,projection),{settled}=commitmentSettlements(d,p,day,project);
+ const before=new Set((project.assignedByPocket.get(p.id)??[]).filter(x=>x.transaction.date<start).map(x=>x.transaction.id));
+ const alreadyPaid=(date:string)=>{const id=settled.get(date);return id!==undefined&&before.has(id);};
+ const dues=commitmentOccurrences(c,from,addDays(end,-1));
+ if(c.frequency!=='yearly')return sum(dues.filter(x=>!alreadyPaid(x.date)).map(x=>x.amountCents));
+ const due=nextCommitmentDue(c,from);
+ if(!due||due.amountCents===null||alreadyPaid(due.date))return 0;
+ const saved=commitmentAnnualSaved(d,p,addDays(start,-1),due.date),room=Math.max(0,due.amountCents-saved);
+ return due.date<end?room:Math.min(room,Math.ceil(due.amountCents/(12*c.interval)));
+}
 export function commitmentAnnualOutlook(d:AlfredData,p:Pocket,day:string,projectedPay?:string,configuredDay?:number,projection?:BudgetProjection){
  const c=p.commitment!,{dues}=activeDues(d,p,day,projection),next=dues[0]??nextCommitmentDue(c,day);if(!next||next.amountCents===null)return null;
  const target=next.amountCents,saved=commitmentAnnualSaved(d,p,day,next.date);

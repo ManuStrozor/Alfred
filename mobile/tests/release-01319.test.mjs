@@ -42,7 +42,7 @@ test('le rendu des graphiques et des indicateurs de confort et rythme reste ind�
  assert.doesNotMatch(pie,/hideAmounts|Montants masqués/);
  assert.match(from('BudgetDonut(props','DailyBudgetCard'),/<BudgetAtmosphere levels=\{levels\}/);
  assert.doesNotMatch(from('BudgetDonut(props','DailyBudgetCard'),/hideAmounts/);
- assert.match(from('DailyBudgetCard','WeatherSettings'),/Ratio : /);
+ assert.doesNotMatch(from('DailyBudgetCard','WeatherSettings'),/Ratio : |Référence : |Épargne supplémentaire neutralisée/);
  assert.match(from('DailyBudgetCard','WeatherSettings'),/RhythmGauge level=\{pace\}/);
  assert.match(from('ExpenseEstimator','BudgetDonutPage'),/RhythmGauge|Rythme/);
  assert.doesNotMatch(b,/hideAmounts/);
