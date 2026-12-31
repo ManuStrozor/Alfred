@@ -50,7 +50,7 @@ test('0.12.4 : rythme, compte par défaut, catégories et icônes préservent le
  const {budgetPrefs,saveBudgetPrefs,rhythmRate}=await import('../src/data/dailyBudget.ts');
  const {MemoryAlfredRepository}=await import('../src/data/repositories.ts');
  const {createTestAccount}=await import('../src/data/reservation.ts');
- assert.equal(accountScope(['a','b'],'b',undefined),'b');assert.equal(accountScope(['a','b'],'b','a'),'a');assert.equal(accountScope(['a','b'],'b',null),null);assert.equal(accountScope(['a'],'b','b'),'a');assert.equal(accountScope([],undefined,undefined),null);
+ assert.equal(accountScope(['a','b'],'b',undefined),'b');assert.equal(accountScope(['a','b'],'b','a'),'a');assert.equal(accountScope(['a','b'],'b',null),'b');assert.equal(accountScope(['a'],'b','b'),'a');assert.equal(accountScope([],undefined,undefined),null);
  assert.equal(pocketSubtitle([]),null);assert.equal(pocketSubtitle([{name:'Courses'}]),'Courses');assert.equal(pocketSubtitle([{name:'A'},{name:'B'}]),'2 pochettes');
  assert.equal(rhythmRate(123.4,'day'),123);assert.equal(rhythmRate(123.4,'week'),863);assert.equal(rhythmRate(-123.4,'week'),-864);
  const r=new MemoryAlfredRepository(),id=await createTestAccount(r,'Compte',12345,'2026-12-01');await saveBudgetPrefs(r,{mainAccountId:id,budgetRhythm:'week'});

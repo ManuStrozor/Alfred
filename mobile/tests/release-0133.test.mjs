@@ -31,7 +31,7 @@ test('Budget and full statement share the same operation bottom panel, no isolat
  assert.match(history,/<OperationRows key=\{actionsEpoch\}/);
  assert.match(history,/pendingRows=\{pendingInScope\}/);
  assert.match(history,/<SearchFilterBar/);assert.match(read('src/design/components.tsx'),/label="Rechercher"/);assert.match(read('src/design/components.tsx'),/label="Filtres"/);
- assert.match(home,/<OperationRows rows=\{budgetRows\}[^\n]*txs=/);
+ assert.match(home,/<OperationRows rows=\{visibleBudgetRows\}[^\n]*txs=/);
  assert.match(home,/txs=\{txs.slice\(0,prefs.transLimit\?\?5\)\}/);
  assert.match(home,/<Link label="Tout afficher" run=\{\(\)=>navigate\('operations',id\)\}/);
  assert.doesNotMatch(source,/Tout le relevé|Opération sélectionnée|initialTx|setFocused/);

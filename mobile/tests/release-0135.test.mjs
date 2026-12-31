@@ -22,7 +22,7 @@ test('anneau du compte, total portefeuille distinct, détails et météo sans ch
  assert.doesNotMatch(page,/hideAmounts|Montants masqués/);assert.ok(page.indexOf('{weather}')<page.indexOf('<ChartRing'));
  assert.match(src,/dailyRow=budgetRows.find\(x=>x.account.id===data\?\.salary\?\.accountId\)\?\?budgetRows\[0\]/);
  assert.match(read('src/design/presentationProjection.ts'),/accountDailyBudget\(data,id,day/);assert.match(src,/homeMetrics\(data,day/);assert.match(src,/isPay&&/);
- const carousel=read("src/design/AccountCarousel.tsx");assert.match(carousel,/accessibilityLabel="Compte précédent"/);assert.match(carousel,/accessibilityLabel="Compte suivant"/);assert.match(carousel,/paginationWidth\(scopes.length\)/);assert.match(carousel,/horizontal pagingEnabled/);
+ const carousel=read("src/design/AccountCarousel.tsx");assert.match(carousel,/accessibilityLabel=\{pageNoun\+" précédent"\}/);assert.match(carousel,/accessibilityLabel=\{pageNoun\+" suivant"\}/);assert.match(carousel,/paginationWidth\(scopes.length\)/);assert.match(carousel,/horizontal pagingEnabled/);
  const arcs=ringSegments([{id:'a',amount:2,color:'red'},{id:'b',amount:98,color:'blue'}],100,87,9,5);
  assert.equal(arcs.reduce((n,r)=>n+r.amount,0),100);assert.ok(arcs.every(a=>a.length+a.width<=a.span+1e-8));
 });
