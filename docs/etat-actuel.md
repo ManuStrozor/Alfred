@@ -4,36 +4,37 @@ Dernière vérification : **31 décembre 2026**. Cette fiche est l’unique tabl
 
 | Élément | État vérifié |
 |---|---|
-| Android | **0.15.3**, versionCode **79** ; signé et publié, validation sur le téléphone restante. Services inchangés. |
-| Source binaire exacte | [d77a709f](https://github.com/ManuStrozor/Alfred/commit/d77a709f9d6f6ff95c7d3664cdc81bad0ee25819) ; branche cumulative `android/alfred-build`. Des commits documentaires ultérieurs ne changent pas le binaire. |
-| CI officielle non signée | [Run 97](https://github.com/ManuStrozor/Alfred/actions/runs/52947141570) : réussite ; release `apk-alfred-0.15.3-97`. SHA256 APK non signée : `13161785fc5fdb37efc378e7542f12ee62211500098052a1a8664073381d8be5`. |
-| Signature protégée et publication | [Run 60](https://github.com/ManuStrozor/Alfred/actions/runs/52950737678) : réussite après approbation. [APK signée](https://github.com/ManuStrozor/Alfred/releases/download/apk-alfred-signed-0.15.3-60/Alfred-0.15.3.apk), tag `apk-alfred-signed-0.15.3-60`, SHA256 `8b974e1b2b1376e1deb8e793feb7e153498709592ff3c76e59d2db0fbdf7af34`. Certificat du projet vérifié. |
+| Android | **0.15.4**, versionCode **80** ; signé et publié, validation sur le téléphone restante. Services inchangés. |
+| Source binaire exacte | [6b5fa639](https://github.com/ManuStrozor/Alfred/commit/6b5fa6395b4ee6151a89f5b02f8b3fab8a000b49) ; branche cumulative `android/alfred-build`. Des commits documentaires ultérieurs ne changent pas le binaire. |
+| CI officielle non signée | [Run 98](https://github.com/ManuStrozor/Alfred/actions/runs/52959495052) : réussite ; release `apk-alfred-0.15.4-98`. SHA256 APK non signée : `e50b5fa1e53e14191e781fed6be9c4da9e8d78372e6a809f935f5362b9873ef9`. |
+| Signature protégée et publication | [Run 61](https://github.com/ManuStrozor/Alfred/actions/runs/52960158594) : réussite après approbation. [APK signée](https://github.com/ManuStrozor/Alfred/releases/download/apk-alfred-signed-0.15.4-61/Alfred-0.15.4.apk), tag `apk-alfred-signed-0.15.4-61`, SHA256 `ffeb93f4070b54af246876ae3fd00bcabb097ed68199b42da6f278b80d3d8fc1`. Certificat du projet vérifié. |
 | Worker bancaire | Consolidation **0.15.1**, déployée le 31/12 ; version Cloudflare `68a5bace-05e2-4484-b4bf-9eab9821bcf5`. Lecture des comptes AIS exclusivement. |
 | Relais dédié ChatGPT | V2 consolidé **0.15.1**, déployé le 31/12 ; version Cloudflare `e420a47d-aae1-4716-88ab-890f53681bb8`. [Run commun de déploiement des Workers](https://github.com/ManuStrozor/Alfred/actions/runs/52933598071). |
 | Site/plugin privé | V6 déployé le 31/12, même projet, URL, accès propriétaire et stockage. Source Site `abe61bc55961e26af9842c8beefbd32b1a7a6993`. |
-
-## Candidat Android 0.15.4 (non signé)
-
-Version 0.15.4, code 80, branche candidate isolée : engagements datés facultatifs, clavier/panneaux, accès aux connexions bancaires, avertissement d'animations système et harmonisation du boulier. Migration additive SQLite v13. Aucun changement Worker, relais ou Site ; pas de déploiement, CI officielle ou signature à cette étape. Validation locale synthétique : 410 tests mobile (dont migration, contrats/réserves et JVM IME), 42 banque/adaptateur, 8 relais, 21 Site (481 Node au total), 4 Python, typage TypeScript, 3 Workerd et 3 vecteurs Java natifs. Expo prebuild réussi ; le manifeste Android est identique à celui de 0.15.3 (autorisations, liens, widget, aliases) et les sources natives générées conformes. Pas de compilation SDK Android ni essai sur téléphone : clavier/gestes sur appareil, rendu et consentements réels restent à valider. Revue indépendante avant livraison.
 
 ## Ce qui est livré
 
 - Android local-first : moteur de budget, SQLite, paie-à-paie, poches/provisions virtuelles, comptes bancaires en lecture, opérations BOOK et PDNG vérifiées, analyses et prévisions, widget Donut natif.
 - Connecteur ChatGPT v2 : instantané enrichi publié volontairement, lecture du dernier instantané tant que l'association reste valide ; propositions d'actions locales typées, une à la fois, confirmation explicite sur téléphone. Voir [contrat canonique](chatgpt.md).
+- Engagements 0.15.4 : dates et cadences facultatives, tarifs programmés multiples, date de fin, réserves et prévisionnel, historique préservé ; migration additive SQLite v13. Clavier/panneaux, simplification des connexions bancaires, avertissement d'animations système, boulier harmonisé. Aucun changement Worker, relais ou Site.
 - Présentation 0.15.3 : sept icônes de lanceur, transition animée entre niveaux du donut, barre de navigation escamotable au défilement (opt-in), panneau dédié par réglage d'affichage et palier configurable de rythme/confort. Aucun changement de moteur, données ou services.
 - Présentation 0.15.2 : paginations par comptes individuels, synthèse du compte de paie par cycle mensuel, panneau Pochettes compact et connexion ChatGPT simplifiée (anciens modes de partage uniquement en compatibilité backend). Moteur des écritures, protocole, Worker, relais et Site inchangés.
 - Consolidation 0.15.1 : corrections des rapprochements PDNG et des prévisions, de la paie, de cohérence budgétaire ; mutualisation des projections et accès aux comptes, durcissement des commandes/reçus, confidentialité, gestion des délais et fiabilité du widget. Voir [budget](budget.md), [banques](banques.md), [interface](interface.md), [widget](widget.md), [sécurité](securite.md).
 
 ## Preuves et réserves
 
-- **CI 0.15.3 :** 384 tests mobile, 42 banque/adaptateur, 8 relais, 21 Site (455 au total), 4 Python, typage, vecteurs Java et gestes, Workerd réel banque/relais : réussis. Harness Java launcher réussi par l'intégrateur ; contre-vérification indépendante 19 tests ciblés exécutables, 40 blobs conformes. Expo prebuild et comparaison manifeste : sept alias, un seul actif à l'installation, MainActivity/liens/widget/autorisations inchangés. Tests exclusivement synthétiques.
+- **CI 0.15.4 :** 410 tests mobile (dont migration, contrats/réserves et JVM IME), 42 banque/adaptateur, 8 relais, 21 Site (481 Node au total), 4 Python, typage TypeScript, 3 Workerd et 3 vecteurs Java natifs. Contre-vérification indépendante : 36 tests ciblés JS exécutés, 57 blobs conformes. Harness Java IME validé par l'intégrateur ; Expo prebuild et comparaison manifeste identique à 0.15.3 (autorisations, liens, widget, aliases). Tests exclusivement synthétiques.
 - **Mesure synthétique :** 12 comptes, 1200 BOOK, 60 PDNG, 48 pochettes ; résultat profond identique, médiane 3468,8 ms → 34,4 ms pour trois répétitions avant/après sur le même cloud. Cette mesure compare le calcul partagé, pas le rendu Android ni toutes les interactions.
 - **Émulateur :** [diagnostic 0.15.1](https://github.com/ManuStrozor/Alfred/actions/runs/52931982382) : l'APK ARM64 est incompatible avec l'émulateur x86_64 utilisé (`SoLoaderDSONotFoundError`, avant démarrage JS). Cela ne valide pas les parcours natifs 0.15.1. Le propriétaire a choisi de tester sur son téléphone.
 - **Production :** déploiements des Workers, contrôles anonymes 401 et App Links 200, conservation des configurations ; Site privé v6 publié sans changement d'audience ou de base. Jetons Cloudflare temporaires révoqués ; les deux copies inactives GitHub ont été supprimées et leur absence vérifiée.
-- **Téléphone / site :** la version précédente 0.15.0 a été installée et une première classification confirmée avec reçu appliqué. La confirmation ne rafraîchit pas les données lues : republier volontairement pour voir le nouvel état. La 0.15.1 est installée (capture de Paramètres), sans recette exhaustive. Installer la 0.15.3 par-dessus l'existante, puis tester le rendu, gestes, accessibilité et changement d'icône. Selon le lanceur Android, une ancienne icône ou un raccourci peut nécessiter un rafraîchissement ou recréation.
+- **Téléphone / site :** la version précédente 0.15.0 a été installée et une première classification confirmée avec reçu appliqué. La confirmation ne rafraîchit pas les données lues : republier volontairement pour voir le nouvel état. La 0.15.1 est installée (capture de Paramètres), sans recette exhaustive. Le propriétaire a validé le fonctionnement de l'animation 0.15.3 après désactivation de la réduction des animations Android. Installer la 0.15.4 par-dessus l'existante, puis tester migration et conservation des pochettes, engagement, clavier Samsung, gestes et accessibilité. Selon le lanceur Android, une ancienne icône ou un raccourci peut nécessiter un rafraîchissement ou recréation.
 - **Banque :** pas de nouvel essai bancaire ni de donnée financière réelle utilisée dans CI ; la disponibilité dépend du consentement et des champs transmis.
 
 ## Repères historiques
+
+### 0.15.3
+
+- Source [d77a709f](https://github.com/ManuStrozor/Alfred/commit/d77a709f9d6f6ff95c7d3664cdc81bad0ee25819), code 79 ; [CI 97](https://github.com/ManuStrozor/Alfred/actions/runs/52947141570), [signature 60](https://github.com/ManuStrozor/Alfred/actions/runs/52950737678), [APK](https://github.com/ManuStrozor/Alfred/releases/download/apk-alfred-signed-0.15.3-60/Alfred-0.15.3.apk). 455 tests Node, 4 Python, contrôles Workerd, Java et Expo prebuild, contre-vérification 19 exécutables.
 
 ### 0.15.2
 
@@ -50,4 +51,4 @@ Version 0.15.4, code 80, branche candidate isolée : engagements datés facultat
 
 ## Suite
 
-Valider la 0.15.3 sur téléphone. L'évolution des pochettes par échéances et tarifs programmés est à cadrer pour la 0.15.4, sans développement lancé. Nettoyer les branches obsolètes après vérification des références conservées et accord du propriétaire. Les nouvelles fonctionnalités de la [feuille de route](roadmap.md) restent hors périmètre. La présente fiche est un état documenté, pas une preuve d’absence de bug.
+Valider la 0.15.4 sur téléphone. Prochain lot à confirmer : rythme de référence des comptes secondaires selon les crédits du cycle et simplification du panneau Rythme (aucune évolution de calcul côté compte de paie ni du protocole MCP). Nettoyer les branches obsolètes après vérification des références conservées et accord du propriétaire. Les nouvelles fonctionnalités de la [feuille de route](roadmap.md) restent hors périmètre. La présente fiche est un état documenté, pas une preuve d’absence de bug.
