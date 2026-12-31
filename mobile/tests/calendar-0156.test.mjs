@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import ts from 'typescript';
 import * as calendar from '../src/design/commitmentCalendar.ts';
+import {emptyData} from '../src/data/repositories.ts';
+import {generateOccurrences} from '../src/domain/forecast.ts';
+import {linkedForecastTransactions} from '../src/data/parity.ts';
 import * as dates from '../src/domain/dates.ts';
 import * as dateLabels from '../src/design/dateSelectors.ts';
 import * as money from '../src/domain/money.ts';
@@ -53,9 +56,9 @@ function seam(path,bindings){
  return {mod:mod.exports,render(component,props){i=0;tree=component(props);return tree},all:type=>flatten(tree).filter(x=>x.type===type),text:text=>flatten(tree).some(n=>n.type==='Text'&&n.children.join('').includes(text))};
 }
 test('Real calendar card: date selected, two dots, fixed month controls, day picks and exact pocket edit callback; privacy uses common wrappers',()=>{
- const native={View:'View',Text:'Text',Pressable:'Pressable'};
+ const native={View:'View',Text:'Text',Pressable:'Pressable',usePresentation:()=>({light:false})};
  const h=seam(read('src/design/CommitmentCalendar.tsx'),{'./components':{Card:'Card',List:'List',ListRow:'ListRow',EmptyState:'EmptyState'},'./nativeTheme':native,'./PocketIcons':{Icon:'Icon'},'./pocketAppearance':palette,'./carouselGeometry':pagination,'./commitmentCalendar':calendar,'./dateSelectors':dateLabels,'../domain/dates':dates,'../domain/money':money,'../domain/calendar':civilCalendar});
- const edits=[],props={rows,day:'2026-12-31',month:'2027-01',onMonth:v=>{props.month=v},onEdit:d=>edits.push(d),saving:false};
+ const edits=[],props={rows,forecastRows:rows,data:emptyData(),day:'2026-12-31',month:'2027-01',onMonth:v=>{props.month=v},onEdit:d=>edits.push(d),saving:false};
  const render=()=>h.render(h.mod.CommitmentCalendar,props),findButton=label=>h.all('Pressable').find(n=>n.props.accessibilityLabel===label);
  render();assert.equal(h.all('Card')[0].props.title,'Échéances');assert.ok(h.text('65,89 €'));assert.equal(h.all('ListRow').length,2);
  const selected=h.all('Pressable').find(n=>n.props.accessibilityState?.selected);assert.match(selected.props.accessibilityLabel,/11 janvier 2027 · 2 échéances/);
@@ -84,10 +87,10 @@ test('Actual AnalysisCycles controller synchronizes available months, retains re
  const cycles={accountId:'a',currentId:'2027-01',pages:[{id:'2026-12'},{id:'2027-01'}]};
  const state=[];let i=0,tree;
  const React={Fragment:'Fragment',createElement:(type,props,...children)=>({type,props:props??{},children}),useState(initial){const n=i++;if(!(n in state))state[n]=initial;return [state[n],v=>state[n]=typeof v==='function'?v(state[n]):v]},useMemo(fn){return fn()},useEffect(){}};
- const bindings={React,useMemo:React.useMemo,useState:React.useState,useEffect:React.useEffect,cyclePages:()=>cycles,monthKeyOf:dates.monthKeyOf,CycleSummary:'CycleSummary',CommitmentCalendar:'CommitmentCalendar',PocketEditor:'PocketEditor'};
+ const bindings={React,useMemo:React.useMemo,useState:React.useState,useEffect:React.useEffect,cyclePages:()=>cycles,monthKeyOf:dates.monthKeyOf,CycleSummary:'CycleSummary',CommitmentCalendar:'CommitmentCalendar',PocketEditor:'PocketEditor',FlowEditor:'FlowEditor',FlowOccurrence:'FlowOccurrence',LegacyPlanSheet:'LegacyPlanSheet',BottomSheet:'BottomSheet',Text:'Text',s:{},generateOccurrences,linkedForecastTransactions};
  const code=ts.transpileModule(actual,{compilerOptions:{jsx:ts.JsxEmit.React,module:ts.ModuleKind.CommonJS}}).outputText;
  const component=new Function(...Object.keys(bindings),code+'\nreturn AnalysisCycles;')(...Object.values(bindings));
- const props={data:{},day:'2026-12-31',prefs:{},projection:{},portfolio:{},rows,save:()=>{throw Error('opening calendar never writes')},saving:false};
+ const props={data:emptyData(),day:'2026-12-31',prefs:{},projection:{},portfolio:{rows},rows,save:()=>{throw Error('opening calendar never writes')},saving:false};
  const flatten=n=>Array.isArray(n)?n.flatMap(flatten):n&&typeof n==='object'?[n,...flatten(n.children)]:[];
  const render=()=>{i=0;tree=flatten(component(props));},find=type=>tree.find(n=>n.type===type);
  render();assert.equal(find('CommitmentCalendar').props.month,'2027-01');assert.equal(find('CycleSummary').props.selected,'2027-01');
@@ -98,4 +101,71 @@ test('Actual AnalysisCycles controller synchronizes available months, retains re
  find('CycleSummary').props.onPick('2027-01');render();assert.equal(find('CommitmentCalendar').props.month,'2027-01');
  find('CommitmentCalendar').props.onEdit(calendar.calendarDues(rows,'2027-01')[1]);render();assert.equal(find('PocketEditor').props.row.account.id,'b');assert.equal(find('PocketEditor').props.pocket.id,'internet');
  find('PocketEditor').props.close();render();assert.equal(find('PocketEditor'),undefined);
+});
+
+const makeFlow=(id,accountId,label,kind,amountCents,startDate,options={})=>({id,accountId,label,kind,amountCents,startDate,intervalMonths:1,...options});
+const expense=makeFlow('flow-expense','a','Ulys','expense',-1600,'2027-01-11',{intervalMonths:2,activeMonths:[1,3],endDate:'2027-05-11'});
+const income=makeFlow('flow-income','b','Prime','income',5000,'2027-01-11',{endDate:'2027-01-11'});
+const legacy=makeFlow('old-plan','b','Ancienne charge','expense',-800,'2027-01-12',{endDate:'2027-01-12'});
+const annual=makeFlow('flow-annual','a','Annuel daté','expense',-4000,'2027-02-28',{dayOfMonth:29,intervalMonths:12});
+const forecastData=()=>({...emptyData(),recurring:[expense,income,legacy,annual,
+ makeFlow('flow-pocket','b','Doublon Internet','expense',-3000,'2027-01-11',{pocketId:'internet'}),
+ makeFlow('salary-derived','a','Paie non explicite','income',200000,'2027-01-11'),
+ makeFlow('flow-transfer','a','Transfert','transfer',200000,'2027-01-11'),
+ makeFlow('flow-archived','other','Hors compte','income',1234,'2027-01-11')],salary:{accountId:'a',monthlyCents:200000}});
+
+test('Calendar merges explicit dated income and expense across accounts, recurrence, legacy and annual leap anchors without inventing payroll or double-counting pocket plans',()=>{
+ const data=forecastData(),before=structuredClone(data),jan=calendar.calendarEntries(rows,rows,data,'2027-01','2026-12-31');
+ assert.deepEqual(jan.map(d=>[d.kind,d.date,d.accountId,d.amountCents]),[['pocket','2027-01-11','a',3589],['pocket','2027-01-11','b',3000],['forecast','2027-01-11','b',5000],['forecast','2027-01-11','a',-1600],['forecast','2027-01-12','b',-800]]);
+ assert.equal(new Set(jan.map(d=>d.id)).size,jan.length);
+ assert.deepEqual(calendar.calendarTotals(jan.filter(d=>d.date==='2027-01-11')),{income:5000,expense:8189,hasForecast:true,hasIncome:true,hasExpense:true});
+ assert.equal(calendar.calendarForecastDues(rows,data,'2027-02','2026-12-31').filter(d=>d.plan.id===expense.id).length,0);
+ assert.equal(calendar.calendarForecastDues(rows,data,'2027-03','2026-12-31').find(d=>d.plan.id===expense.id).amountCents,-1600);
+ assert.equal(calendar.calendarForecastDues(rows,data,'2027-05','2026-12-31').filter(d=>d.plan.id===expense.id).length,0); // May inactive
+ assert.equal(calendar.calendarForecastDues(rows,data,'2028-02','2026-12-31').find(d=>d.plan.id===annual.id).date,'2028-02-29');
+ assert.deepEqual(data,before);
+});
+
+test('A dated occurrence linked to a real transaction appears once on its configured date; ignored historic-only or unmatched transactions do not mark it settled',()=>{
+ const data=forecastData(),transaction={id:'tx-one',accountId:'a',date:'2027-01-13',label:'Ulys',amountCents:-1600,status:'booked',source:'bank',pocketAssignments:[],forecastOccurrenceId:'flow-expense@2027-01-11'};
+ data.transactions=[transaction,{...transaction,id:'tx-two',forecastOccurrenceId:undefined}];
+ const entries=calendar.calendarEntries(rows,rows,data,'2027-01','2027-01-20');
+ const linked=entries.filter(d=>d.kind==='forecast'&&d.plan.id===expense.id);
+ assert.equal(linked.length,1);assert.equal(linked[0].date,'2027-01-11');assert.equal(linked[0].settled,true);
+ assert.equal(calendar.calendarForecastDues(rows,{...data,bankHistoryOnlyIds:['tx-one']},'2027-01','2027-01-20').find(d=>d.plan.id===expense.id).settled,false);
+ assert.equal(calendar.calendarForecastDues(rows,data,'2027-01','2027-01-10').find(d=>d.plan.id===expense.id).settled,false);
+ assert.equal(calendar.calendarEntries(rows,rows,data,'2027-01','2027-01-20').some(d=>d.date==='2027-01-13'),false);
+});
+
+test('Mixed calendar card: four colored markers including two forecasts, independent inflow/outflow labels, amounts and exact account/occurrence edit callbacks',()=>{
+ const native={View:'View',Text:'Text',Pressable:'Pressable',usePresentation:()=>({light:false})};
+ const h=seam(read('src/design/CommitmentCalendar.tsx'),{'./components':{Card:'Card',List:'List',ListRow:'ListRow',EmptyState:'EmptyState'},'./nativeTheme':native,'./PocketIcons':{Icon:'Icon'},'./pocketAppearance':palette,'./carouselGeometry':pagination,'./commitmentCalendar':calendar,'./dateSelectors':dateLabels,'../domain/dates':dates,'../domain/money':money,'../domain/calendar':civilCalendar});
+ const edits=[],props={rows,forecastRows:rows,data:forecastData(),day:'2026-12-31',month:'2027-01',onMonth:v=>{props.month=v},onEdit:d=>edits.push(d),saving:false};
+ h.render(h.mod.CommitmentCalendar,props);
+ assert.ok(h.text('Entrées : 50,00 €'));assert.ok(h.text('Sorties : 81,89 €'));assert.equal(h.all('ListRow').length,4);
+ assert.match(h.all('Pressable').find(n=>n.props.accessibilityState?.selected).props.accessibilityLabel,/11 janvier 2027 · 4 échéances/);
+ const markers=h.all('View').filter(n=>n.props.style?.width===5);assert.ok(markers.some(n=>n.props.style.backgroundColor==='#34d399'));assert.ok(markers.some(n=>n.props.style.backgroundColor==='#f87171'));
+ const row=h.all('ListRow').find(n=>n.props.accessibilityLabel.includes('Prime'));row.props.onPress();assert.equal(edits[0].accountId,'b');assert.equal(edits[0].occurrence.id,'flow-income@2027-01-11');
+ const masked=maskMoneyText(row.props.accessibilityLabel);assert.match(masked,/Prime · Compte B · Revenu · Prévue/);assert.doesNotMatch(masked,/50,00/);
+});
+
+test('Actual AnalysisCycles route opens selected forecast editor, protects linked series and reuses the legacy plan sheet',()=>{
+ const source=read('JalonDeux.tsx'),actual=source.slice(source.indexOf('function AnalysisCycles'),source.indexOf('function CycleSummary'));
+ const cycles={accountId:'a',currentId:'2027-01',pages:[{id:'2027-01'}]};
+ const state=[];let i=0,tree;
+ const React={Fragment:'Fragment',createElement:(type,props,...children)=>({type,props:props??{},children}),useState(initial){const n=i++;if(!(n in state))state[n]=initial;return [state[n],v=>state[n]=typeof v==='function'?v(state[n]):v]},useMemo(fn){return fn()},useEffect(){}};
+ const bindings={React,useMemo:React.useMemo,useState:React.useState,useEffect:React.useEffect,cyclePages:()=>cycles,monthKeyOf:dates.monthKeyOf,CycleSummary:'CycleSummary',CommitmentCalendar:'CommitmentCalendar',PocketEditor:'PocketEditor',FlowEditor:'FlowEditor',FlowOccurrence:'FlowOccurrence',LegacyPlanSheet:'LegacyPlanSheet',BottomSheet:'BottomSheet',Text:'Text',s:{},generateOccurrences,linkedForecastTransactions};
+ const code=ts.transpileModule(actual,{compilerOptions:{jsx:ts.JsxEmit.React,module:ts.ModuleKind.CommonJS}}).outputText;
+ const component=new Function(...Object.keys(bindings),code+'\nreturn AnalysisCycles;')(...Object.values(bindings));
+ const data=forecastData(),props={data,day:'2027-01-20',prefs:{},projection:{},portfolio:{rows},rows,save:()=>{throw Error('opening calendar never writes')},saving:false};
+ const flatten=n=>Array.isArray(n)?n.flatMap(flatten):n&&typeof n==='object'?[n,...flatten(n.children)]:[];
+ const render=()=>{i=0;tree=flatten(component(props));},find=type=>tree.find(n=>n.type===type);
+ render();
+ const events=()=>calendar.calendarEntries(rows,rows,props.data,'2027-01',props.day);
+ const select=id=>{find('CommitmentCalendar').props.onEdit(events().find(d=>d.kind==='forecast'&&d.plan.id===id));render()};
+ select(income.id);assert.equal(find('FlowEditor').props.existing.accountId,'b');assert.equal(find('FlowEditor').props.selectedOccurrence.id,'flow-income@2027-01-11');
+ find('FlowEditor').props.close();render();assert.equal(find('FlowEditor'),undefined);
+ props.data={...data,transactions:[{id:'booked',accountId:'a',date:'2027-01-11',label:'Ulys',amountCents:-1600,status:'booked',source:'bank',pocketAssignments:[],forecastOccurrenceId:'flow-expense@2027-01-11'}]};
+ select(expense.id);assert.equal(find('FlowEditor'),undefined);assert.equal(find('FlowOccurrence').props.o.id,'flow-expense@2027-01-11');
+ find('BottomSheet').props.close();render();select(legacy.id);assert.equal(find('LegacyPlanSheet').props.account,'b');assert.equal(find('LegacyPlanSheet').props.id,legacy.id);
 });

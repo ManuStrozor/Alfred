@@ -1,10 +1,12 @@
 import React,{useMemo,useState} from 'react';
 import {Card,List,ListRow,EmptyState} from './components';
-import {View,Text,Pressable} from './nativeTheme';
+import {View,Text,Pressable,usePresentation} from './nativeTheme';
 import {Icon} from './PocketIcons';
 import {pocketColor,pocketSymbol} from './pocketAppearance';
 import {PAGINATION_DOT,PAGINATION_STEP} from './carouselGeometry';
-import {calendarDues,calendarGrid,defaultCalendarDate,dueTotal,duesByDate,validCalendarMonth,type CalendarAccount,type PocketDue} from './commitmentCalendar';
+import {calendarEntries,calendarGrid,defaultCalendarDate,calendarTotals,duesByDate,validCalendarMonth,type CalendarAccount,type CalendarDue} from './commitmentCalendar';
+import type {AlfredData} from '../data/repositories';
+import type {BudgetProjection} from '../data/bankPending';
 import {monthText,months} from './dateSelectors';
 import {addMonths} from '../domain/dates';
 import {formatEUR} from '../domain/money';
@@ -16,10 +18,11 @@ const arrow={width:44,minHeight:44,alignItems:'center' as const,justifyContent:'
 function humanDate(date:string){return weekNames[new Date(date+'T00:00:00Z').getUTCDay()]+' '+Number(date.slice(8))+' '+months[Number(date.slice(5,7))-1]!.toLowerCase()+' '+date.slice(0,4);}
 /** Month pagination is independent of account pagination. Twelve stationary
  * markers identify the month of the displayed year; arrows cross years. */
-export function CommitmentCalendar({rows,day,month,onMonth,onEdit,saving=false}:{rows:readonly CalendarAccount[];day:string;month:string;onMonth:(month:string)=>void;onEdit:(due:PocketDue)=>void;saving?:boolean}){
- const dues=useMemo(()=>calendarDues(rows,month),[rows,month]),grid=useMemo(()=>calendarGrid(month),[month]),byDate=useMemo(()=>duesByDate(dues),[dues]);
+export function CommitmentCalendar({rows,forecastRows,data,projection,day,month,onMonth,onEdit,saving=false}:{rows:readonly CalendarAccount[];forecastRows:readonly CalendarAccount[];data:AlfredData;projection?:BudgetProjection;day:string;month:string;onMonth:(month:string)=>void;onEdit:(due:CalendarDue)=>void;saving?:boolean}){
+ const {light}=usePresentation(),dues=useMemo(()=>calendarEntries(rows,forecastRows,data,month,day,projection),[rows,forecastRows,data,month,day,projection]),grid=useMemo(()=>calendarGrid(month),[month]),byDate=useMemo(()=>duesByDate(dues),[dues]);
+ const color=(d:CalendarDue)=>d.kind==='pocket'?pocketColor(d.pocket):d.plan.kind==='income'?(light?'#047857':'#34d399'):(light?'#b91c1c':'#f87171');
  const [selection,setSelection]=useState<{month:string;date:string}|null>(null);
- const selected=selection?.month===month?selection.date:defaultCalendarDate(month,day,dues),items=byDate.get(selected)??[];
+ const selected=selection?.month===month?selection.date:defaultCalendarDate(month,day,dues),items=byDate.get(selected)??[],totals=calendarTotals(items);
  const prev=addMonths(month,-1),next=addMonths(month,1),monthIndex=Number(month.slice(5))-1;
  const pickMonth=(nextMonth:string)=>{if(validCalendarMonth(nextMonth)){setSelection(null);onMonth(nextMonth);}};
  return <Card title="Échéances">
@@ -35,15 +38,23 @@ export function CommitmentCalendar({rows,day,month,onMonth,onEdit,saving=false}:
      disabled={!cell.inMonth} onPress={()=>setSelection({month,date:cell.date})}
      style={{flex:1,minWidth:0,minHeight:44,borderRadius:9,borderWidth:active?1.5:1,borderColor:active?'#818cf8':'transparent',backgroundColor:active?'#292843':'transparent',alignItems:'center',justifyContent:'center',paddingVertical:4,gap:3}}>
     <Text style={{fontWeight:active?'700':'500',color:cell.inMonth?'#ebebf4':'#64647d'}}>{Number(cell.date.slice(8))}</Text>
-    <View accessible={false} importantForAccessibility="no-hide-descendants" style={{minHeight:6,flexDirection:'row',alignItems:'center',justifyContent:'center',gap:2,flexWrap:'wrap',maxWidth:'100%'}}>{due.map(d=><View key={d.id} style={{width:5,height:5,borderRadius:3,backgroundColor:pocketColor(d.pocket)}}/>)}</View>
+    <View accessible={false} importantForAccessibility="no-hide-descendants" style={{minHeight:6,flexDirection:'row',alignItems:'center',justifyContent:'center',gap:2,flexWrap:'wrap',maxWidth:'100%'}}>{due.map(d=><View key={d.id} style={{width:5,height:5,borderRadius:3,backgroundColor:color(d)}}/>)}</View>
    </Pressable>;
   })}</View>)}</View>
-  <View style={{flexDirection:'row',alignItems:'center',gap:8,marginTop:6,flexWrap:'wrap'}}><Text accessibilityRole="header" style={{flex:1,fontWeight:'700',textTransform:'capitalize'}}>{humanDate(selected)}</Text><Text style={{fontWeight:'700',fontSize:18,fontVariant:['tabular-nums']}}>{formatEUR(dueTotal(items))}</Text></View>
-  <List>{items.length?items.map(d=><ListRow key={d.id} disabled={saving} accessibilityLabel={'Modifier '+d.pocket.name+' · '+d.accountName+' · '+frequencies[d.frequency]+' · '+formatEUR(d.amountCents)} onPress={()=>onEdit(d)}>
-   <View accessible={false} style={{width:42,height:42,borderRadius:10,alignItems:'center',justifyContent:'center',backgroundColor:'#222238',borderColor:pocketColor(d.pocket),borderWidth:1}}><Icon name={pocketSymbol(d.pocket)} color={pocketColor(d.pocket)}/></View>
-   <View style={{flex:1,minWidth:0}}><Text style={{fontWeight:'700'}}>{d.pocket.name}</Text><Text style={{color:'#b0b0c2',fontSize:12}}>{d.accountName} · {frequencies[d.frequency]}</Text></View>
-   <Text style={{fontWeight:'700'}}>{formatEUR(d.amountCents)}</Text><Text style={{color:'#b0b0c2'}}>›</Text>
-  </ListRow>):<EmptyState>Aucune échéance ce jour.</EmptyState>}</List>
-  <Text style={{fontSize:12,color:'#b0b0c2'}}>Dates et tarifs configurés, non état des paiements.</Text>
+  <View style={{flexDirection:'row',alignItems:'center',gap:8,marginTop:6,flexWrap:'wrap'}}><Text accessibilityRole="header" style={{flex:1,fontWeight:'700',textTransform:'capitalize'}}>{humanDate(selected)}</Text>
+   {totals.hasIncome?<View style={{alignItems:'flex-end'}}><Text style={{fontWeight:'700',color:'#34d399'}}>Entrées : {formatEUR(totals.income)}</Text>{totals.hasExpense&&<Text style={{fontWeight:'700'}}>Sorties : {formatEUR(totals.expense)}</Text>}</View>:<Text style={{fontWeight:'700',fontSize:18,fontVariant:['tabular-nums']}}>{totals.hasForecast?'Sorties : ':''}{formatEUR(totals.expense)}</Text>}
+  </View>
+  <List>{items.length?items.map(d=>{
+   const name=d.kind==='pocket'?d.pocket.name:d.plan.label;
+   const descriptor=d.kind==='pocket'?frequencies[d.frequency]:(d.plan.kind==='income'?'Revenu':'Dépense')+' · '+(d.settled?'Rapprochée':d.date<day?'En retard':'Prévue');
+   const amount=d.kind==='forecast'&&d.plan.kind==='income'?'+'+formatEUR(d.amountCents):formatEUR(d.amountCents);
+   const icon=d.kind==='pocket'?pocketSymbol(d.pocket):d.plan.kind==='income'?'coins':'receipt';
+   return <ListRow key={d.id} disabled={saving} accessibilityLabel={(d.kind==='forecast'&&d.settled?'Consulter ':'Modifier ')+name+' · '+d.accountName+' · '+descriptor+' · '+amount} onPress={()=>onEdit(d)}>
+    <View accessible={false} style={{width:42,height:42,borderRadius:10,alignItems:'center',justifyContent:'center',backgroundColor:'#222238',borderColor:color(d),borderWidth:1}}><Icon name={icon} color={color(d)}/></View>
+    <View style={{flex:1,minWidth:0}}><Text style={{fontWeight:'700'}}>{name}</Text><Text style={{color:'#b0b0c2',fontSize:12}}>{d.accountName} · {descriptor}</Text></View>
+    <Text style={{fontWeight:'700',color:d.kind==='forecast'?color(d):undefined}}>{amount}</Text><Text style={{color:'#b0b0c2'}}>›</Text>
+   </ListRow>;
+  }):<EmptyState>Aucune échéance ce jour.</EmptyState>}</List>
+  <Text style={{fontSize:12,color:'#b0b0c2'}}>Dates et tarifs configurés ; rapprochements indiqués pour les prévisions.</Text>
  </Card>;
 }
