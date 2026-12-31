@@ -8,7 +8,7 @@ Un comptable personnel supervisé : Alfred possède les données locales et prod
 
 ## Qualité continue
 
-La consolidation 0.15.1 et les corrections suivantes sont livrées ou candidates selon [l'état vérifié](etat-actuel.md). Maintenir une intégration responsable, tests synthétiques et contre-vérification selon les [critères qualité](livraison.md#critères-avant-livraison). Corriger les défauts sur preuves, préserver les données, séparer développement, déploiement et signature.
+Les consolidations et corrections 0.15.x sont livrées ou candidates selon [l'état vérifié](etat-actuel.md). Maintenir une intégration responsable, tests synthétiques et contre-vérification selon les [critères qualité](livraison.md#critères-avant-livraison). Corriger les défauts sur preuves, préserver les données, séparer développement, déploiement et signature.
 
 ## 0.16 — automatisations proposées (non Go)
 

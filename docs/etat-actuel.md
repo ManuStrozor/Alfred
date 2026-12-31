@@ -12,6 +12,10 @@ Dernière vérification : **31 décembre 2026**. Cette fiche est l’unique tabl
 | Relais dédié ChatGPT | V2 consolidé **0.15.1**, déployé le 31/12 ; version Cloudflare `e420a47d-aae1-4716-88ab-890f53681bb8`. [Run commun de déploiement des Workers](https://github.com/ManuStrozor/Alfred/actions/runs/52933598071). |
 | Site/plugin privé | V6 déployé le 31/12, même projet, URL, accès propriétaire et stockage. Source Site `abe61bc55961e26af9842c8beefbd32b1a7a6993`. |
 
+## Candidat Android 0.15.6 (non signé)
+
+Version 0.15.6, code 82 : calendrier des échéances configurées dans Analyse et prévisionnel indépendant par cycle (disponible courant réel ; cycles suivants sans report de disponibilités). Le calcul cumulatif de trésorerie existant reste disponible pour ses autres usages. Aucun changement de schéma, Worker, relais, Site ou protocole MCP. Validation locale synthétique : 433 tests mobile, 42 banque/adaptateur, 8 relais, 21 Site (504 Node au total), 4 Python, typage TypeScript, 3 Workerd et 3 vecteurs Java natifs. Expo prebuild réussi, versionCode 82 et manifeste identique à 0.15.5 ; sources natives générées conformes. Revue puis compilation/signature officielle et essai sur téléphone restent à effectuer.
+
 ## Android 0.15.5
 
 Version 0.15.5, code 81 ; correction de la référence de rythme sur les comptes secondaires et panneau Jour/Semaine allégé (nom, confort, choix de rythme, avertissements utiles). Le compte de paie conserve sa logique ; engagements 0.15.4, protocole MCP et services inchangés. Validation locale synthétique : 418 tests mobile, 42 banque/adaptateur, 8 relais, 21 Site (489 Node au total), 4 Python, typage TypeScript, 3 Workerd et 3 vecteurs Java natifs. Expo prebuild réussi ; manifeste identique à 0.15.4, code 81. Revue indépendante : 8 tests ciblés réussis et 15 blobs identiques à l’arbre validé. Compilation officielle et signature réussies ; essai sur téléphone confirmé par Manu le 31/12.
@@ -59,4 +63,4 @@ Version 0.15.5, code 81 ; correction de la référence de rythme sur les comptes
 
 ## Suite
 
-La 0.15.5 est validée par Manu. La 0.16 (automatisations) reste prospective, sans lancement autorisé. Nettoyer les branches obsolètes après vérification des références conservées et accord du propriétaire. Les nouvelles fonctionnalités de la [feuille de route](roadmap.md) restent hors périmètre. La présente fiche est un état documenté, pas une preuve d’absence de bug.
+La 0.15.5 est validée par Manu. Revoir la candidate 0.15.6, puis compilation et signature selon la procédure. La 0.16 (automatisations) reste prospective, sans lancement autorisé. Nettoyer les branches obsolètes après vérification des références conservées et accord du propriétaire. Les nouvelles fonctionnalités de la [feuille de route](roadmap.md) restent hors périmètre. La présente fiche est un état documenté, pas une preuve d’absence de bug.

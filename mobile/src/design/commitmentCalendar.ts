@@ -1,0 +1,53 @@
+import type {Account,Pocket} from '../domain/types.ts';
+import {addDays,monthEnd,monthKeyOf,isCivilDate} from '../domain/dates.ts';
+import {nextBoundary,validRule} from '../domain/calendar.ts';
+import {commitmentOccurrences} from '../domain/commitments.ts';
+import {assertCents} from '../domain/money.ts';
+import {civilMonthGrid,validMonth} from './dateSelectors.ts';
+
+export type CalendarAccount={account:Pick<Account,'id'|'name'|'openingDate'>;view:{pockets:readonly Pocket[]}};
+export type PocketDue={id:string;date:string;amountCents:number;accountId:string;accountName:string;pocket:Pocket;frequency:'weekly'|'monthly'|'yearly'};
+
+export const validCalendarMonth=(month:string)=>validMonth(month)&&month>='1900-01'&&month<='2199-12';
+/** Read-only display of configured occurrences, not a balance, a settlement
+ * status or historical ledger. Dated legacy rules use their known activation;
+ * undated pockets and goals cannot manufacture calendar events. */
+export function calendarDues(rows:readonly CalendarAccount[],month:string):PocketDue[]{
+ if(!validCalendarMonth(month))return [];
+ const first=month+'-01',last=monthEnd(month),out:PocketDue[]=[];
+ for(const {account,view} of rows){
+  const from=account.openingDate>first?account.openingDate:first;
+  if(from>last)continue;
+  for(const pocket of view.pockets){
+   if(pocket.archivedAt||pocket.budgetFrequency==='goal')continue;
+   const add=(date:string,amountCents:number,frequency:PocketDue['frequency'])=>{out.push({id:JSON.stringify([account.id,pocket.id,date]),date,amountCents,accountId:account.id,accountName:account.name,pocket,frequency});};
+   const c=pocket.commitment;
+   const legacy=c?c.legacy:pocket;
+   const since=c?(c.since??c.rates[0]!.from):undefined;
+   // An older rule is only known before activation, not concurrently with
+   // the dated commitment. No monthly date can be inferred from its budget.
+   const legacyEnd=since&&since<=last?addDays(since,-1):last;
+   if(legacy?.schedule&&legacy.budgetFrequency&&validRule(legacy.schedule.rule,legacy.budgetFrequency)&&Number.isSafeInteger(legacy.budgetCents)&&legacy.budgetCents!>=0&&from<=legacyEnd){
+    for(let due=nextBoundary(legacy.schedule,addDays(from,-1));due<=legacyEnd;due=nextBoundary(legacy.schedule,due)){
+     add(due,legacy.budgetCents!,legacy.budgetFrequency as 'weekly'|'yearly');
+    }
+   }
+   if(c){const start=since&&since>from?since:from;for(const due of commitmentOccurrences(c,start,last))add(due.date,due.amountCents,c.frequency);}
+  }
+ }
+ return out.sort((a,b)=>a.date.localeCompare(b.date)||a.pocket.name.localeCompare(b.pocket.name,'fr')||a.accountName.localeCompare(b.accountName,'fr')||a.id.localeCompare(b.id));
+}
+export function duesByDate(dues:readonly PocketDue[]){
+ const days=new Map<string,PocketDue[]>();for(const due of dues){const list=days.get(due.date);if(list)list.push(due);else days.set(due.date,[due]);}return days;
+}
+export function calendarGrid(month:string){
+ if(!validCalendarMonth(month))return [];
+ const cells=civilMonthGrid(month),firstIndex=cells.findIndex(Boolean);
+ return cells.map((date,i)=>({date:date??addDays(month+'-01',i-firstIndex),inMonth:date!==null}));
+}
+export function defaultCalendarDate(month:string,day:string,dues:readonly PocketDue[]){
+ if(!validCalendarMonth(month))return '';
+ if(isCivilDate(day)&&monthKeyOf(day)===month)return day;
+ return dues.find(d=>monthKeyOf(d.date)===month)?.date??month+'-01';
+}
+export const dueTotal=(dues:readonly PocketDue[])=>dues.reduce((sum,d)=>assertCents(sum+d.amountCents),0);

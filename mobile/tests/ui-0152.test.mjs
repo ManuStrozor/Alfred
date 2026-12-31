@@ -61,7 +61,7 @@ test('real Android screen wires cycle and account carousels separately with a co
  assert.doesNotMatch(j,/__all__|scopeId\(|all:true/);
  assert.match(j,/const accountProps=\{rows,selected:scope,sync:pageSync/);
  assert.match(j,/rows=\{visibleBudgetRows\} selected=\{homeScope\} sync=\{pageSync\}/);
- assert.match(summary,/<PaginatedCard title="Synthèse du cycle" scopes=\{scopes\} initialId=\{cycles.currentId\} pageNoun="Cycle"/);
+ assert.match(summary,/<PaginatedCard title="Synthèse du cycle" scopes=\{scopes\} initialId=\{selected\?\?cycles.currentId\} onPick=\{onPick\} pageNoun="Cycle"/);
  assert.doesNotMatch(summary,/sync=|save\(|confirmMonthly\(|reprovision/);
  assert.match(summary,/current&&<View style=\{s.row\}><Text>Dépenses prévues réservées/);
  assert.match(summary,/monthlyAnalysis\(data,month,account,day/);

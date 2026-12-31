@@ -12,6 +12,8 @@ import {carouselIndex} from './src/design/carouselGeometry';
 import {NavigationTabs,useNavigationVisibility} from './src/design/NavigationTabs';
 import {DisplaySettingsPanel} from './src/design/DisplaySettingsPanel';
 import {CommitmentSettings} from './src/design/CommitmentEditor';
+import {CommitmentCalendar} from './src/design/CommitmentCalendar';
+import {type PocketDue} from './src/design/commitmentCalendar';
 import {commitmentRate,nextCommitmentDue,commitmentSettlementReview} from './src/data/commitments';
 import {rhythmThresholdEdit,comfortThresholdEdit} from './src/design/thresholdSettings';
 import {Selector} from './src/design/Selectors';
@@ -32,7 +34,7 @@ import {createBudgetProjection,pendingDisplay,pendingTransaction,effectivePendin
 import {candidateMatches,observationGapLabel,type ReconcileSlot} from './src/data/bankReconcile';
 import {PullSurface} from './src/design/PullSurface';
 import {PullLoader} from './src/design/PullLoader';
-import {extras,saveCashflow,setCashflowBudgetRule,eraseCashflow,stopCashflow,linkedFlow,linkedForecastTransactions,matchingCashflowCredits,linkCashflow,recordManualCredit,eraseManualCredit,editManualOperation,portfolioOutlook,monthlyAnalysis} from './src/data/parity';
+import {extras,saveCashflow,setCashflowBudgetRule,eraseCashflow,stopCashflow,linkedFlow,linkedForecastTransactions,matchingCashflowCredits,linkCashflow,recordManualCredit,eraseManualCredit,editManualOperation,cycleOutlook,monthlyAnalysis} from './src/data/parity';
 import {generateOccurrences} from './src/domain/forecast';
 import * as NavigationBar from 'expo-navigation-bar';
 import {accountDailyBudget,accountRhythm,saveAccountRhythm,accountComfortThresholds,saveAccountComfortThresholds,budgetRules,budgetPrefs,saveBudgetPrefs,saveSalaryConfiguration,pocketRulePreferences,confirmLinkedSalary,previewSalaryAssociation,paydayExpenseBoundary,eligibleSalaryCredit,estimatedPayday,rhythmRate,type BudgetRhythm,type BudgetPrefs,type PaydaySchedule,type BudgetRule} from './src/data/dailyBudget';
@@ -796,23 +798,40 @@ function PlannedFlows({data,rows,day,save,saving,prefs}:{data:AlfredData;rows:Ro
  {linked&&<><Text style={s.note}>Historique rapproché conservé.</Text>{f.kind==='expense'&&<><Link label={'Règle budgétaire : '+(f.budgetRule??'À classer')} disabled={saving} run={()=>showAlfredMessage('Règle budgétaire',f.label,[undefined,...budgetRules].map(rule=>({text:rule??'À classer',selected:f.budgetRule===rule,onPress:()=>{void save(r=>setCashflowBudgetRule(r,f.id,rule),'Règle actualisée.')}})))}/></>}</>}</BottomSheet>}
  </View>})}<Button label="Ajouter" disabled={saving||!rows.length} onPress={()=>setEdit('new')}/></List>;
 }
-function Outlook({data,save,saving,prefs,onPlans,account,forecast}:{data:AlfredData;save:Save;saving:boolean;prefs:BudgetPrefs;onPlans:()=>void;account:string|null;forecast:{projected:ReturnType<typeof portfolioOutlook>;error:string}}){
+function Outlook({data,save,saving,prefs,onPlans,account,forecast}:{data:AlfredData;save:Save;saving:boolean;prefs:BudgetPrefs;onPlans:()=>void;account:string|null;forecast:{projected:ReturnType<typeof cycleOutlook>;error:string}}){
  const [open,setOpen]=useState(''),[custom,setCustom]=useState(false),[horizon,setHorizon]=useState(String(prefs.forecastHorizonMonths));
  const n=Number(horizon),valid=/^\d+$/.test(horizon)&&n>=1&&n<=24;
- const projected=useMemo(()=>forecast.projected.map(m=>{const rows=account?m.rows.filter(r=>r.id===account):m.rows;return {...m,rows,available:rows.reduce((n,r)=>n+r.available,0)}}),[forecast.projected,account]),err=forecast.error;
+ const projected=useMemo(()=>forecast.projected.map(m=>{const rows=account?m.rows.filter(r=>r.id===account):m.rows;return {...m,rows,available:rows.reduce((n,r)=>n+r.available,0)}}),[forecast.projected,account]),err=forecast.error,missing=[...new Set(projected.flatMap(m=>m.rows.flatMap(r=>r.missingDates)))];
  return <List>{account&&!data.accounts.some(a=>a.id===account&&!a.excludedFromBudget&&!isSavingsAccount(a))&&<Text style={s.muted}>Ce compte est hors budget mensuel.</Text>}
- <Link label={'Horizon : '+prefs.forecastHorizonMonths+' mois'} disabled={saving} run={()=>{setHorizon(String(prefs.forecastHorizonMonths));setCustom(true)}}/>{custom&&<BottomSheet title="Horizon du prévisionnel" close={()=>setCustom(false)} dismissible={!saving}><View style={s.chips}>{[3,6,12,24].map(x=><Radio key={x} label={x+' m'} selected={x===n} disabled={saving} run={()=>setHorizon(String(x))}/>)}</View>
- <Field label="Nombre de mois (1–24)" numeric value={horizon} set={setHorizon}/><Button label="Appliquer" disabled={saving||!valid} onPress={async()=>{if(await save(r=>saveBudgetPrefs(r,{forecastHorizonMonths:n}),'Horizon enregistré.'))setCustom(false)}}/></BottomSheet>}
+ <Link label={'Horizon : '+prefs.forecastHorizonMonths+' cycles'} disabled={saving} run={()=>{setHorizon(String(prefs.forecastHorizonMonths));setCustom(true)}}/>{custom&&<BottomSheet title="Horizon du prévisionnel" close={()=>setCustom(false)} dismissible={!saving}><View style={s.chips}>{[3,6,12,24].map(x=><Radio key={x} label={x+' c'} selected={x===n} disabled={saving} run={()=>setHorizon(String(x))}/>)}</View>
+ <Field label="Nombre de cycles (1–24)" numeric value={horizon} set={setHorizon}/><Button label="Appliquer" disabled={saving||!valid} onPress={async()=>{if(await save(r=>saveBudgetPrefs(r,{forecastHorizonMonths:n}),'Horizon enregistré.'))setCustom(false)}}/></BottomSheet>}
+ <Text style={s.note}>Cycle en cours : disponible réel. Suivants : revenus prévus moins budgets, provisions et dépenses du cycle, sans report. Sans revenu prévu, seules les charges connues sont comptées.</Text>
+ {!!missing.length&&<Text accessibilityRole="alert" style={s.warn}>Dates manquantes : {missing.join(', ')}. Leur coût futur n’est pas estimé.</Text>}
  {!!projected.length&&<ForecastChart values={projected.map(m=>m.available)} light={!!prefs.lightTheme}/>}
- {projected.map(m=><View key={m.month} style={s.listItem}><ListRow accessibilityRole="button" accessibilityState={{expanded:open===m.month}} onPress={()=>setOpen(x=>x===m.month?'':m.month)}><Text style={{flex:1}}>{budgetMonthLabel(m.month+'-01',null)}</Text><Text style={[s.amount,m.available<0&&{color:'#f87171'}]}>{formatEUR(m.available)}</Text><Text>›</Text></ListRow>{open===m.month&&m.rows.map(r=><View key={r.id} style={s.row}><Text>{r.name}</Text><Text style={s.amount}>{formatEUR(r.available)}{r.extra?' · prév. '+formatEUR(r.extra):''}</Text></View>)}</View>)}
+ {projected.map(m=><View key={m.month} style={s.listItem}><ListRow accessibilityRole="button" accessibilityState={{expanded:open===m.month}} onPress={()=>setOpen(x=>x===m.month?'':m.month)}><View style={{flex:1,minWidth:0}}><Text>{budgetMonthLabel(m.month+'-01',null)}</Text>{m.current&&<Text style={s.muted}>Cycle en cours</Text>}</View><Text style={[s.amount,m.available<0&&{color:'#f87171'}]}>{formatEUR(m.available)}</Text><Text>›</Text></ListRow>{open===m.month&&<View style={{gap:6}}><Text style={s.muted}>{frenchDate(m.from)} → {frenchDate(m.day)}{m.estimated?' · estimé':''}</Text>{m.rows.map(r=><View key={r.id} style={{gap:4}}>{!account&&<Text>{r.name}</Text>}{r.income!==null&&<View style={s.row}><Text>Revenus prévus</Text><Text style={s.amount}>{formatEUR(r.income)}</Text></View>}{r.planned!==null&&<View style={s.row}><Text>Budgets et charges prévus</Text><Text style={s.amount}>{formatEUR(r.planned)}</Text></View>}{r.income===null&&<Text style={s.muted}>Disponible actuel après réserves</Text>}</View>)}</View>}</View>)}
  {!!err&&<Text style={s.warn}>{err}</Text>}
  <Link label="Gérer les revenus et dépenses prévus" run={onPlans}/></List>;
 }
-function CycleSummary({data,day,prefs,projection,portfolio}:{data:AlfredData;day:string;prefs:BudgetPrefs;projection:BudgetPresentationProjection;portfolio:ReturnType<typeof euroPortfolio>}){
+function AnalysisCycles({data,day,prefs,projection,portfolio,rows,save,saving}:{data:AlfredData;day:string;prefs:BudgetPrefs;projection:BudgetPresentationProjection;portfolio:ReturnType<typeof euroPortfolio>;rows:Row[];save:Save;saving:boolean}){
  const cycles=useMemo(()=>cyclePages(data,day,prefs.paydaySchedule,projection),[data,day,prefs.paydaySchedule,projection]);
+ const initial=cycles.currentId??monthKeyOf(day),[monthChoice,setMonth]=useState<string|null>(null),[cycleId,setCycleId]=useState<string|null>(null),[editor,setEditor]=useState<{accountId:string;pocketId:string}|null>(null);
+ const month=monthChoice??initial,chosenCycle=cycles.pages.some(p=>p.id===month)?month:cycles.pages.some(p=>p.id===cycleId)?cycleId:cycles.currentId;
+ const pickMonth=(value:string)=>{setMonth(value);setCycleId(cycles.pages.some(p=>p.id===value)?value:chosenCycle);};
+ const pickCycle=(value:string)=>{setCycleId(value);setMonth(value);};
+ const row=rows.find(r=>r.account.id===editor?.accountId),pocket=row?.view.pockets.find(p=>p.id===editor?.pocketId);
+ const close=()=>setEditor(null);
+ useEffect(()=>{if(editor&&(!row||!pocket))close();},[editor,row,pocket]);
+ const open=(due:PocketDue)=>setEditor({accountId:due.accountId,pocketId:due.pocket.id});
+ return <>
+  <CycleSummary data={data} day={day} prefs={prefs} projection={projection} portfolio={portfolio} cycles={cycles} selected={chosenCycle} onPick={pickCycle}/>
+  <CommitmentCalendar rows={rows} day={day} month={month} onMonth={pickMonth} onEdit={open} saving={saving}/>
+  {row&&pocket&&editor&&<PocketEditor key={row.account.id+':'+pocket.id} row={row} data={data} day={day} save={save} saving={saving} prefs={prefs} projection={projection} pocket={pocket} close={close} remove={async()=>{if(await save(r=>r.removeCreated('pocket',row.account.id,pocket.id),'Pochette supprimée, opérations conservées.'))close();}}/>}
+ </>;
+}
+function CycleSummary({data,day,prefs,projection,portfolio,cycles,selected,onPick}:{data:AlfredData;day:string;prefs:BudgetPrefs;projection:BudgetPresentationProjection;portfolio:ReturnType<typeof euroPortfolio>;cycles:ReturnType<typeof cyclePages>;selected:string|null;onPick:(id:string)=>void}){
  const account=cycles.accountId,scopes=cycles.pages.map(p=>({id:p.id,name:budgetMonthLabel(p.period.month+'-01',null)}));
  if(!account||!cycles.pages.length)return <Card title="Synthèse du cycle"><EmptyState>{cycles.message}</EmptyState></Card>;
- return <PaginatedCard title="Synthèse du cycle" scopes={scopes} initialId={cycles.currentId} pageNoun="Cycle" renderPage={id=>{const cycle=cycles.pages.find(p=>p.id===id);return cycle?<MonthlyAnalysis data={data} day={day} prefs={prefs} account={account} cycle={cycle} projection={projection} portfolio={portfolio}/>:null;}}/>;
+ return <PaginatedCard title="Synthèse du cycle" scopes={scopes} initialId={selected??cycles.currentId} onPick={onPick} pageNoun="Cycle" renderPage={id=>{const cycle=cycles.pages.find(p=>p.id===id);return cycle?<MonthlyAnalysis data={data} day={day} prefs={prefs} account={account} cycle={cycle} projection={projection} portfolio={portfolio}/>:null;}}/>;
 }
 function MonthlyAnalysis({data,day,prefs,account,cycle,projection,portfolio}:{data:AlfredData;day:string;prefs:BudgetPrefs;account:string;cycle:CyclePage;projection:BudgetPresentationProjection;portfolio:ReturnType<typeof euroPortfolio>}){
  const [by,setBy]=useState<'pockets'|'categories'|'rules'>('pockets');
@@ -1037,8 +1056,8 @@ function Screen() {
       {section==='chatgpt-connection'&&snapshot&&<ChatGptConnector snapshot={snapshot} saving={saving||pullRefreshing} publishRich={publishRichAccount} applyChange={applyRichChange}/>}
       {section==='settings'&&<><DisplaySettings profile={profile} saving={saving} save={save}/><Text style={[s.muted,{textAlign:'center'}]}>Alfred {Constants.nativeAppVersion??Constants.expoConfig?.version??''}</Text></>}
       {section==='plans'&&data&&<AccountCard title="Revenus et dépenses prévus" {...accountProps} renderPage={id=>{const filtered=rows.filter(r=>r.account.id===id);return <List><PlannedFlows key={id} data={data} rows={filtered} day={day} save={save} saving={saving} prefs={prefs}/><LegacyPlans data={data} rows={filtered} save={save} saving={saving}/></List>;}}/>}
-      {section==='forecast'&&data&&projection&&total&&<CycleSummary data={data} day={day} prefs={prefs} projection={projection} portfolio={total}/>}
-      {section==='forecast'&&data&&projection&&total&&complete&&<AccountCard title="Prévisionnel · disponible estimé" rows={budgetRows} selected={estimateScope} sync={pageSync} onPick={chooseScope} renderPage={id=><Outlook data={data} save={save} saving={saving} prefs={prefs} account={id} forecast={forecast} onPlans={()=>navigate('plans',id)}/>}/>}
+      {section==='forecast'&&data&&projection&&total&&<AnalysisCycles data={data} day={day} prefs={prefs} projection={projection} portfolio={total} rows={checkingRows} save={save} saving={saving}/>}
+      {section==='forecast'&&data&&projection&&total&&complete&&<AccountCard title="Prévisionnel · disponible par cycle" rows={budgetRows} selected={estimateScope} sync={pageSync} onPick={chooseScope} renderPage={id=><Outlook data={data} save={save} saving={saving} prefs={prefs} account={id} forecast={forecast} onPlans={()=>navigate('plans',id)}/>}/>}
       {section==='weather-settings'&&<WeatherSettings prefs={prefs} save={save} saving={saving} rows={budgetRows} selected={estimateScope} onPick={chooseScope} sync={pageSync}/>}
        {section==='budget-settings'&&data&&<><SalaryPanel rows={budgetRows} data={data} day={day} save={save} saving={saving} prefs={prefs}/><DailyGoalSettings prefs={prefs} save={save} saving={saving}/></>}
     </KeyboardScroll></PullSurface>

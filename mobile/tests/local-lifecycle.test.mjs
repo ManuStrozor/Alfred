@@ -110,7 +110,7 @@ test('actual Android entry publishes one composite snapshot and uses same lane f
  assert.match(panel,/localAccess\(r=>r\.claimBankRead\(a\.key\)\)/);
  assert.doesNotMatch(panel,/await repo\./);
  assert.match(screen,/forecastPresentation\(data,day,prefs\.forecastHorizonMonths,prefs\.paydaySchedule,projection\)/);
- const shared=readFileSync(new URL('../src/design/presentationProjection.ts',import.meta.url),'utf8');assert.match(shared,/portfolioOutlook\(data,day,count,schedule,projection\)/);
+ const shared=readFileSync(new URL('../src/design/presentationProjection.ts',import.meta.url),'utf8');assert.match(shared,/cycleOutlook\(data,day,count,schedule,projection\)/);
 });
 test('payday configuration updates future calendar estimates and confirmed reserves stay unchanged',async()=>{
  const x=await setup();try{let a;await x.apply(async r=>{a=await createTestAccount(r,'A',100000,d0);await r.setSalary({accountId:a,monthlyCents:100000})});await x.apply(r=>saveEnvelope(r,a,pocket('annual',12000,'yearly','A01-15'),d0,true));await x.apply(r=>saveGoal(r,a,{id:'goal',name:'Goal',target:30000,saved:0,step:10000,words:[]},d0,true));

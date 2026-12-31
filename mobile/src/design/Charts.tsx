@@ -88,7 +88,7 @@ export function ForecastChart({values,light}:{values:number[];light:boolean}){
  const low=Math.min(0,...values),high=Math.max(0,...values),span=high-low||1;
  const y=(v:number)=>110-100*(v-low)/span, px=(i:number)=>values.length===1?150:10+280*i/(values.length-1);
  const d=values.map((v,i)=>(i?'L':'M')+px(i)+' '+y(v)).join(' ');
- return <Svg width="100%" height={120} viewBox="0 0 300 120" accessibilityLabel="Évolution du disponible prévisionnel"><Line x1={10} x2={290} y1={y(0)} y2={y(0)} stroke={light?'#94a3b8':'#64647d'} strokeDasharray="4 4"/><Path d={d} stroke={light?'#4338ca':'#818cf8'} strokeWidth={2.5} fill="none" strokeLinecap="round" strokeLinejoin="round"/>{values.map((v,i)=><Circle key={i} cx={px(i)} cy={y(v)} r={3} fill={v<0?'#f87171':'#818cf8'}/>)}</Svg>;
+ return <Svg width="100%" height={120} viewBox="0 0 300 120" accessibilityLabel="Disponible estimé par cycle, sans report"><Line x1={10} x2={290} y1={y(0)} y2={y(0)} stroke={light?'#94a3b8':'#64647d'} strokeDasharray="4 4"/><Path d={d} stroke={light?'#4338ca':'#818cf8'} strokeWidth={2.5} fill="none" strokeLinecap="round" strokeLinejoin="round"/>{values.map((v,i)=><Circle key={i} cx={px(i)} cy={y(v)} r={3} fill={v<0?'#f87171':'#818cf8'}/>)}</Svg>;
 }
 export function Progress({amount,total,color}:{amount:number;total:number;color:string}){
  return <View style={s.progressTrack}><View style={[s.progressFill,{backgroundColor:amount>total?'#f87171':color,width:`${progressRatio(amount,total)*100}%`}]}/></View>;

@@ -58,7 +58,7 @@ test('tous les formulaires actifs distinguent montants explicites de taux et dur
  const financial=fields.filter(m=>/(?:\(\u20ac(?:\/jour)?\)|Montant en euros)/.test(m[1]));
  assert.equal(financial.length,10);assert.match(j,/<InlineAmount label="Montant \(€\)"/);
  for(const [,label,props] of financial)assert.match(props,/\bmonetary\b/,label);
- for(const [,label,props] of fields.filter(m=>/Nombre de mois|Taux annuel|\(%\)/.test(m[1])))assert.doesNotMatch(props,/\bmonetary\b/,label);
+ for(const [,label,props] of fields.filter(m=>/Nombre de (?:mois|cycles)|Taux annuel|\(%\)/.test(m[1])))assert.doesNotMatch(props,/\bmonetary\b/,label);
  assert.match(read('src/design/components.tsx'),/<TextInput monetary accessibilityLabel=\{summary\?label\+\x27 \(€\)\x27:label\}/);
  assert.match(read('src/design/components.tsx'),/monetary=\{monetary\} keyboardType=\{numeric/);
  const n=read('src/design/nativeTheme.tsx');

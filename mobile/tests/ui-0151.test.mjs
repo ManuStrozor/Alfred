@@ -9,7 +9,7 @@ import {createBudgetProjection,operationData} from '../src/data/bankPending.ts';
 import {suggestedMatches} from '../src/data/operationMatching.ts';
 import {accountDailyBudget,budgetPrefs} from '../src/data/dailyBudget.ts';
 import {budgetDistribution} from '../src/data/budgetDistribution.ts';
-import {portfolioOutlook} from '../src/data/parity.ts';
+import {cycleOutlook} from '../src/data/parity.ts';
 import {operationList} from '../src/design/operationList.ts';
 
 const day='2026-12-31',prefs=budgetPrefs(null);
@@ -77,7 +77,7 @@ test('dashboard rhythm and shared forecast reuse the financial engine without ch
  for(const id of ids)assert.deepEqual(metrics.get(id),accountDailyBudget(data,id,day,prefs.dailyGoalEuros*100,prefs.paydaySchedule,prefs.weatherThresholds,prefs.operationRules));
  assert.equal(metrics.has('C'),false);
  const forecast=forecastPresentation(data,day,3,prefs.paydaySchedule,projection);
- assert.equal(forecast.error,'');assert.deepEqual(forecast.projected,portfolioOutlook(data,day,3,prefs.paydaySchedule));
+ assert.equal(forecast.error,'');assert.deepEqual(forecast.projected,cycleOutlook(data,day,3,prefs.paydaySchedule));
  assert.deepEqual(data,before);
 });
 

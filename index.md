@@ -10,7 +10,7 @@
 | Objectif produit, automatisations 0.16 proposées et travaux non autorisés | [Feuille de route](docs/roadmap.md) |
 | Flux local et recalcul après mutation | [Actualisation locale](docs/actualisation-locale.md) |
 | SQLite, migrations et intégrité | [Données](docs/donnees.md) |
-| Budget entre paies, provisions, pochettes, prévisions, rythme | [Budget](docs/budget.md) |
+| Budget entre paies, provisions, pochettes, calendrier, prévisions, rythme | [Budget](docs/budget.md) |
 | Opérations, classement, identité, filtres et historique | [Opérations](docs/operations.md) |
 | Comptes, soldes, épargne | [Comptes](docs/comptes.md) |
 | Lecture AIS, consentements, erreurs et contrat RPC | [Banques](docs/banques.md) |

@@ -2,7 +2,7 @@ import type {AlfredData} from '../data/repositories.ts';
 import {operationData,effectivePending,pendingTransaction,type createBudgetProjection} from '../data/bankPending.ts';
 import {accountDailyBudget,type BudgetPrefs,type PaydaySchedule} from '../data/dailyBudget.ts';
 import {budgetDistribution} from '../data/budgetDistribution.ts';
-import {portfolioOutlook} from '../data/parity.ts';
+import {cycleOutlook} from '../data/parity.ts';
 import {operationList} from './operationList.ts';
 import {suggestedMatches,type OperationMatcher} from '../data/operationMatching.ts';
 import type {Transaction} from '../domain/types.ts';
@@ -39,7 +39,7 @@ export function recentPresentation(projection:BudgetPresentationProjection,ids:R
  return {pending,byAccount:operationsByAccount(operations)};
 }
 export function forecastPresentation(data:AlfredData,day:string,count:number,schedule:PaydaySchedule|undefined,projection:BudgetPresentationProjection){
- try{return {projected:portfolioOutlook(data,day,count,schedule,projection),error:''}}catch{return {projected:[],error:'Prévision indisponible.'}}
+ try{return {projected:cycleOutlook(data,day,count,schedule,projection),error:''}}catch{return {projected:[],error:'Prévision indisponible.'}}
 }
 
 /** Local memo for a single immutable snapshot and relevant preferences.
