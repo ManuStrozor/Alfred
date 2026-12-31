@@ -1,6 +1,6 @@
 # Sécurité, permissions et confidentialité
 
-> [0.14.2 : Connexion ChatGPT](chatgpt.md). Instantané agrégé volontaire (un compte, aucun identifiant ni libellé), fichier choisi via Android SAF, masquage actif = export bloqué. Aucun envoi automatique ni jeton de contournement de connexion ; Site privé, confirmation distincte, péremption/suppression. Le fichier reste à supprimer par le propriétaire si inutile.
+> [Connexion ChatGPT](chatgpt.md) : instantané v2 enrichi publié volontairement, scope choisi, noms/libellés optionnels, chiffré via un relais séparé ; propositions typées soumises à confirmation locale. Aucun identifiant bancaire ni secret transmis. Le masquage interdit émission et approbation ; il ne révoque pas les publications déjà effectuées. Voir le contrat du connecteur pour sa rétention, sa révocation et les limites des demandes.
 
 **Sources :** [worker.mjs](../bank-worker/worker.mjs), [privateBank.ts](../mobile/src/data/privateBank.ts), [bankReturn.ts](../mobile/src/data/bankReturn.ts), [app.json](../mobile/app.json), [wrangler.toml](../bank-worker/wrangler.toml), [bank-worker/README.md](../bank-worker/README.md).
 

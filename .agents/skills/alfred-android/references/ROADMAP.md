@@ -1,4 +1,7 @@
 # Alfred Android | Feuille de route
+
+> **Archive de migration Android.** Voir [l’index actuel](../../../../index.md), [l’état vérifié](../../../../docs/etat-actuel.md) et [les travaux prospectifs](../../../../docs/roadmap.md). Ce jalon historique ne constitue pas un ordre de développement.
+
 **État actuel (26 décembre 2026) :** J0–J5a validés ; J5b interne passé à la demande de Manu. Lecture réelle Revolut constatée par Manu, avec transactions visibles. Copies de test : reconnaissance de la pochette confirmée et test accepté (le débit réel reste volontairement inchangé). Filtres génériques et historique à période personnalisée livrés et testés synthétiquement, pas de validation exhaustive de la couverture ni de la classification réelle. Manu autorise J6 et le regroupement des fonctions cohérentes ; lot J6a en attente de test sur APK.
 
 ## Point de départ

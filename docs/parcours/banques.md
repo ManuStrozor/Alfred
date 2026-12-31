@@ -1,5 +1,8 @@
 # Banques, consentements et lectures
 
+> **Archive — pas la spécification actuelle.** Audit, propositions et deltas d’anciennes versions. Pour les contrats en vigueur, consulter [banques](../banques.md). Les idées et statuts anciens ci-dessous ne valent pas autorisation ni preuve de livraison.
+
+
 > **Delta 0.13.0** — BNQ-01…06 : LiveBankPanel visible sur Connexions bancaires, reste monté hors page ; retour d’autorisation vers cette page. Techniques/historique, consentements, appairage, synchronisation et refus inchangés. Bouton Synchroniser sur accueil appelle le même verrou/cooldown que le geste. Pas de Worker modifié.
 > La description d’audit ci-dessous demeure un état de référence historique.
 

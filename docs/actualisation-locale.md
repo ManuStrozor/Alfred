@@ -1,4 +1,4 @@
-# Actualisation locale — matrice de la passe 0.10.0
+# Actualisation locale — matrice des mutations
 
 > **0.13.16** : les anciennes copies de test ne participent plus à `refreshLocalBudget`. Le snapshot comprend les données, préférences et jour, et n’effectue aucune lecture des copies historiques. Table et tests de migration conservés. [Audit](audit-01316.md).
 
@@ -9,7 +9,7 @@
 
 | Action | Actualisé automatiquement | Invariant / contrôle |
 |---|---|---|
-| Compte manuel ou livret : créer, renommer, type, supprimer | Liste, sélecteur, solde, épargne séparée, disponible, météo, analyse, prévisionnel | Cascade ciblée, autres comptes et banque intacts. Compte supprimé ne se réimporte pas sans réactivation. Renommer/typer ne réécrit pas les champs du compte devenus plus récents. |
+| Compte/livret : import, renommer, type, supprimer (manuels hérités seulement) | Liste, sélecteur, solde, épargne séparée, disponible, météo, analyse, prévisionnel | Cascade ciblée, autres comptes et banque intacts. Compte supprimé ne se réimporte pas sans réactivation. Renommer/typer ne réécrit pas les champs du compte devenus plus récents. |
 | Compte inclus/exclu ; masqué/visible ; doublon livret | Budget, répartition, analyse agrégée, projection ; visibilité accueil distincte | Masquer ne retire pas du budget ; épargne réelle hors budget mensuel. |
 | Saisie locale, modification/suppression, virement noté | Solde, réserves, opérations, météo, analyse, projections, intérêts livret | Mouvements comptabilisés une seule fois ; saisie réelle bancaire non modifiable. |
 | Création/édition/suppression de pochette ou objectif, montant, date, fréquence, règle, icône/couleur | Progression, fonds réservés et disponible, donut, météo, sélection, estimation et projection | Aucun transfert ou débit bancaire ; réserve non consommée libérée à la suppression, opération réelle conservée. |
@@ -33,7 +33,11 @@
 [local-lifecycle.test.mjs](../mobile/tests/local-lifecycle.test.mjs) rejoue les parcours sur le repository SQLite réel (données entièrement fictives), compare l'instantané publié avec la base, vérifie budget/donut/météo/analyse/prévisions et garde-fous. Les tests existants de domaine, réconciliation, filtres, provisions, transferts, livrets et gestes complètent les cas. Test d'intégration de l'entrée Android vérifie le branchement des actions au cycle unique. Aucune banque réelle interrogée ; la fluidité visuelle et les gestes sur le téléphone demeurent à valider après installation.
 
 ### Extension 0.12.3
-Les choix de période du jour de paie et les modifications de catégorie/règle/pochette utilisent le même cycle de sauvegarde et de publication d'instantané. Les règles de rapprochement de classement sont appliquées aux nouveaux BOOK au sein de l'import SQLite ; relecture réseau, mise à jour ou redémarrage ne réappliquent pas une règle aux lignes déjà importées. Les catégories distinctes apparaissent immédiatement dans Opérations, Analyse et le détail du donut. La revue d'ambiguïtés est dans le menu Rapprochements et n'exige aucune nouvelle lecture bancaire.
+Les choix de période du jour de paie et les modifications de catégorie/règle/pochette utilisent le même cycle de sauvegarde et de publication d'instantané. Les règles de rapprochement sont appliquées aux nouveaux BOOK au sein de l'import SQLite et les PDNG vérifiées participent à la projection/classification, sans réécriture rétroactive ; relecture réseau, mise à jour ou redémarrage ne réappliquent pas une règle aux lignes déjà importées. Les catégories distinctes apparaissent immédiatement dans Opérations, Analyse et le détail du donut. La revue d'ambiguïtés est dans le menu Rapprochements et n'exige aucune nouvelle lecture bancaire.
 
 ### 0.12.4
 Les préférences rythme et compte principal utilisent la même mutation locale, sans recalcul des soldes ni appel bancaire. Le détail du donut et les sous-titres des comptes/pochettes dérivent de l’instantané publié. La liste Tâches est retirée du parcours actif sans supprimer les échéances et alertes de chaque secteur.
+
+
+### Demandes ChatGPT
+Les actions locales confirmées sont exécutées dans la même file et recalculées ; l'accusé de réception ne publie pas l'instantané distant. Voir [contrat](chatgpt.md). Les règles de reprise SQLite sont dans [Données](donnees.md#reprise-sqlite).

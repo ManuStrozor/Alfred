@@ -1,5 +1,8 @@
 # Cartographie des parcours Android — audit 0.12.4
 
+> **Archive — pas la spécification actuelle.** Audit, propositions et deltas d’anciennes versions. Pour les contrats en vigueur, consulter [composants](../composants.md) et [état actuel](../etat-actuel.md). Les idées et statuts anciens ci-dessous ne valent pas autorisation ni preuve de livraison.
+
+
 > 0.14.0 : [Arborescence et composants](../composants.md) ; l'ancienne cartographie reste historique.
 
 > **Delta 0.13.18** : [Budget](budget.md) — décor plein cadre fixe, fondu asservi au geste ; [Pochettes](pochettes-analyse.md) — points de pagination fixes animés comme au Budget. Aucun calcul modifié.

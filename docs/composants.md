@@ -1,4 +1,4 @@
-# Architecture de présentation Android 0.14.0
+# Architecture de présentation Android — composants actifs
 
 Point d’entrée : `mobile/jalon2.js` → `JalonDeux.tsx`. Le moteur financier, les écritures et les migrations, le Worker et les protocoles bancaires sont indépendants de la présentation. Une carte ne calcule ni ne modifie les données.
 
@@ -7,7 +7,7 @@ Point d’entrée : `mobile/jalon2.js` → `JalonDeux.tsx`. Le moteur financier,
 - **Budget** : cycle et donut (comptes), Mes comptes (liste), Transactions récentes (comptes synchronisés au donut ; Tout afficher ouvre le compte).
 - **Pochettes** : liste par compte, panneau de détail/édition/suppression, ajout en fin de liste.
 - **Analyse** : Synthèse du cycle (compte, période indépendante) + Prévisionnel (compte synchronisé, courbe et liste) → Prévisions (revenus et dépenses prévus, données historiques conditionnelles).
-- **Menu** : Mon budget → Opérations, Règles et vérifications → Identité bancaire, Classement automatique (règles, récurrences, éventuels cas à vérifier), Déplacements internes. Outils → Estimer. Organisation → Réglages du budget, Rythme et confort, Connexions bancaires, [Connexion ChatGPT](chatgpt.md) (export manuel), Paramètres.
+- **Menu** : Mon budget → Opérations, Règles et vérifications → Identité bancaire, Classement automatique (règles, récurrences, éventuels cas à vérifier), Déplacements internes. Outils → Estimer. Organisation → Réglages du budget, Rythme et confort, Connexions bancaires, [Connexion ChatGPT](chatgpt.md), Paramètres.
 
 Les pages secondaires restent accessibles par le retour Android et les onglets ; aucun lien Retour en haut à droite. Les comptes sont modifiables depuis Mes comptes. Les formulaires restent dans le panneau inférieur ; aucune action financière au simple glissement.
 
@@ -21,7 +21,7 @@ Les pages secondaires restent accessibles par le retour Android et les onglets ;
 - [PaginatedCard](../mobile/src/design/PaginatedCard.tsx) compose Carte et Pagination ; [Selectors](../mobile/src/design/Selectors.tsx) regroupe les choix ; [NavigationTabs](../mobile/src/design/NavigationTabs.tsx) est la barre unique. Les anciens gestes de révélation d’actions sont retirés de l’APK.
 - [DateSelector](../mobile/src/design/DateSelector.tsx), [KeyboardScroll](../mobile/src/design/KeyboardScroll.tsx), [PullSurface](../mobile/src/design/PullSurface.tsx) : dates adaptées, focus et synchronisation bancaire explicite.
 
-Validation CI : tests de coordonnées de pagination, changement de propriétaire, préférences compatibles, points d’entrée et invariants financiers. Les gestes, le rendu des cartes et TalkBack doivent encore être vérifiés sur un appareil Android ; les assertions de code ne sont pas un test de rendu.
+Validation CI : tests de coordonnées de pagination, changement de propriétaire, préférences compatibles, points d’entrée et invariants financiers. Les gestes, le rendu des cartes et TalkBack exigent des essais sur appareil Android ; les assertions de code ne sont pas un test de rendu. Voir [état actuel](etat-actuel.md) pour les recettes réellement exécutées.
 
 ## Widget (0.14.1)
 La palette du donut est partagée avec la projection de widget natif. Voir [Widget Donut](widget.md) pour le contrat de rendu, états, configuration et confidentialité.

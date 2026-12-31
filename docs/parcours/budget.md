@@ -1,5 +1,8 @@
 # Budget, paie, météo et répartition
 
+> **Archive — pas la spécification actuelle.** Audit, propositions et deltas d’anciennes versions. Pour les contrats en vigueur, consulter [budget](../budget.md). Les idées et statuts anciens ci-dessous ne valent pas autorisation ni preuve de livraison.
+
+
 > **Delta 0.13.19** — Le donut, le rythme et le décor météo restent visibles et consultables avec masquage des montants ; seul le texte monétaire est occulté. Voir [interface](../interface.md).
 
 > **Delta 0.13.18** — Le décor n’est plus entraîné par la page : il est fixé à la carte extérieure, aux quatre bords, et les opacités suivent l’offset natif du carrousel. Les points de pagination ne bougent pas, seul le point actif glisse. Proportions 480:380 et confidentialité conservées.

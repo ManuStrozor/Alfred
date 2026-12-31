@@ -1,11 +1,14 @@
 # Socle, navigation et interface
 
+> **Archive — pas la spécification actuelle.** Audit, propositions et deltas d’anciennes versions. Pour les contrats en vigueur, consulter [interface](../interface.md) et [composants](../composants.md). Les idées et statuts anciens ci-dessous ne valent pas autorisation ni preuve de livraison.
+
+
 > **Delta 0.13.19** — Masquage limité aux montants textuels et champs monétaires ; graphiques, états, ratios, dates et champs non monétaires conservés. [Interface](../interface.md).
 
 > **Delta 0.13.0** — SOC-03 : provenance de navigation avec Retour, liens contextualisés prioritaires, Menu et Budget permanents. SOC-04 : action explicite sur les lignes et bouton Synchroniser ; gestes et contrôles natifs conservés. SOC-06 : Personnaliser (brouillon, aperçu, appliquer, annuler, reset UI, profils, blocs, onglets, démarrage, densité, thème système, accent, masquage, contexte, récentes, animations navigation). Aucune sauvegarde/restauration générale. SOC-07 : contrôle téléphone encore requis.
 > La description d’audit ci-dessous demeure un état de référence historique.
 
-Références : [Architecture](../architecture.md), [Données](../donnees.md), [Actualisation locale](../actualisation-locale.md), [Interface](../interface.md), [Sécurité](../securite.md), [Livraison](../livraison.md). Source pivot [JalonDeux.tsx](../../mobile/JalonDeux.tsx) (`Screen`, lignes 775–924 à la référence), [nativeTheme.tsx](../../mobile/src/design/nativeTheme.tsx), [interaction.ts](../../mobile/src/design/interaction.ts), [SwipeRow.tsx](../../mobile/src/design/SwipeRow.tsx), [localRefresh.ts](../../mobile/src/data/localRefresh.ts).
+Références : [Architecture](../architecture.md), [Données](../donnees.md), [Actualisation locale](../actualisation-locale.md), [Interface](../interface.md), [Sécurité](../securite.md), [Livraison](../livraison.md). Source pivot [JalonDeux.tsx](../../mobile/JalonDeux.tsx) (`Screen`, lignes 775–924 à la référence), [nativeTheme.tsx](../../mobile/src/design/nativeTheme.tsx), [interaction.ts](../../mobile/src/design/interaction.ts), `SwipeRow.tsx` (source de prototype retirée, voir l’audit d'assainissement), [localRefresh.ts](../../mobile/src/data/localRefresh.ts).
 
 ## SOC-01 — installer / mettre à jour / récupérer (S)
 - Entrée : APK signée du propriétaire, identité package stable `fr.manu.alfred.banque`, versionCode croissant. Installer une mise à jour par-dessus la version compatible conserve SQLite et préférences. APK non signée, mauvaise signature ou autre package ne constitue pas une mise à jour valide ; **ne pas désinstaller pour contourner**.

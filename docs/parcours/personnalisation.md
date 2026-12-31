@@ -1,6 +1,9 @@
 # Proposition — simplifier et personnaliser Alfred
 
-> **0.13.16** : ce document est historique. La personnalisation avancée (profils, ordre des blocs, densité, barre paramétrable) a été abandonnée et retirée du code actif. Seuls cinq réglages d'affichage subsistent ; les widgets restent prospectifs. [Audit](../audit-01316.md).
+> **Archive — pas la spécification actuelle.** Audit, propositions et deltas d’anciennes versions. Pour les contrats en vigueur, consulter [composants](../composants.md) et [widget Donut](../widget.md). Les idées et statuts anciens ci-dessous ne valent pas autorisation ni preuve de livraison.
+
+
+> **0.13.16** : ce document est historique. La personnalisation avancée (profils, ordre des blocs, densité, barre paramétrable) a été abandonnée et retirée du code actif. Seuls cinq réglages d'affichage subsistent ; les widgets Donut natifs ont depuis été livrés ; la personnalisation avancée reste abandonnée. [Audit](../audit-01316.md).
 
 
 > **Delta 0.13.0** — Feu vert donné le 28/12 ; 0.13.0 implémente les parcours/navigation, le hub, le profil local et masquage décrits dans [interface](../interface.md). P0/P1 : cohérence de compte, séparation bancaire, formulaires pochette/objectif avec règle ; restent à tester sur téléphone. P2 : les presets, ordre/visibilité/repli initial, nav 2–3 entrées plus Menu, écran départ, thème/3 accents/densité, libellés, confidentialité, récentes 1–10, contexte, aperçu de disposition et reset. Non livrés : export/import de profils, duplication nommée, personnalisation de chaque bloc (météo reste avec budget), confirmation de brouillon sur chaque formulaire ancien, sauvegarde générale, modularisation totale de JalonDeux. Ces propositions restent à étudier, pas d’IA ni widgets système.

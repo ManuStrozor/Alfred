@@ -1,8 +1,8 @@
 # Architecture — exécution et limites
 
-> 0.14.2 : export local agrégé vers [Connexion ChatGPT](chatgpt.md), sans dépendance d’exécution réseau : fichier manuel, consentement distinct à l’import, moteur et Worker indépendants.
+> Le connecteur ChatGPT a son propre relais et un Site privé : publication d'instantanés et demandes locales approuvées, indépendants du Worker bancaire. Voir [contrat](chatgpt.md).
 
-> 0.14.0 : [Architecture de présentation](composants.md), contrats de composants et dépendances.
+La carte des pages et la bibliothèque commune sont dans [l'architecture de présentation](composants.md).
 
 > **0.13.16** : [assainissement et inventaire historique](audit-01316.md). Les écrans prototypes sont retirés de la branche courante ; les fixtures fictives strictement nécessaires aux tests sont isolées dans `mobile/tests/fixtures/`. Le point d'entrée actif et GAS restent distincts.
 
@@ -15,9 +15,11 @@ Expo SDK 54 / React Native 0.81 / React 19 / TypeScript 5.9. Le point d'entrée 
 ```text
 UI JalonDeux ──→ calculs métier purs (src/data et src/domain)
       ├───────→ LiveRepository ──→ SqliteAlfredRepository ──→ SQLite local
-      └───────→ LiveBankPanel ──→ privateBank.rpc HTTPS
+      ├───────→ LiveBankPanel ──→ privateBank.rpc HTTPS
                                    └─ Worker ──→ Durable Object BankOwner
                                                    └─ Enable Banking (AIS)
+      └───────→ ChatGptConnector ──→ relais dédié (chiffré) ──→ Site privé / MCP
+                     ↑ demande typée, validation propriétaire puis services locaux
 ```
 
 - [mobile/src/domain/types.ts](../mobile/src/domain/types.ts) définit les entités ; [money.ts](../mobile/src/domain/money.ts) et [dates.ts](../mobile/src/domain/dates.ts) les primitives. Montants en centimes signés sûrs, dates civiles ISO, règles calendaires sans flottants monétaires.

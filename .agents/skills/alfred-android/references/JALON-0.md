@@ -1,4 +1,7 @@
 # Alfred Android · inventaire du jalon 0
+
+> **Archive de migration Android.** Voir [l’index actuel](../../../../index.md), [l’état vérifié](../../../../docs/etat-actuel.md) et [les travaux prospectifs](../../../../docs/roadmap.md). Ce jalon historique ne constitue pas un ordre de développement.
+
 Base : main f6e320471d9f60a32129acac29557dd1f5abbd73 ; Android 0.2.0. Données fictives uniquement. Le code est conservé. Aucune parité déclarée sur la seule présence d’un écran.
 
 | Parcours | Preuve GAS → mobile | Constat et prochain test d’acceptation |

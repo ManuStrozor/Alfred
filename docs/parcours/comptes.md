@@ -1,5 +1,8 @@
 # Comptes, épargne réelle et écritures manuelles
 
+> **Archive — pas la spécification actuelle.** Audit, propositions et deltas d’anciennes versions. Pour les contrats en vigueur, consulter [comptes](../comptes.md). Les idées et statuts anciens ci-dessous ne valent pas autorisation ni preuve de livraison.
+
+
 > **Delta 0.13.7** — CPT-01/02 : seule la carte Mes comptes de Budget permet de consulter/modifier. Panneau inférieur avec nom, réglages et détail ; accès replié aux comptes masqués/doublons ; logos de marque Enable Banking. Création manuelle retirée, anciens comptes et actions préservés.
 > **Delta 0.13.0** — CPT-01/02 : Comptes distingue principal de navigation, paie et inclusion ; détail restitue le compte d’origine et liens Pochettes/Opérations explicitement ciblés. Connexions bancaires ouvre une page séparée. Exclusions internes dans Règles et vérifications ; réglages/destruction locale et saisie restent inchangés.
 > La description d’audit ci-dessous demeure un état de référence historique.

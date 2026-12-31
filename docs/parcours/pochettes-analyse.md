@@ -1,5 +1,8 @@
 # Pochettes, estimation, analyse et prévisions
 
+> **Archive — pas la spécification actuelle.** Audit, propositions et deltas d’anciennes versions. Pour les contrats en vigueur, consulter [budget](../budget.md) et [composants](../composants.md). Les idées et statuts anciens ci-dessous ne valent pas autorisation ni preuve de livraison.
+
+
 > **Delta 0.13.18** — Les points de pagination restent fixes ; le point actif suit le déplacement horizontal, sans changement de la hauteur stabilisée pendant le geste.
 
 > **Delta 0.13.17** — La fenêtre horizontale réserve la hauteur maximale durant la transition compte long → compte vide ou inverse, puis s’adapte à la page finale. Les flèches et les mouvements réduits restent disponibles. Les traits séparent les pochettes consécutives et la dernière de l’ajout, jamais avant la première ni dans l’état vide. Le nom éditable centré s’édite directement, sans crayon.

@@ -1,6 +1,9 @@
 # Proposition prospective — préparer un connecteur IA sécurisé
 
-**Statut 0.14.2 :** le propriétaire a autorisé un plugin ChatGPT privé, en lecture seule, et l’export volontaire d’un instantané agrégé. Voir [Connexion ChatGPT](../chatgpt.md). Les autres propositions ci-dessous restent historiques/prospectives ; aucun accès bancaire, transfert automatique ni commande d’écriture autorisé. Le propriétaire souhaite à terme une gestion budgétaire plus fluide et intelligente via IA. Alfred 0.12.4 fonctionne local-first, sans intégration IA active. L'ancienne présence de GAS, Sheets/Gemini/Mammouth ne constitue pas un connecteur Android actuel. Le Worker de banque demeure lecture AIS et ne devient pas un serveur de budget.
+> **Archive — pas la spécification actuelle.** Audit, propositions et deltas d’anciennes versions. Pour les contrats en vigueur, consulter [ChatGPT](../chatgpt.md) et [roadmap](../roadmap.md). Les idées et statuts anciens ci-dessous ne valent pas autorisation ni preuve de livraison.
+
+
+**Statut historique 0.14.2, remplacé par v2 :** le propriétaire a autorisé un plugin ChatGPT privé, en lecture seule, et l’export volontaire d’un instantané agrégé. Voir [Connexion ChatGPT](../chatgpt.md). Les autres propositions ci-dessous restent historiques/prospectives ; aucun accès bancaire, transfert automatique ni commande d’écriture autorisé. Le propriétaire souhaite à terme une gestion budgétaire plus fluide et intelligente via IA. Alfred 0.12.4 fonctionne local-first, sans intégration IA active. L'ancienne présence de GAS, Sheets/Gemini/Mammouth ne constitue pas un connecteur Android actuel. Le Worker de banque demeure lecture AIS et ne devient pas un serveur de budget.
 
 ## IA-01 — cas d'usage prioritaires (propositions)
 | Usage | Entrée minimale | Sortie attendue | Décision |
