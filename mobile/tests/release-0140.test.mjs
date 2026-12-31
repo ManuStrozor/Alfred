@@ -33,5 +33,5 @@ test('écrans et banque emploient les composants communs et la sélection partag
  assert.match(pager,/sync\?\.subscribe/);assert.match(pager,/framePosition/);assert.match(pager,/sync\?\.claim\(owner\)/);
  assert.match(bank,/<Card title="Banques connectées">/);assert.match(bank,/<Button key=\{name\}/);
  assert.match(screen,/<PageHeader title=\{currentTitle\}/);assert.doesNotMatch(screen,/label="‹ Retour"/);
- assert.doesNotMatch(screen,/<SwipeRow/);assert.match(screen,/label="Ombres des cartes"/);
+ assert.doesNotMatch(screen,/<SwipeRow/);assert.match(read("src/design/DisplaySettingsPanel.tsx"),/label="Ombres des cartes"/);
 });

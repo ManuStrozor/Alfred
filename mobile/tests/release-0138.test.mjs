@@ -20,14 +20,14 @@ test('la pile conserve les brouillons, actualise sans réordonner et ferme sans 
 
 test('un Modal natif commun et tous les formulaires actifs passent dans BottomSheet',()=>{
  const src=read('JalonDeux.tsx'),panel=read('src/design/AlertPanel.tsx'),bank=read('LiveBankPanel.tsx');
- assert.equal((panel.match(/<Modal /g)||[]).length,1);assert.match(src,/<AlfredSheets>/);
+ assert.equal((panel.match(/<Modal /g)||[]).length,1);assert.match(src,/<AlfredSheets onVisibilityChange=\{setSheetOpen\}>/);
  assert.doesNotMatch(src+bank,/<Modal |FormScreen/);assert.match(src,/function FormPanel/);
  assert.match(panel,/store.put\(\{\.\.\.props,id\}\)/);assert.match(panel,/store\?\.drop\(id\)/);assert.match(panel,/display:active\?'flex':'none'/);
- for(const title of ['Critère du filtre','Filtres bancaires','Associer à ma paie','Modifier la prévision','Gérer la période de paie','Paliers de rythme','Paliers de confort','Objectif quotidien','Configurer ma paie','Virement','Taux du livret','Rapprocher la prévision','Horizon du prévisionnel','Affichage','Filtres du relevé']) assert.ok(src.includes('<BottomSheet title="'+title+'"'),title);
+ for(const title of ['Critère du filtre','Filtres bancaires','Associer à ma paie','Modifier la prévision','Gérer la période de paie','Objectif quotidien','Configurer ma paie','Virement','Taux du livret','Rapprocher la prévision','Horizon du prévisionnel','Filtres du relevé']) assert.ok(src.includes('<BottomSheet title="'+title+'"'),title);
  for(const title of ['Appairer ce téléphone','Ajouter une banque','Import historique','Réglages techniques'])assert.ok(bank.includes('<BottomSheet title="'+title+'"'),title);
  assert.match(bank,/<BottomSheet title=\{b.institution\}/);assert.match(bank,/closePair=\(\)=>\{setPairEditor\(false\);setUrl\(''\);secret\(''\)\}/);
  assert.match(src,/typed detail=/);assert.match(src,/deleteAccountCascade\(active.account.id,'SUPPRIMER'\)/);
- assert.match(src,/uiProfile:draft/);assert.match(src,/setDraft\(profile\);setEdit\(true\)/);
+ const settings=read('src/design/DisplaySettingsPanel.tsx');assert.match(settings,/<BottomSheet title=\{names\[edit\]\}/);assert.match(settings,/uiProfile:\{\.\.\.current,\[key\]:value\}/);assert.match(settings,/setDraft\(profile\);setEdit\(key\)/);
  assert.doesNotMatch(src,/Voir les pochettes|onPockets/);
 });
 

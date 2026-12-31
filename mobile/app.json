@@ -6,7 +6,7 @@
         "foregroundImage": "./assets/alfred-adaptive.png"
       },
       "package": "fr.manu.alfred.banque",
-      "versionCode": 78,
+      "versionCode": 79,
       "softwareKeyboardLayoutMode": "resize",
       "allowBackup": false,
       "edgeToEdgeEnabled": true,
@@ -39,12 +39,13 @@
       "./plugins/withTransparentBars.js",
       "./plugins/withAlfredPull.js",
       "./plugins/withAlfredWidget.js",
-      "./plugins/withAlfredExport.js"
+      "./plugins/withAlfredExport.js",
+      "./plugins/withAlfredLauncherIcon.js"
     ],
     "scheme": "alfred-prive",
     "slug": "alfred",
     "userInterfaceStyle": "light",
-    "version": "0.15.2",
+    "version": "0.15.3",
     "androidNavigationBar": {
       "backgroundColor": "#00000000",
       "barStyle": "light-content"

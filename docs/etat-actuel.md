@@ -5,6 +5,7 @@ Dernière vérification : **31 décembre 2026**. Cette fiche est l’unique tabl
 | Élément | État vérifié |
 |---|---|
 | Android | **0.15.2**, versionCode **78** ; signé et publié, validation sur le téléphone restante. Services inchangés. |
+| Candidat Android | **0.15.3**, versionCode **79**, branche `work/alfred-0153-integrated` ; intégration locale, aucune compilation officielle, signature ni publication. |
 | Source binaire exacte | [48d690c9](https://github.com/ManuStrozor/Alfred/commit/48d690c9b0a1c8dfb6ef48afacd192678ea3d838) ; branche cumulative `android/alfred-build`. Des commits documentaires ultérieurs ne changent pas le binaire. |
 | CI officielle non signée | [Run 96](https://github.com/ManuStrozor/Alfred/actions/runs/52942081605) : réussite ; release `apk-alfred-0.15.2-96`. SHA256 APK non signée : `fb542864bb24a36e665812fa4c46cbbc9284ef7034b1f28dbb034008c5152142`. |
 | Signature protégée et publication | [Run 59](https://github.com/ManuStrozor/Alfred/actions/runs/52943644934) : réussite après approbation. [APK signée](https://github.com/ManuStrozor/Alfred/releases/download/apk-alfred-signed-0.15.2-59/Alfred-0.15.2.apk), tag `apk-alfred-signed-0.15.2-59`, SHA256 `797c736cb3c3dbf37ac33b6bdd8adc5c032f29f6b6f9006796cb31897d5242e8`. Certificat du projet vérifié. |
@@ -39,6 +40,10 @@ Dernière vérification : **31 décembre 2026**. Cette fiche est l’unique tabl
 - Source [30a5d73b](https://github.com/ManuStrozor/Alfred/commit/30a5d73b270161052cfd1005aed63c43596f7704), code 76 ; [CI 94](https://github.com/ManuStrozor/Alfred/actions/runs/52859708272), [signature 57](https://github.com/ManuStrozor/Alfred/actions/runs/52867840712), [APK](https://github.com/ManuStrozor/Alfred/releases/download/apk-alfred-signed-0.15.0-57/Alfred-0.15.0.apk).
 - [Recette hors production](https://github.com/ManuStrozor/Alfred/actions/runs/52862758826) réussie : récupération SQLite avec quatre erreurs injectées, persistance, association fictive, publication chiffrée, refus puis confirmation d'une modification locale, nouvelle publication volontaire.
 
+## Candidat 0.15.3
+
+Lot Android de présentation : chaque réglage d’affichage et palier configurable de rythme/confort a son panneau inférieur ; navigation escamotable au défilement (opt-in), sept icônes de lanceur, transition du donut par niveau. Aucune modification du moteur budgétaire, des données, du Worker bancaire, du relais ou du Site. Contrôles locaux du candidat : installation npm verrouillée ; TypeScript, 384 tests mobile (dont harness Java launcher sur source exacte), 42 banque/adaptateur, 8 relais, 21 Site, 4 Python et Workerd banque/relais réussis, fixtures synthétiques uniquement. Vecteurs DirectCipher et automates PullGesture/SheetGesture JVM réussis. Expo prebuild local : sept alias, un seul actif à l’installation, MainActivity/liens/widget/autorisations inchangés par rapport à 0.15.2, copies natives conformes et versionCode 79. Aucun APK compilé/signé. La validation sur téléphone, notamment alias d’icône/raccourcis, transitions, gestes et accessibilité, reste nécessaire.
+
 ## Suite
 
-Valider la 0.15.2 sur téléphone. Le lot Android 0.15.3 est autorisé le 31/12/2026 et en développement isolé (icône lanceur, animation des niveaux du donut, navigation au défilement, panneaux individuels de paramètres). Nettoyer les branches obsolètes après vérification des références conservées et accord du propriétaire. Les nouvelles fonctionnalités de la [feuille de route](roadmap.md) restent hors périmètre. La présente fiche est un état documenté, pas une preuve d’absence de bug.
+Valider la 0.15.2 sur téléphone et le candidat 0.15.3 avant compilation/signature officielle. Nettoyer les branches obsolètes après vérification des références conservées et accord du propriétaire. Les nouvelles fonctionnalités de la [feuille de route](roadmap.md) restent hors périmètre. La présente fiche est un état documenté, pas une preuve d’absence de bug.

@@ -33,8 +33,8 @@ test('scoped operation warning exists only when a withheld observation needs att
 
 test('active Android entry exposes label/count settings and never creates an empty observations card',()=>{
  const s=readFileSync(new URL('../JalonDeux.tsx',import.meta.url),'utf8');
- assert.match(s,/Masquer les libellés de navigation.*selected=\{draft.hideNavLabels\}/);
- assert.match(s,/Nombre de transactions récentes.*selected=\{draft.recent===n\}.*set\(\{recent:n\}\)/);
+ const settings=readFileSync(new URL('../src/design/DisplaySettingsPanel.tsx',import.meta.url),'utf8');assert.match(settings,/Masquer les libellés de navigation.*selected=\{draft.hideNavLabels\}/);
+ assert.match(settings,/edit==='recent'.*selected=\{draft.recent===n\}.*set\(\{recent:n\}\)/);
  assert.match(s,/const navigation=tabs;/);assert.match(readFileSync(new URL('../src/design/NavigationTabs.tsx',import.meta.url),'utf8'),/!hideLabels&&<Text/);
  assert.match(s,/txs.slice\(0,prefs.transLimit\?\?5\)/);
  assert.match(s,/hasBankReviewWarning\(data.bankReferenceGaps,scope\)&&<Card><Text accessibilityRole="alert"/);

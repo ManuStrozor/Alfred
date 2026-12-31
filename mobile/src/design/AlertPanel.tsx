@@ -25,9 +25,9 @@ const sheetStore=()=>createSheetStack<SheetEntry>();
 const SheetContext=createContext<ReturnType<typeof sheetStore>|null>(null);
 /** One native modal; prior layers retain their mounted drafts when a message or
  * confirmation covers them. The controller never commits on dismissal. */
-export function AlfredSheets({children}:{children:ReactNode}){
+export function AlfredSheets({children,onVisibilityChange}:{children:ReactNode;onVisibilityChange?:(visible:boolean)=>void}){
  const store=useRef<ReturnType<typeof sheetStore>|null>(null);if(!store.current)store.current=sheetStore();
- return <SheetContext.Provider value={store.current}>{children}<SheetOutlet store={store.current}/></SheetContext.Provider>;
+ return <SheetContext.Provider value={store.current}>{children}<SheetOutlet store={store.current} onVisibilityChange={onVisibilityChange}/></SheetContext.Provider>;
 }
 export function BottomSheet(props:SheetProps){
  const store=useContext(SheetContext),idRef=useRef<number|null>(null);if(idRef.current===null)idRef.current=++nextSheetId;const id=idRef.current;
@@ -35,9 +35,10 @@ export function BottomSheet(props:SheetProps){
  useLayoutEffect(()=>()=>{store?.drop(id)},[store,id]);
  return null;
 }
-function SheetOutlet({store}:{store:ReturnType<typeof sheetStore>}){
+function SheetOutlet({store,onVisibilityChange}:{store:ReturnType<typeof sheetStore>;onVisibilityChange?:(visible:boolean)=>void}){
  const entries=useSyncExternalStore(store.subscribe,store.snapshot,store.snapshot);
- const top=entries.at(-1),dismiss=useRef<(()=>void)|null>(null);
+ const top=entries.at(-1),dismiss=useRef<(()=>void)|null>(null),visible=!!top;
+ useLayoutEffect(()=>{onVisibilityChange?.(visible);},[visible,onVisibilityChange]);
  if(!top)return null;
  return <Modal transparent visible animationType="none" statusBarTranslucent navigationBarTranslucent onRequestClose={()=>dismiss.current?.()}>
   <View style={{flex:1}}>{entries.map(e=><SheetLayer key={e.id} {...e} active={e.id===top.id} isTop={()=>store.snapshot().at(-1)?.id===e.id} dismiss={dismiss}/>)}</View>
