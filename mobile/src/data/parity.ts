@@ -1,3 +1,4 @@
+import {forecastCycles,cyclePocketCosts} from './cycleForecast.ts';
 import {commitmentForecastCosts} from './commitments.ts';
 import {budgetTransactions,budgetProjection,pendingDisplay,type BudgetProjection} from './bankPending.ts';
 import {budgetRuleForAssignment} from './operationMatching.ts';
@@ -119,6 +120,31 @@ export function portfolioOutlook(d:AlfredData,day:string,count:number,schedule?:
    return {id:r.account.id,name:r.account.name,available:assertCents(baseline+net),extra:net};
   });
   return {month,day:end,rows,available:rows.reduce((n,r)=>assertCents(n+r.available),0)};
+ });
+}
+/**
+ * Comparison for Analyse, not a projected bank balance. The first cycle is
+ * today's actual available budget, including its existing reservations.
+ * Every following cycle starts with no carried spendable balance; only its
+ * own known/estimated receipts and new allocations/expenses enter.
+ * portfolioOutlook/forecastMonths retain their cumulative cash semantics.
+ */
+export function cycleOutlook(d:AlfredData,day:string,count:number,schedule?:PaydaySchedule,projection?:BudgetProjection){
+ const project=budgetProjection(d,day,projection,schedule),configured=schedule??project.schedule;
+ const cycles=forecastCycles(d,day,count,configured,project),portfolio=monthlyBudgetPortfolio(d,day,euroPortfolio(d,day,configured,project));
+ const future=cycles.slice(1),outstanding=future.length?remainingCashflows(d,future[0]!.from,future.at(-1)!.day,undefined,project):[];
+ const costs=new Map(portfolio.rows.map(({account,view})=>[account.id,cyclePocketCosts(d,day,view.pockets,cycles,d.salary?.accountId===account.id,project)]));
+ return cycles.map((cycle,i)=>{
+  const rows=portfolio.rows.map(({account,view})=>{
+   const id=account.id,name=account.name,plan=costs.get(id)!;
+   if(cycle.current)return {id,name,available:view.unallocatedCents,extra:0,income:null as number|null,planned:null as number|null,missingDates:[] as string[]};
+   const occurrences=outstanding.filter(o=>o.accountId===id&&o.date>=cycle.from&&o.date<cycle.end);
+   const receipts=occurrences.filter(o=>o.amountCents>0).reduce((n,o)=>assertCents(n+o.amountCents),0);
+   const expenses=occurrences.filter(o=>o.amountCents<0).reduce((n,o)=>assertCents(n-o.amountCents),0);
+   const income=assertCents((d.salary?.accountId===id?d.salary.monthlyCents:0)+receipts),planned=assertCents(plan.costs[i-1]!+expenses);
+   return {id,name,available:assertCents(income-planned),extra:assertCents(receipts-expenses),income,planned,missingDates:plan.missingDates};
+  });
+  return {...cycle,rows,available:rows.reduce((n,r)=>assertCents(n+r.available),0)};
  });
 }
 export function monthlyAnalysis(d:AlfredData,month:string,accountId:string|null,day:string,pocketRules:Record<string,string>={},operationRules:Record<string,string>={},period?:ReturnType<typeof budgetPeriod>,projection?:BudgetProjection){
