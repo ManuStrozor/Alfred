@@ -1,6 +1,9 @@
 /** Animation lifecycle shared by all modal sheets. One driver per Animated.Value;
  * callbacks from an interrupted/hidden/unmounted sheet cannot dismiss another layer. */
 export const SHEET_NATIVE_DRIVER=true;
+/** The sheet can occupy 88% of the viewport, including tall devices. A
+ * viewport-height translation moves the entire surface out of view. */
+export function sheetOffscreenDistance(height:number){return Number.isFinite(height)&&height>0?Math.ceil(height):700;}
 /** The hit strip is wide; capture only a single downward, mostly vertical gesture. */
 export function sheetWantsDrag(dx:number,dy:number,touches:number){return touches===1&&dy>=4&&dy>=Math.abs(dx)*.9;}
 export function sheetShouldDismiss(dy:number,vy:number){return dy>=52||(dy>=24&&vy>=.65);}

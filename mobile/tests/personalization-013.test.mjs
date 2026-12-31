@@ -57,5 +57,5 @@ test('active entry retains bank panel mounted, alerts, scoped links, visible men
  for(const expected of ["navigate('operations',id)","navigate('identity',scope)","navigate('matching',scope)","navigate('movements',scope)","onReturn={()=>navigate('connections')}","display:section==='connections'?'flex':'none'","const navigation=tabs;","prefs.hideAmounts?maskMoneyText(lastError):lastError","<Progress amount={x.cents}","<DisplaySettings","pocketRulePreferences(await r.getPreferencesJson()"])assert.ok(j.includes(expected),expected);
  assert.doesNotMatch(j,/<PersonalizePanel|Personnaliser|\['home','Budget','wallet'\]/);
  assert.equal(maskMoneyText('Erreur : 123,45 EUR / −123,45 €'),'Erreur : ••• € / ••• €');
- assert.match(j,/Compte de paie/);assert.match(j,/accountDailyBudget\(data,id,day/);assert.match(j,/row.account.name\+\(indicative/);assert.doesNotMatch(j,/>Météo · \{row.account.name\}</);assert.match(j,/Consulter la dernière erreur/);
+ assert.match(j,/Compte de paie/);assert.match(j,/homeMetrics\(data,day,budgetIds,prefs,projection\)/);assert.match(read('src/design/presentationProjection.ts'),/accountDailyBudget\(data,id,day/);assert.match(j,/row.account.name\+\(indicative/);assert.doesNotMatch(j,/>Météo · \{row.account.name\}</);assert.match(j,/Consulter la dernière erreur/);
 });

@@ -40,7 +40,7 @@ test('Budget and full statement share the same operation bottom panel, no isolat
 test('Analyse keeps projection and the plans link; Budget removes redundant sync link, native and accessibility pull remain',()=>{
  const source=read('JalonDeux.tsx');
  const outlook=source.slice(source.indexOf('function Outlook'),source.indexOf('function DisplaySettings'));
- assert.match(outlook,/portfolioOutlook\(data,day/);assert.match(outlook,/Gérer les revenus et dépenses prévus/);
+ assert.match(source,/forecastPresentation\(data,day/);assert.match(read('src/design/presentationProjection.ts'),/portfolioOutlook\(data,day/);assert.match(outlook,/forecast.projected.map/);assert.match(outlook,/Gérer les revenus et dépenses prévus/);
  assert.doesNotMatch(outlook,/Hypothèses|setHelp/);
  const card=source.slice(source.indexOf('function BudgetDonut(props'),source.indexOf('function DailyBudgetCard'));
  assert.doesNotMatch(card,/label="Synchroniser"|refresh\(true\)/);

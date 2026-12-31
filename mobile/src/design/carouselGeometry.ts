@@ -24,3 +24,17 @@ export function paginationPosition(offset:number,width:number,length:number){
  const range=paginationRange(width,length);
  return range&&Number.isFinite(offset)?Math.max(0,Math.min(range.outputRange[1]!,offset/width*PAGINATION_STEP)):0;
 }
+
+/** Keep the active page and its neighbours ready before a transition. Pages
+ * are retained after first visit so local drafts/filters survive pagination.
+ * Returning the same set when nothing changed prevents a render per frame. */
+export function carouselPages(ids:readonly string[],previous:ReadonlySet<string>,index:number):ReadonlySet<string>{
+ const i=Number.isFinite(index)?Math.max(0,Math.min(ids.length-1,Math.round(index))):0;
+ const from=Math.max(0,i-1),to=Math.min(ids.length-1,i+1);
+ let unchanged=true;for(const id of previous)if(!ids.includes(id)){unchanged=false;break;}
+ if(unchanged)for(let j=from;j<=to;j++)if(ids[j]&&!previous.has(ids[j]!)){unchanged=false;break;}
+ if(unchanged)return previous;
+ const next=new Set([...previous].filter(id=>ids.includes(id)));
+ for(let j=from;j<=to;j++)if(ids[j])next.add(ids[j]!);
+ return next;
+}

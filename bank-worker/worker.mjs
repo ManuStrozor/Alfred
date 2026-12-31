@@ -32,6 +32,7 @@ export function classificationMetadata(t){
 }
 
 const te=new TextEncoder(),td=new TextDecoder();
+const RPC_MS=60000,PROVIDER_MS=15000,MAX_PROVIDER_BYTES=8*1024*1024,MAX_RPC_BYTES=24*1024*1024;
 const valid=(v,m='Incompatible')=>{if(!v)throw new Error(m)};
 const b64=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/g,'');
 const un64=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
@@ -44,7 +45,11 @@ const headers={'Cache-Control':'no-store, private','Pragma':'no-cache','Referrer
 const appOrigin='https://alfred.manustrozor.workers.dev',appReturnPath='/app/return';
 const assetLinks=[{relation:['delegate_permission/common.handle_all_urls'],target:{namespace:'android_app',package_name:'fr.manu.alfred.banque',sha256_cert_fingerprints:['3B:32:A7:DB:EF:E2:3A:9B:64:3C:F9:F5:F5:7D:DA:8C:D1:D1:84:1B:5E:9A:EB:16:64:FD:1B:96:B6:01:75:F2']}}];
 const returnPage=()=>new Response('<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Retour dans Alfred</title><h1>Retour dans Alfred</h1><p>Ouvre Alfred pour vérifier la connexion bancaire.</p><p><a href="intent://bank-return#Intent;scheme=alfred-prive;package=fr.manu.alfred.banque;end">Ouvrir Alfred</a></p><p>Si le bouton ne fonctionne pas, reviens manuellement dans l’application.</p></html>',{headers:{...headers,'Content-Type':'text/html; charset=utf-8'}});
-const reply=(s,code=200)=>Response.json(s,{status:code,headers});
+const reply=(s,code=200)=>{
+ const body=JSON.stringify(s);
+ if(body.length>MAX_RPC_BYTES||te.encode(body).length>MAX_RPC_BYTES)return Response.json({error:'VOLUME'},{status:422,headers});
+ return new Response(body,{status:code,headers:{...headers,'Content-Type':'application/json'}});
+};
 const fail=(code)=>reply({error:code},code===401?401:400);
 const strEQ=(a,b)=>{if(typeof a!=='string'||typeof b!=='string'||a.length!==b.length)return false;let d=0;for(let i=0;i<a.length;i++)d|=a.charCodeAt(i)^b.charCodeAt(i);return d===0;};
 async function authenticated(r,e){const m=/^Bearer ([\w-]{43})$/.exec(r.headers.get('Authorization')||'');return !!m&&tokenRE.test(e.OWNER_TOKEN_HASH||'')&&strEQ(await hash(m[1]),e.OWNER_TOKEN_HASH);}
@@ -68,20 +73,37 @@ async function terminalSessionError(res){
   return parsed?.error==='EXPIRED_SESSION'||parsed?.error==='CLOSED_SESSION';
  }catch{return false;}finally{reader.releaseLock();}
 }
-async function api(c,path,method='get',data){c.phase=path.endsWith('/balances')?'balances':path.includes('/transactions')?'transactions':path.startsWith('/sessions')?'sessions':path.startsWith('/aspsps')?'banks':path==='/auth'?'auth':path==='/application'?'application':'unknown';c.jwt??=await jwt(c.env);const res=await (c.transport||fetch)('https://api.enablebanking.com'+path,{method,headers:{Authorization:'Bearer '+c.jwt,Accept:'application/json','Content-Type':'application/json'},...(data?{body:JSON.stringify(data)}:{}),redirect:'error',signal:AbortSignal.timeout(15000)});if(method==='delete'&&/^\/sessions\/[a-f\d-]+$/i.test(path)){
- // A consent already expired/closed is terminal; only accept the documented
- // explicit provider error, never a generic 400/401. Some connectors
- // report an already closed session as HTTP 400 CLOSED_SESSION.
- if(res.status===404)return null;
- if((res.status===400||res.status===401)&&await terminalSessionError(res))return null;
- }
- if(res.status===401&&c.session&&(c.phase==='balances'||c.phase==='transactions')&&await terminalSessionError(res)){
-  const ss=await sessions(c),expire=s=>({...s,until:Math.min(s.until,Date.now())});
-  if(ss.primary?.id===c.session.id)await save(c,'session',expire(ss.primary));
-  else if(ss.extra.some(s=>s.id===c.session.id))await save(c,'extra_sessions',ss.extra.map(s=>s.id===c.session.id?expire(s):s));
-  throw Error('NO_SESSION');
- }
- valid(res.ok,'PROVIDER_'+res.status);return method==='delete'?null:res.json();}
+async function providerJSON(res){
+ if(Number(res.headers.get('content-length'))>MAX_PROVIDER_BYTES||!res.body)throw Error('VOLUME');
+ const reader=res.body.getReader(),decoder=new TextDecoder('utf-8',{fatal:true});let size=0,text='';
+ try{
+  for(;;){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>MAX_PROVIDER_BYTES){await reader.cancel();throw Error('VOLUME');}text+=decoder.decode(value,{stream:true});}
+  return JSON.parse(text+decoder.decode());
+ }finally{reader.releaseLock();}
+}
+async function api(c,path,method='get',data){
+ c.phase=path.endsWith('/balances')?'balances':path.includes('/transactions')?'transactions':path.startsWith('/sessions')?'sessions':path.startsWith('/aspsps')?'banks':path==='/auth'?'auth':path==='/application'?'application':'unknown';
+ c.jwt??=await jwt(c.env);
+ const left=(c.deadline??(Date.now()+RPC_MS))-Date.now();valid(left>0,'TIMEOUT');
+ const signal=AbortSignal.timeout(Math.max(1,Math.min(PROVIDER_MS,left)));
+ try{
+  const res=await (c.transport||fetch)('https://api.enablebanking.com'+path,{method,headers:{Authorization:'Bearer '+c.jwt,Accept:'application/json','Content-Type':'application/json'},...(data?{body:JSON.stringify(data)}:{}),redirect:'error',signal});
+  if(method==='delete'&&/^\/sessions\/[a-f\d-]+$/i.test(path)){
+   // Only explicit terminal responses are idempotent; never retry a blind mutation.
+   if(res.status===404)return null;
+   if((res.status===400||res.status===401)&&await terminalSessionError(res))return null;
+  }
+  if(res.status===401&&c.session&&(c.phase==='balances'||c.phase==='transactions')&&await terminalSessionError(res)){
+   const ss=await sessions(c),expire=s=>({...s,until:Math.min(s.until,Date.now())});
+   if(ss.primary?.id===c.session.id)await save(c,'session',expire(ss.primary));
+   else if(ss.extra.some(s=>s.id===c.session.id))await save(c,'extra_sessions',ss.extra.map(s=>s.id===c.session.id?expire(s):s));
+   throw Error('NO_SESSION');
+  }
+  if(signal.aborted)throw Error('TIMEOUT');
+  valid(res.ok,'PROVIDER_'+res.status);
+  return method==='delete'?null:await providerJSON(res);
+ }catch(e){if(signal.aborted||e?.name==='AbortError'||e?.name==='TimeoutError')throw Error('TIMEOUT');throw e;}
+}
 async function aes(e){valid(tokenRE.test(e.STATE_KEY||''),'CONFIG');return crypto.subtle.importKey('raw',un64(e.STATE_KEY),'AES-GCM',false,['encrypt','decrypt']);}
 async function load(c,k){const v=await c.db.get(k);if(!v)return null;return JSON.parse(td.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:un64(v.iv),additionalData:te.encode(k)},await aes(c.env),un64(v.v))));}
 async function save(c,k,value){if(!value){await c.db.delete(k);return;}const iv=crypto.getRandomValues(new Uint8Array(12));const data=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:te.encode(k)},await aes(c.env),te.encode(JSON.stringify(value)));await c.db.put(k,{iv:b64(iv),v:b64(data)});}
@@ -104,7 +126,7 @@ async function sessions(c){
 }
 async function pending(c){
  for(const k of ['pending','pending_multi']){
-  const p=await load(c,k);if(p&&p.deadline>Date.now())return {k,p};if(p)await save(c,k,null);
+  const p=await load(c,k);if(p&&(p.exchangeUnknown||p.deadline>Date.now()))return {k,p};if(p)await save(c,k,null);
  }
  return null;
 }
@@ -132,16 +154,20 @@ async function callback(c,q){
 }
 export function bankAccountKind(v){return v==='SVGS'?'savings':v==='CACC'?'checking':'unknown';}
 async function finish(c,arg){
- const pp=await pending(c);if(arg.returnId!==undefined){valid(multi(arg)&&tokenRE.test(arg.returnId)&&pp?.k==='pending_multi'&&strEQ(pp.p.returnId,arg.returnId)&&pp.p.bank===arg.institution,'PENDING');}if(!pp?.p.code||(!multi(arg)&&pp.k!=='pending'))return;
+ const pp=await pending(c);if(arg.returnId!==undefined){valid(multi(arg)&&tokenRE.test(arg.returnId)&&pp?.k==='pending_multi'&&strEQ(pp.p.returnId,arg.returnId)&&pp.p.bank===arg.institution,'PENDING');}
+ if(pp?.p.exchangeUnknown)throw Error('SESSION_UNKNOWN');
+ if(!pp?.p.code||(!multi(arg)&&pp.k!=='pending'))return;
  const p=pp.p,ss=await sessions(c);
  valid(!ss.all.some(x=>x.bank===p.bank)&&ss.all.length<maxBanks,'REVOKE_FIRST');
- await save(c,pp.k,null);
- const s=await api(c,'/sessions','post',{code:p.code});valid(uuid.test(s.session_id),'SESSION');
- // Persist a revocable placeholder first, so a malformed provider response cannot orphan an authorization.
- // It contains no usable account until the complete response is validated.
+ // Persist an explicit uncertainty marker BEFORE exchanging the one-use code.
+ // A lost response may have created consent provider-side; never replay blindly.
+ await save(c,pp.k,{...p,code:undefined,exchangeUnknown:true});
+ let s;try{s=await api(c,'/sessions','post',{code:p.code});valid(uuid.test(s.session_id),'SESSION');}catch{throw Error('SESSION_UNKNOWN');}
+ // Once the provider returns an id, keep a revocable placeholder even if later
+ // validation fails. No usable account is exposed until the response is valid.
  const sn={id:s.session_id,until:0,bank:p.bank,logo:p.logo||null,accounts:[]};
  const put=async row=>ss.primary||ss.extra.length?save(c,'extra_sessions',[...ss.extra,row]):save(c,'session',row);
- await put(sn);
+ try{await put(sn);await save(c,pp.k,null);}catch{throw Error('SESSION_UNKNOWN');}
  valid(s.aspsp?.name===p.bank&&s.aspsp.country==='FR'&&s.psu_type!=='business','SESSION');
  sn.until=Math.min(p.until,Date.parse(s.access?.valid_until));valid(sn.until>Date.now(),'SESSION');
  const seen=new Set(ss.all.flatMap(x=>x.accounts.map(a=>a.key)));
@@ -158,7 +184,7 @@ async function status(c,arg){
  const ss=await sessions(c);
  if(!multi(arg))return ss.primary?summary(ss.primary):{status:'none',accounts:[]};
  const pp=await pending(c);
- return {protocol:2,connections:ss.all.map(s=>({...summary(s),logo:bankLogo(s.logo)})),pending:pp?{institution:pp.p.bank,ready:!!pp.p.code,...(pp.p.returnId?{returnId:pp.p.returnId}:{})}:null};
+ return {protocol:2,connections:ss.all.map(s=>({...summary(s),logo:bankLogo(s.logo)})),pending:pp?{institution:pp.p.bank,ready:!!pp.p.code,...(pp.p.exchangeUnknown?{unknown:true}:{}),...(pp.p.returnId?{returnId:pp.p.returnId}:{})}:null};
 }
 async function accountSession(c,arg){
  const ss=await sessions(c);
@@ -175,7 +201,7 @@ async function revoke(c,arg){
   if(s===ss.primary)await save(c,'session',null);else{const next=ss.extra.filter(x=>x!==s);await save(c,'extra_sessions',next.length?next:null);}
  }
  const pp=await pending(c);
- if(pp&&(multi(arg)?pp.p.bank===s?.bank:pp.k==='pending'))await save(c,pp.k,null);
+ if(pp&&!pp.p.exchangeUnknown&&(multi(arg)?pp.p.bank===s?.bank:pp.k==='pending'))await save(c,pp.k,null);
  return status(c,arg);
 }
 function cents(b){valid(b?.currency==='EUR'&&typeof b.amount==='string'&&/^-?\d{1,12}(?:\.\d{1,2})?$/.test(b.amount),'AMOUNT');const [w,f='']=b.amount.replace('-','').split('.');return (b.amount.startsWith('-')?-1:1)*(Number(w)*100+Number(f.padEnd(2,'0')));}
@@ -348,10 +374,10 @@ export class BankOwner {
  serialized(fn){const run=this.queue.then(fn,fn);this.queue=run.catch(()=>{});return run;}
  context(){return {env:this.env,db:this.ctx.storage,cb:www(this.env)+'/callback'};}
  async alarm(){return this.serialized(async()=>{const c=this.context();await pending(c);});}
- async fetch(req){return this.serialized(async()=>{const c=this.context(),action=route(req,this.env);
+ async fetch(req){const deadline=Date.now()+RPC_MS;return this.serialized(async()=>{const c={...this.context(),deadline},action=route(req,this.env);
  if(action==='callback'){let result={ok:false,appReturn:false};try{result=await callback(c,new URL(req.url).searchParams);}catch{}if(result.appReturn&&www(c.env)===appOrigin)return new Response(null,{status:303,headers:{...headers,Location:appOrigin+appReturnPath}});return new Response(result.ok?'Retour reçu. Reviens dans Alfred pour terminer la connexion.':'Retour expiré, inconnu ou refusé. Retourne dans Alfred.',{status:result.ok?200:400,headers:{...headers,'Content-Type':'text/plain; charset=utf-8'}});}
  if(!action||!await authenticated(req,this.env))return fail(401);
- try{const arg=await body(req);valid(arg&&typeof arg==='object'&&(arg.protocol===undefined||arg.protocol===2),'REQUEST');c.diagnostics=[2,3].includes(arg.reconcileVersion)&&multi(arg);let result;
+ try{valid(Date.now()<deadline,'TIMEOUT');const arg=await body(req);valid(Date.now()<deadline,'TIMEOUT');valid(arg&&typeof arg==='object'&&(arg.protocol===undefined||arg.protocol===2),'REQUEST');c.diagnostics=[2,3].includes(arg.reconcileVersion)&&multi(arg);let result;
  switch(action){case 'status':result=await status(c,arg);break;
  case 'finish':await finish(c,arg);result=await status(c,arg);break;
  case 'banks':{await production(c);const list=await banks(c);result={banks:list.map(x=>x.name).sort(),...(multi(arg)?{institutions:list.map(x=>({name:x.name,logo:bankLogo(x.logo)}))}:{})};break;}
@@ -359,9 +385,9 @@ export class BankOwner {
  case 'sync':result=await sync(c,arg);break;
  case 'history':result=await history(c,arg);break;
  case 'revoke':result=await revoke(c,arg);break;
- case 'cancel':{valid(multi(arg),'REQUEST');const pp=await pending(c);if(pp&&pp.p.bank===arg.institution){valid(!pp.p.code,'PENDING');await save(c,pp.k,null);}result=await status(c,arg);break;}
+ case 'cancel':{valid(multi(arg),'REQUEST');const pp=await pending(c);if(pp&&pp.p.bank===arg.institution){valid(!pp.p.code,'PENDING');if(pp.p.exchangeUnknown)valid(arg.acknowledgeUnknown===true,'SESSION_UNKNOWN');await save(c,pp.k,null);}result=await status(c,arg);break;}
  default:return fail(400);}
  return reply(result);
- }catch(e){let code=String(e?.message||'');if(/^BALANCE_TYPES:(?:[A-Z]+(?:,[A-Z]+)*)?$/.test(code))return reply({error:'BALANCE',balanceTypes:code.slice(14).split(',').filter(Boolean)},422);if(c.diagnostics&&code==='OBSERVATION_CRYPTO')return reply({error:code,phase:'transactions'},422);if(!/^(?:CONFIG|NOT_PRODUCTION|CALLBACK_MISSING|REVOKE_FIRST|BANK_LIMIT|PENDING|BANK|BANK_URL|SESSION|ACCOUNT_NOT_LINKED|ACCOUNT|NO_SESSION|RANGE|BALANCE|PAGE|REFERENCE|VOLUME|PROVIDER_\d{3})$/.test(code))code='UNAVAILABLE';return reply({error:code,...(c.diagnostics&&['balances','transactions','sessions','banks','auth','application'].includes(c.phase)?{phase:c.phase}:{})},422);}
+ }catch(e){let code=String(e?.message||'');if(/^BALANCE_TYPES:(?:[A-Z]+(?:,[A-Z]+)*)?$/.test(code))return reply({error:'BALANCE',balanceTypes:code.slice(14).split(',').filter(Boolean)},422);if(c.diagnostics&&code==='OBSERVATION_CRYPTO')return reply({error:code,phase:'transactions'},422);if(!/^(?:CONFIG|NOT_PRODUCTION|CALLBACK_MISSING|REVOKE_FIRST|BANK_LIMIT|PENDING|BANK|BANK_URL|SESSION|ACCOUNT_NOT_LINKED|ACCOUNT|NO_SESSION|SESSION_UNKNOWN|TIMEOUT|RANGE|BALANCE|PAGE|REFERENCE|VOLUME|PROVIDER_\d{3})$/.test(code))code='UNAVAILABLE';return reply({error:code,...(c.diagnostics&&['balances','transactions','sessions','banks','auth','application'].includes(c.phase)?{phase:c.phase}:{})},422);}
  });}
 }

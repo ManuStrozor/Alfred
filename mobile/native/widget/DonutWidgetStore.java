@@ -33,12 +33,20 @@ final class DonutWidgetStore {
  static boolean showAmounts(Context c,int id,JSONObject p){return p!=null&&fresh(p)&&!p.optBoolean("hideAmounts",true)&&prefs(c).getBoolean("show:"+id,false);}
  static void bind(Context c,int id,String account,boolean show){prefs(c).edit().putString("account:"+id,account).putBoolean("show:"+id,show).commit();}
  static void remove(Context c,int id){prefs(c).edit().remove("account:"+id).remove("show:"+id).commit();}
- static void clear(Context c){prefs(c).edit().remove("projection").commit();}
- static boolean publish(Context c,String value){
+ static synchronized boolean clear(Context c,long revision){
+  // Persist an invalidation watermark along with the removal: a queued older
+  // publication must not restore a picture containing amounts after masking.
+  SharedPreferences p=prefs(c);
+  String day=parisDay();long watermark=Math.max(day.equals(p.getString("invalidated_day",""))?p.getLong("invalidated_revision",0):0,revision);
+  JSONObject previous=projection(c);if(fresh(previous))watermark=Math.max(watermark,previous.optLong("revision"));
+  return p.edit().remove("projection").putString("invalidated_day",day).putLong("invalidated_revision",watermark).commit();
+ }
+ static synchronized boolean publish(Context c,String value){
   try{
    if(value.length()>MAX_BYTES)return false;
    JSONObject p=new JSONObject(value);JSONArray a=p.optJSONArray("accounts");
    if(p.optInt("version")!=1||!fresh(p)||p.optLong("revision")<=0||a==null||a.length()>32)return false;
+   if(p.optString("day").equals(prefs(c).getString("invalidated_day",""))&&p.optLong("revision")<=prefs(c).getLong("invalidated_revision",0))return true;
    JSONObject previous=projection(c);
    if(previous!=null&&previous.optLong("revision")>p.optLong("revision"))return true;
    // Validate every entry at the native boundary and independently null any

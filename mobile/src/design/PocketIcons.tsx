@@ -1,6 +1,6 @@
 import React from 'react';
-import Svg,{Path,Circle} from 'react-native-svg';
-import {symbols,type PocketSymbol} from './pocketAppearance';
+import Svg,{Path} from 'react-native-svg';
+import {type PocketSymbol} from './pocketAppearance';
 const paths:Record<PocketSymbol,string>={
 wallet:'M3 6h16v13H3z M3 6l12-3v3 M15 10h6v5h-6z',
 cart:'M2 3h3l3 13h11l3-10H6 M8 21h.1 M18 21h.1',

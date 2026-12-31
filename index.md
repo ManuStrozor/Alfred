@@ -4,7 +4,7 @@
 
 | Sujet | Source documentaire de référence |
 |---|---|
-| Version livrée, déploiement, tests et limites actuelles | [État actuel](docs/etat-actuel.md) |
+| Version livrée, candidat, déploiement, tests et limites actuelles | [État actuel](docs/etat-actuel.md) |
 | Architecture et point d’entrée | [Architecture](docs/architecture.md) |
 | Règles durables de conception et de collaboration | [Décisions](docs/decisions.md) |
 | Objectif produit et travaux non encore autorisés | [Feuille de route](docs/roadmap.md) |

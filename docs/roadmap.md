@@ -8,7 +8,7 @@ Un comptable personnel supervisé : Alfred possède les données locales et prod
 
 ## Priorité immédiate — consolidation
 
-Avant toute extension, faire un audit transversal fondé sur les sources réellement exécutées et tests. Voir les [critères qualité](livraison.md#critères-avant-livraison). Vérifier modularité, composants communs, duplication/code mort et dépendances, cohérence des montants et des projections, écritures/migrations, animations/mémoire, sécurité du plugin et de la banque, documentation. Corrections motivées par preuves ; aucune suppression de données ou réécriture injustifiée. Regrouper les travaux indépendants, une intégration responsable, contre-vérification indépendante si utile. Une seule compilation/signature officielle du lot final. Ne pas prendre « consolidation » pour permission de créer les fonctionnalités ci-dessous.
+Lot 0.15.1 autorisé le 31/12/2026, en consolidation et tests isolés, non livré. Avant toute extension, réaliser un audit transversal fondé sur les sources réellement exécutées et tests. Voir les [critères qualité](livraison.md#critères-avant-livraison). Vérifier modularité, composants communs, duplication/code mort et dépendances, cohérence des montants et des projections, écritures/migrations, animations/mémoire, sécurité du plugin et de la banque, documentation. Corrections motivées par preuves ; aucune suppression de données ou réécriture injustifiée. Regrouper les travaux indépendants, une intégration responsable, contre-vérification indépendante si utile. Une seule compilation/signature officielle du lot final. Ne pas prendre « consolidation » pour permission de créer les fonctionnalités ci-dessous.
 
 ## Étapes futures proposées, en ordre logique
 

@@ -1,0 +1,26 @@
+const secret='S'.repeat(43),claim='C'.repeat(43),pair='A'.repeat(22);
+const check=(v,m)=>{if(!v)throw Error(m)};
+const day=ms=>{const p=Object.fromEntries(new Intl.DateTimeFormat("en-CA",{timeZone:"Europe/Paris",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date(ms)).map(x=>[x.type,x.value]));return p.year+"-"+p.month+"-"+p.day;};
+export default {async test(_controller,env){
+ const req=(op,b,credential)=>env.RELAY.fetch(new Request('https://relay.example/v1/'+op,{method:'POST',headers:{'Content-Type':'application/json',...(credential?{Authorization:'Bearer '+credential}:{})},body:JSON.stringify({pair,...b})}));
+ const claim_hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(claim))),x=>x.toString(16).padStart(2,'0')).join('');
+ check((await req('create',{claim_hash},secret)).status===201,'create');
+ const token=(await(await req('claim',{claim})).json()).token;
+ const first=Date.now(),v1={v:1,pair,generated:first,day:day(first),nonce:'N'.repeat(16),ciphertext:'X'.repeat(80)};
+ check((await req('publish',{envelope:v1},token)).status===201,'v1');
+ await scheduler.wait(1100);
+ const now=Date.now(),v2={...v1,v:2,generated:now,day:day(now),nonce:'Y'.repeat(16)};
+ check((await req('publish',{envelope:v2},token)).status===201,'v2');
+ const a={id:'Q'.repeat(22),base:now,expires:Date.now()+500,nonce:'M'.repeat(16),ciphertext:'X'.repeat(80)};
+ check((await req('propose',{command:a},secret)).status===201,'propose first');
+ await scheduler.wait(600);
+ const b={...a,id:'R'.repeat(22),expires:Date.now()+600000};
+ check((await req('propose',{command:b},secret)).status===201,'propose after expiry');
+ check((await req('receipt',{id:a.id,status:'applied'},token)).status===200,'late receipt');
+ check((await req('receipt',{id:a.id,status:'applied'},token)).status===200,'idempotent receipt');
+ const read=await(await req('read',{},secret)).json();
+ check(read.command.id===b.id&&read.receipts.some(x=>x.id===a.id&&x.status==='applied'),'late receipt preserves active command');
+ check((await req('disconnect',{},token)).status===200,'disconnect');
+ const revoked=await(await req('read',{},secret)).json();check(revoked.envelope===null&&revoked.receipts.length===0,'revoke clears receipts');
+ console.log('Workerd SQLite DO: v1 -> v2, receipt expiry/retry and revocation OK');
+}};

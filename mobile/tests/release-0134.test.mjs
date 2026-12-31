@@ -25,7 +25,7 @@ test('calendrier civil : lundi, leap year, limites de plage et navigation annuel
 test('Budget visuel : total portefeuille et données du compte distincts, pas de calcul nouveau',()=>{
  const src=read('JalonDeux.tsx'),home=src.slice(src.indexOf('function BudgetDonut(props'),src.indexOf('function DailyBudgetCard'));
  assert.match(home,/portfolio.available/);assert.match(home,/portfolio.real/);assert.match(home,/portfolio.reserved/);assert.match(src,/<BudgetDonut data=\{data\}/);assert.equal((src.match(/<BudgetDonut /g)||[]).length,1);
- assert.match(src,/budgetDistribution\(data,day,prefs.pocketRules,prefs.operationRules,prefs.paydaySchedule,scope\)/);assert.match(src,/<ChartRing slices=\{segments\}/);assert.match(read('src/design/Charts.tsx'),/strokeLinecap="round"/);assert.match(read('src/design/Charts.tsx'),/maxWidth:300,aspectRatio:1/);assert.doesNotMatch(src,/Montants masqués/);
+ assert.match(src,/accountDistributions\(data,day,prefs,projection\)/);assert.match(read('src/design/presentationProjection.ts'),/budgetDistribution\(data,day,prefs.pocketRules,prefs.operationRules,prefs.paydaySchedule,id,projection\)/);assert.match(src,/<ChartRing slices=\{segments\}/);assert.match(read('src/design/Charts.tsx'),/strokeLinecap="round"/);assert.match(read('src/design/Charts.tsx'),/maxWidth:300,aspectRatio:1/);assert.doesNotMatch(src,/Montants masqués/);
 });
 test('pas de double hauteur après resize Android, compensation edge-to-edge seulement',()=>{
  assert.equal(imeOverlap(24,480,504),0);assert.equal(imeOverlap(24,800,540),284);assert.equal(imeOverlap(24,800,900),0);assert.equal(imeOverlap(24,800,0),800);

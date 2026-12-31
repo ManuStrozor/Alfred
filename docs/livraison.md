@@ -22,7 +22,8 @@ Branche Android cumulative : `android/alfred-build`. Ne pas pousser main ni modi
 | `node --test bank-worker/tests/*.test.mjs sandbox/enable-banking/adapter.test.mjs` | Contrats Worker et adaptateur simulé |
 | `python3 bank-worker/tests/activation_test.py` | Activation locale fictive et sans clé/déploiement |
 | `cd bank-worker && npx --yes --package workerd@1.20261223.1 workerd test tests/workerd-compat.capnp` | Régression runtime Cloudflare (versions épinglées à vérifier dans workflow) |
-| `node --test chatgpt-relay/worker.test.mjs` | Contrats du relais et stockage simulé |
+| `node --test chatgpt-relay/*.test.mjs` | Contrats du relais et stockage simulé |
+| `npx --yes --package workerd@1.20261223.1 workerd test chatgpt-relay/tests/workerd-compat.capnp` | Durable Object SQLite du relais, reprise, expiration et reçus tardifs |
 | `ALFRED_RELAY_MODULE=file://$PWD/chatgpt-relay/worker.mjs node --test chatgpt-relay/site-v5/worker/*.test.js` | Contrats intégrés Site privé/relais v2 avec fixtures |
 | `cd mobile && javac -d /tmp/alfred-pull-test native/pull/PullGesture.java native/pull/PullGestureTest.java && java -cp /tmp/alfred-pull-test fr.manu.alfred.banque.PullGestureTest` | Automate natif et géométrie de traction, sans émulateur (CI ajoute SheetGestureTest et vecteurs natifs) |
 | root `npm test` | GAS historique (Jest), si périmètre GAS touché seulement |
@@ -32,6 +33,7 @@ Source d'autorité pour la liste exacte : [mobile/package.json](../mobile/packag
 ## Compilation Android non signée
 
 - Workflow actif [enable-banking-cloudflare.yml](../.github/workflows/enable-banking-cloudflare.yml), push sur branche cumulative + changements `mobile/**`, `bank-worker/**`, `chatgpt-relay/**` ou fichier workflow. Node 24, JDK 17, SDK 36. Expo prebuild Android, plugin navigation, contrôles manifest et icône adaptative, Gradle arm64-v8a release non signé. Retrait de la signature debug ; validation aapt, non debuggable, zipalign, absence de signature, SHA256. Tag non signé associé au SHA exact, interdit à l'installation.
+- À partir du candidat 0.15.1 : compilation avec droits de lecture uniquement et actions épinglées ; contrôle du hash dans le job de publication séparé, seul autorisé à écrire la release. Découverte automatique des tests `mobile/tests/*.test.ts` et `*.test.mjs`, contrôle d’identité unique.
 - Gradle home isolé + cache de compilation stable setup-gradle ; ne pas renommer job/workflow/branche sans nécessité. Cache compilation séparé de signature. Gains mesurés historique environ 6m → 3m cache chaud ; une modification native ou cache froid peut rallonger.
 - Version dans [app.json](../mobile/app.json) et package.json/lock, nom/numéro des vérifications et artifact dans le workflow ; conserver `fr.manu.alfred.banque`.
 - Une modification **sous ces chemins** peut déclencher le build même pour un README. Pour un lot seulement documentaire, grouper les textes dans `docs/` et les liens racine, sans bump ni modification du workflow. L'ancien workflow `mobile-apk.yml` a été retiré ; historique [audit 0.13.16](audit-01316.md).

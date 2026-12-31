@@ -26,13 +26,28 @@ import java.util.TimeZone;
 public final class DonutWidgetProvider extends AppWidgetProvider {
  private static final String MIDNIGHT="fr.manu.alfred.banque.WIDGET_MIDNIGHT";
  static int[] ids(Context c){return AppWidgetManager.getInstance(c).getAppWidgetIds(new ComponentName(c,DonutWidgetProvider.class));}
- static void updateAll(Context c){
-  AppWidgetManager m=AppWidgetManager.getInstance(c);int[] ids=ids(c);
-  for(int id:ids)try{update(c,m,id);}catch(Exception ignored){/* no private data in logs */}
+ static synchronized boolean updateAll(Context c){
+  AppWidgetManager m=AppWidgetManager.getInstance(c);int[] ids=ids(c);boolean ok=true;
+  for(int id:ids)if(!updateSafely(c,m,id))ok=false;
   if(ids.length>0)schedule(c);
+  return ok;
  }
- @Override public void onUpdate(Context c,AppWidgetManager m,int[] widgetIds){for(int id:widgetIds)update(c,m,id);schedule(c);}
- @Override public void onAppWidgetOptionsChanged(Context c,AppWidgetManager m,int id,Bundle options){update(c,m,id);}
+ // If a responsive bitmap update fails, overwrite the launcher image with a
+ // bounded, neutral placeholder. Report failure even if the fallback worked.
+ static synchronized boolean updateSafely(Context c,AppWidgetManager m,int id){
+  try{update(c,m,id);return true;}catch(Exception ignored){blank(c,m,id);return false;}
+ }
+ private static boolean blank(Context c,AppWidgetManager m,int id){
+  try{m.updateAppWidget(id,views(c,id,110,110,false,null,null,false));return true;}catch(Exception ignored){return false;}
+ }
+ static synchronized boolean blankAll(Context c){
+  AppWidgetManager m=AppWidgetManager.getInstance(c);int[] ids=ids(c);boolean ok=true;
+  for(int id:ids)if(!blank(c,m,id))ok=false;
+  if(ids.length>0)schedule(c);
+  return ok;
+ }
+ @Override public void onUpdate(Context c,AppWidgetManager m,int[] widgetIds){for(int id:widgetIds)updateSafely(c,m,id);schedule(c);}
+ @Override public void onAppWidgetOptionsChanged(Context c,AppWidgetManager m,int id,Bundle options){updateSafely(c,m,id);}
  @Override public void onDeleted(Context c,int[] widgetIds){for(int id:widgetIds)DonutWidgetStore.remove(c,id);}
  @Override public void onDisabled(Context c){AlarmManager a=(AlarmManager)c.getSystemService(Context.ALARM_SERVICE);if(a!=null)a.cancel(midnight(c));}
  @Override public void onRestored(Context c,int[] oldIds,int[] newIds){for(int id:oldIds)DonutWidgetStore.remove(c,id);for(int id:newIds)DonutWidgetStore.remove(c,id);updateAll(c);}

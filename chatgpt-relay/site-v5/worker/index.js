@@ -127,8 +127,14 @@ async function decryptEnvelope(row,envlp,now){
 async function directState(env,owner,now){
  // When the relay isn't configured, retain exact manual behavior from Site v3.
  const row=await pairRow(env.DB,owner);if(!row)return {row:null,status:null};
+ if(now>=row.pair_expiry_ms){
+  // The relay already expires its ciphertext. Remove the now-useless Site
+  // key at the next authorised access but keep the watermark/tombstone.
+  row.watermark_ms=Math.max(row.watermark_ms,row.pair_expiry_ms);
+  await env.DB.prepare("UPDATE alfred_direct_pairs SET aead_key='',watermark_ms=MAX(watermark_ms,?) WHERE owner_id=? AND pair_id=?").bind(row.watermark_ms,owner,row.pair_id).run();
+  row.aead_key='';return {row,status:null};
+ }
  if(!directEnabled(env))throw Error("Relais indisponible.");
- if(now>=row.pair_expiry_ms){row.watermark_ms=Math.max(row.watermark_ms,row.pair_expiry_ms);return {row,status:null};}
  const status=await relayCall(env,"read",{pair:row.pair_id});
  // Never permit stale direct data after a concurrent revoke or re-pair.
  const current=await pairRow(env.DB,owner);requireValid(current?.pair_id===row.pair_id,"Association modifiée, recommence.");
@@ -272,7 +278,7 @@ async function toolCall(params,request,env) {
       const owner=ownerId(request);if(!owner||!env?.DB)throw Error("Identité ChatGPT ou stockage indisponible.");
       const now=Date.now(),{row,status}=await directState(env,owner,now);
       if(!row||!status?.paired||status.revoked)throw Error("Association active requise.");
-      if(name==="etat_modification"){requireValid(exactKeys(args,[]));data={en_attente:status.command??null,dernier_resultat:status.receipt??null,message:'Un résultat expired, superseded ou unknown ne confirme pas l’état local. Vérifie Alfred ou republie avant de proposer une nouvelle modification.'};}
+      if(name==="etat_modification"){requireValid(exactKeys(args,[]));data={en_attente:status.command??null,dernier_resultat:status.receipt??null,historique_recus:Array.isArray(status.receipts)?status.receipts:[],message:'Un résultat expired, superseded ou unknown ne confirme pas l’état local. Vérifie Alfred ou republie avant de proposer une nouvelle modification.'};}
       else{
        const record=await loadEffective(env,owner,now);
        if(!record?.direct||record.payload.schema_version!==2||record.payload.jour_budget!==parisDay(now)||Date.parse(record.payload.genere_le)!==status.last)throw Error("Republie l’instantané complet aujourd’hui avant de proposer une modification.");

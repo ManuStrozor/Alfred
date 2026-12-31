@@ -78,6 +78,6 @@ test('entrée Android : une seule création et panneau commun direct, confirmati
  assert.match(list,/<PocketEditor/);assert.doesNotMatch(list,/<SwipeRow/);assert.match(list,/<ListRow/);
  assert.match(editor,/<FormPanel/);assert.match(src,/<PocketDetails/);assert.match(editor,/<GoalForm/);assert.match(editor,/<PocketForm/);
  assert.match(editor,/display:confirm\?'none':'flex'/);assert.match(editor,/Confirmer la suppression/);
- assert.match(src,/accountDailyBudget\(data,id,day,prefs.dailyGoalEuros\*100,prefs.paydaySchedule,prefs.weatherThresholds,prefs.operationRules\)/);
- const app=JSON.parse(readFileSync(new URL('../app.json',import.meta.url),'utf8'));assert.equal(app.expo.version,'0.15.0');assert.equal(app.expo.android.versionCode,76);
+ assert.match(src,/homeMetrics\(data,day,budgetIds,prefs,projection\)/);const presentation=readFileSync(new URL('../src/design/presentationProjection.ts',import.meta.url),'utf8');assert.match(presentation,/accountDailyBudget\(data,id,day,prefs.dailyGoalEuros\*100,prefs.paydaySchedule,prefs.weatherThresholds,prefs.operationRules,projection\)/);
+ const app=JSON.parse(readFileSync(new URL('../app.json',import.meta.url),'utf8'));assert.equal(app.expo.android.package,'fr.manu.alfred.banque');
 });

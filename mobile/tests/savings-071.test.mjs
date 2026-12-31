@@ -10,7 +10,6 @@ import {portfolioOutlook,monthlyAnalysis} from '../src/data/parity.ts';
 import {bookTransfer} from '../src/data/bookedTransfers.ts';
 import {estimatePurchase} from '../src/data/expenseEstimate.ts';
 import {budgetPrefs,saveBudgetPrefs} from '../src/data/dailyBudget.ts';
-import {shouldSwipe,swipeOffset,swipeShouldOpen} from '../src/design/swipeGesture.ts';
 const day='2026-12-27';
 function storage(){const db=new DatabaseSync(':memory:');return {db,io:{execAsync:async s=>db.exec(s),runAsync:async(s,a=[])=>db.prepare(s).run(...a),getAllAsync:async(s,a=[])=>db.prepare(s).all(...a),withTransactionAsync:async f=>{db.exec('BEGIN');try{await f();db.exec('COMMIT')}catch(e){db.exec('ROLLBACK');throw e}}}};}
 const stmt=(key,kind,name,balance,entries=[])=>({key:key.repeat(43),accountKind:kind,currency:'EUR',institution:'Banque fictive',accountName:name,from:'2026-12-01',asOf:day,balance,entries,balanceKind:'available',balanceType:'ITAV',observedAt:day+'T10:00:00Z'});
@@ -48,10 +47,6 @@ test('manual unconnected book and typed transfer: not spending nor income',async
  const m=monthlyAnalysis(d,'2026-12',null,day);assert.equal(m.income,0);assert.equal(m.expense,0);
  await saveBudgetPrefs(r,{duplicateSavingsIds:[b]});assert.deepEqual(budgetPrefs(await r.getPreferencesJson()).duplicateSavingsIds,[b]);
  await assert.rejects(saveBudgetPrefs(r,{duplicateSavingsIds:['eb:bogus']}));
-});
-test('swipe left reveals, right closes, diagonal/vertical not captured; bounded translation',()=>{
- assert.equal(shouldSwipe(-10,1),false);assert.equal(shouldSwipe(-30,60),false);assert.equal(shouldSwipe(-30,25),true);assert.equal(shouldSwipe(-40,10),true);
- assert.equal(swipeOffset(false,-900),-100);assert.equal(swipeOffset(true,900),0);assert.equal(swipeShouldOpen(false,-30,0),false);assert.equal(swipeShouldOpen(false,-60,0),true);assert.equal(swipeShouldOpen(true,60,0),false);
 });
 test('several connected banks preserve existing account, pocket, and separately keyed bank operations',async()=>{
  const {io}=storage(),r=new LiveRepository(io);await r.enableLive();
