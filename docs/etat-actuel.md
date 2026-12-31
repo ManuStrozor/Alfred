@@ -4,17 +4,17 @@ Dernière vérification : **31 décembre 2026**. Cette fiche est l’unique tabl
 
 | Élément | État vérifié |
 |---|---|
-| Android | **0.15.6**, versionCode **82** ; signé et publié, essai téléphone attendu. 0.15.5 validé par Manu. Services inchangés. |
-| Source binaire exacte | [3aa6ed8d](https://github.com/ManuStrozor/Alfred/commit/3aa6ed8db669365e0f482bce26438ce7820bc164) ; branche cumulative `android/alfred-build`. Des commits documentaires ultérieurs ne changent pas le binaire. |
-| CI officielle non signée | [Run 100](https://github.com/ManuStrozor/Alfred/actions/runs/52979609682) : réussite ; release `apk-alfred-0.15.6-100`. SHA256 APK non signée : `bc5dc617ba972e1588bec2a71ec343b1281fdd8fd3c54ddc4b3501431a2d3a5f`. |
-| Signature protégée et publication | [Run 63](https://github.com/ManuStrozor/Alfred/actions/runs/52980394419) : réussite après approbation. [APK signée](https://github.com/ManuStrozor/Alfred/releases/download/apk-alfred-signed-0.15.6-63/Alfred-0.15.6.apk), tag `apk-alfred-signed-0.15.6-63`, SHA256 `ddb41e2762e934bb0a0726eeedb380bc9e1f0a5d6bb55b23bfb7dfdabc4f06b7`. Certificat du projet vérifié. |
+| Android | **0.15.7**, versionCode **83** ; signé et publié, essai téléphone attendu. 0.15.5 validé par Manu. Services inchangés. |
+| Source binaire exacte | [d9bec6d](https://github.com/ManuStrozor/Alfred/commit/d9bec6d8726653cc890189bfc45a87374cbbc5fb) ; branche cumulative `android/alfred-build`. Des commits documentaires ultérieurs ne changent pas le binaire. |
+| CI officielle non signée | [Run 101](https://github.com/ManuStrozor/Alfred/actions/runs/52991290625) : réussite ; release `apk-alfred-0.15.7-101`. SHA256 APK non signée : `192b3905aa06caeb32286c6ed4d4a35d35631328264f8d4a5640644d81701edb`. |
+| Signature protégée et publication | [Run 64](https://github.com/ManuStrozor/Alfred/actions/runs/52992250040) : réussite après approbation. [APK signée](https://github.com/ManuStrozor/Alfred/releases/download/apk-alfred-signed-0.15.7-64/Alfred-0.15.7.apk), tag `apk-alfred-signed-0.15.7-64`, SHA256 `9a068222b67db581a3c3ee2d799108897515b8e46f0cc4036fb4b217f044b67a`. Certificat du projet vérifié. |
 | Worker bancaire | Consolidation **0.15.1**, déployée le 31/12 ; version Cloudflare `68a5bace-05e2-4484-b4bf-9eab9821bcf5`. Lecture des comptes AIS exclusivement. |
 | Relais dédié ChatGPT | V2 consolidé **0.15.1**, déployé le 31/12 ; version Cloudflare `e420a47d-aae1-4716-88ab-890f53681bb8`. [Run commun de déploiement des Workers](https://github.com/ManuStrozor/Alfred/actions/runs/52933598071). |
 | Site/plugin privé | V6 déployé le 31/12, même projet, URL, accès propriétaire et stockage. Source Site `abe61bc55961e26af9842c8beefbd32b1a7a6993`. Nom Alfred et description [sur la fiche ChatGPT](https://chatgpt.com/plugins/plugin_asdk_app_sites_22f97e4ce9008191b46dc4be198c74e9) vérifiés le 31/12 : « Assistant budgétaire personnel. Analyse les instantanés Alfred et propose des modifications à valider dans l’application, sans écriture bancaire. » Aucun champ d’édition du logo disponible dans cette interface ; pas de recréation, URL/association et services inchangés. |
 
-## Candidat Android 0.15.7 (non signé)
+## Android 0.15.7
 
-Version 0.15.7, code 83 : trois onglets Budget, Pochettes et Analyse et nouvelles icônes vectorielles ; accès Menu en haut à droite des pages principales, provenance de retour conservée ; ombre progressive de la barre flottante et fond dégradé derrière la navigation Android, sans intercepter les gestes ni masquer le clavier ; calendrier Échéances inclusif des prévisions datées avec entrées/sorties distinctes et édition contextuelle. Aucun changement de données, schéma, Worker, relais, Site ou protocole MCP. Voir [interface](interface.md), [régressions de navigation](../mobile/tests/navigation-0157.test.mjs) et [calendrier](../mobile/tests/calendar-0156.test.mjs). Validation locale synthétique : 442 tests mobile, 42 banque/adaptateur, 8 relais, 21 Site (513 Node au total), 4 Python, typage TypeScript, 3 Workerd et 3 vecteurs Java natifs en mode source JVM. Expo prebuild réussi ; versionCode 83 et manifeste/Activity identiques à 0.15.6. Compilation officielle, revue indépendante, signature et validation téléphone restent à effectuer.
+Version 0.15.7, code 83 : trois onglets Budget, Pochettes et Analyse et nouvelles icônes vectorielles ; accès Menu en haut à droite des pages principales, provenance de retour conservée ; ombre progressive de la barre flottante et fond dégradé derrière la navigation Android, sans intercepter les gestes ni masquer le clavier ; calendrier Échéances inclusif des prévisions datées avec entrées/sorties distinctes et édition contextuelle. Aucun changement de données, schéma, Worker, relais, Site ou protocole MCP. Voir [interface](interface.md), [régressions de navigation](../mobile/tests/navigation-0157.test.mjs) et [calendrier](../mobile/tests/calendar-0156.test.mjs). Validation locale synthétique : 442 tests mobile, 42 banque/adaptateur, 8 relais, 21 Site (513 Node au total), 4 Python, typage TypeScript, 3 Workerd et 3 vecteurs Java natifs en mode source JVM. Expo prebuild réussi ; versionCode 83 et manifeste/Activity identiques à 0.15.6. Revue indépendante : 74 tests ciblés réussis et 22 blobs identiques à l’arbre validé. Compilation officielle et signature réussies ; validation téléphone attendue.
 
 ## Android 0.15.6
 
@@ -44,6 +44,10 @@ Version 0.15.5, code 81 ; correction de la référence de rythme sur les comptes
 
 ## Repères historiques
 
+### 0.15.6
+
+- Source [3aa6ed8d](https://github.com/ManuStrozor/Alfred/commit/3aa6ed8db669365e0f482bce26438ce7820bc164), code 82 ; [CI 100](https://github.com/ManuStrozor/Alfred/actions/runs/52979609682), [signature 63](https://github.com/ManuStrozor/Alfred/actions/runs/52980394419), [APK](https://github.com/ManuStrozor/Alfred/releases/download/apk-alfred-signed-0.15.6-63/Alfred-0.15.6.apk). Utilisation signalée, validation exhaustive non confirmée.
+
 ### 0.15.5
 
 - Source [cc68510a](https://github.com/ManuStrozor/Alfred/commit/cc68510a487bc5e068ac8d78232c576b67bfc1d0), code 81 ; [CI 99](https://github.com/ManuStrozor/Alfred/actions/runs/52964368326), [signature 62](https://github.com/ManuStrozor/Alfred/actions/runs/52965328489), [APK](https://github.com/ManuStrozor/Alfred/releases/download/apk-alfred-signed-0.15.5-62/Alfred-0.15.5.apk). Version validée par Manu.
@@ -71,4 +75,4 @@ Version 0.15.5, code 81 ; correction de la référence de rythme sur les comptes
 
 ## Suite
 
-Valider la nouvelle navigation, les ombres et le calendrier des prévisions sur téléphone après revue, compilation et signature de la 0.15.7 ; essai téléphone 0.15.6 également non confirmé. La 0.16 (automatisations) reste prospective, sans lancement autorisé. Nettoyer les branches obsolètes après vérification des références conservées et accord du propriétaire. Les nouvelles fonctionnalités de la [feuille de route](roadmap.md) restent hors périmètre. La présente fiche est un état documenté, pas une preuve d’absence de bug.
+Valider la nouvelle navigation, les ombres et le calendrier des prévisions de la 0.15.7 sur téléphone. L’hypothèse d’un MCP indépendant et d’un plugin privé packagé est en cours de cadrage ; pas encore de Go développement ou déploiement. La 0.16 (automatisations) reste prospective, sans lancement autorisé. Nettoyer les branches obsolètes après vérification des références conservées et accord du propriétaire. Les nouvelles fonctionnalités de la [feuille de route](roadmap.md) restent hors périmètre. La présente fiche est un état documenté, pas une preuve d’absence de bug.
