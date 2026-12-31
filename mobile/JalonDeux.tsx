@@ -13,7 +13,7 @@ import {NavigationTabs,useNavigationVisibility} from './src/design/NavigationTab
 import {DisplaySettingsPanel} from './src/design/DisplaySettingsPanel';
 import {CommitmentSettings} from './src/design/CommitmentEditor';
 import {CommitmentCalendar} from './src/design/CommitmentCalendar';
-import {type PocketDue} from './src/design/commitmentCalendar';
+import {type CalendarDue} from './src/design/commitmentCalendar';
 import {commitmentRate,nextCommitmentDue,commitmentSettlementReview} from './src/data/commitments';
 import {rhythmThresholdEdit,comfortThresholdEdit} from './src/design/thresholdSettings';
 import {Selector} from './src/design/Selectors';
@@ -362,13 +362,18 @@ function SalaryCredit({tx,data,day,save,saving,prefs,initialOpen=false,done}:{tx
  </BottomSheet>:<Link label={linked?'Gérer ma paie et les provisions':'Associer à ma paie'} run={()=>{setAnchor(String(prefs.paydaySchedule?.accountId===tx.accountId?prefs.paydaySchedule.dayOfMonth:Number(tx.date.slice(8))));setOpen(true)}}/>}
  </View>;
 }
+function LegacyPlanSheet({data,account,id,save,saving,close}:{data:AlfredData;account:string;id:string;save:Save;saving:boolean;close:()=>void}){
+ const selected=charges(data,account).find(x=>x.f.id===id),[editing,setEditing]=useState(false),[label,setLabel]=useState(''),[amount,setAmount]=useState(''),[date,setDate]=useState('');
+ if(!selected)return null;
+ const {f,paid,choices}=selected;
+ return <BottomSheet title={f.label} close={close} dismissible={!saving}>{!paid&&<><Button label="Modifier" disabled={saving} onPress={()=>{setEditing(true);setLabel(f.label);setAmount(euroInput(-f.amountCents));setDate(f.startDate)}}/><Button label="Supprimer" destructive disabled={saving} onPress={()=>confirmAction('Supprimer la prévision ?','Aucun paiement ne sera effacé.',async()=>{const ok=await save(r=>r.removeCreated('plan',account,id),'Prévision supprimée.');if(ok)close();return ok;})}/></>}{editing&&!paid?<BottomSheet title="Modifier la prévision" dismissible={!saving} close={()=>setEditing(false)}><Field label="Libellé" value={label} set={setLabel}/><Field label="Montant (€)" monetary value={amount} numeric set={setAmount}/><DateSelector label="Date" value={date} set={setDate} disabled={saving}/><Button label="Enregistrer" disabled={saving||!label.trim()||!readCents(amount)||!isCivilDate(date)} onPress={async()=>{const v=readCents(amount);if(v&&await save(async r=>{const fresh=await r.loadAll(),current=charges(fresh,account).find(x=>x.f.id===id),a=fresh.accounts.find(x=>x.id===account);if(!current||current.paid||!a||date<a.openingDate)throw Error('Échéance déjà rapprochée ou date invalide.');await r.updateRecurring({...current.f,label:label.trim(),amountCents:-v,startDate:date,endDate:date})},'Prévision modifiée.'))setEditing(false)}}/></BottomSheet>:paid?<Link label="Dissocier sans supprimer le paiement" disabled={saving} run={()=>confirmAction('Dissocier cette prévision ?','Le paiement réel est conservé.',()=>save(r=>matchCharge(r,account,id,paid.id,true),'Lien retiré, paiement conservé.'),false)}/>:choices.map(t=><Link key={t.id} disabled={saving} label={'Associer : '+t.label+' · '+t.date} run={()=>confirmAction('Associer cette opération ?',t.label,()=>save(r=>matchCharge(r,account,id,t.id),'Associé, aucun nouveau débit.'),false)}/>)}</BottomSheet>;
+}
 function LegacyPlans({data,rows,save,saving}:{data:AlfredData;rows:Row[];save:Save;saving:boolean}){
- const old=rows.flatMap(x=>charges(data,x.account.id));const [open,setOpen]=useState(false),[expanded,setExpanded]=useState<string|null>(null),[editing,setEditing]=useState<string|null>(null),[label,setLabel]=useState(''),[amount,setAmount]=useState(''),[date,setDate]=useState('');
+ const old=rows.flatMap(x=>charges(data,x.account.id));const [open,setOpen]=useState(false),[expanded,setExpanded]=useState<{account:string;id:string}|null>(null);
  if(!old.length)return null;
- return <List><Link label="Anciennes prévisions" run={()=>setOpen(!open)}/>{open&&old.map(({f,paid,choices})=><View key={f.id} style={s.entry}>
- <ListRow accessibilityRole="button" accessibilityState={{expanded:expanded===f.id}} onPress={()=>{setEditing(null);setExpanded(x=>x===f.id?null:f.id)}}><Text style={{flex:1}}>{f.label} · {paid?'Payée':'À payer'}</Text><Text>{formatEUR(-f.amountCents)}</Text></ListRow>
- {expanded===f.id&&<BottomSheet title={f.label} close={()=>setExpanded(null)} dismissible={!saving}>{!paid&&<><Button label="Modifier" disabled={saving} onPress={()=>{setEditing(f.id);setLabel(f.label);setAmount(euroInput(-f.amountCents));setDate(f.startDate)}}/><Button label="Supprimer" destructive disabled={saving} onPress={()=>confirmAction('Supprimer la prévision ?','Aucun paiement ne sera effacé.',()=>save(r=>r.removeCreated('plan',f.accountId!,f.id),'Prévision supprimée.'))}/></>}{editing===f.id&&!paid?<BottomSheet title="Modifier la prévision" dismissible={!saving} close={()=>setEditing(null)}><Field label="Libellé" value={label} set={setLabel}/><Field label="Montant (€)" monetary value={amount} numeric set={setAmount}/><DateSelector label="Date" value={date} set={setDate} disabled={saving}/><Button label="Enregistrer" disabled={saving||!label.trim()||!readCents(amount)||!isCivilDate(date)} onPress={async()=>{const v=readCents(amount);if(v&&await save(async r=>{const fresh=await r.loadAll(),current=charges(fresh,f.accountId!).find(x=>x.f.id===f.id),a=fresh.accounts.find(x=>x.id===f.accountId);if(!current||current.paid||!a||date<a.openingDate)throw Error('Échéance déjà rapprochée ou date invalide.');await r.updateRecurring({...current.f,label:label.trim(),amountCents:-v,startDate:date,endDate:date})},'Prévision modifiée.'))setEditing(null)}}/></BottomSheet>:paid?<Link label="Dissocier sans supprimer le paiement" disabled={saving} run={()=>confirmAction('Dissocier cette prévision ?','Le paiement réel est conservé.',()=>save(r=>matchCharge(r,f.accountId!,f.id,paid.id,true),'Lien retiré, paiement conservé.'),false)}/>:choices.map(t=><Link key={t.id} disabled={saving} label={'Associer : '+t.label+' · '+t.date} run={()=>confirmAction('Associer cette opération ?',t.label,()=>save(r=>matchCharge(r,f.accountId!,f.id,t.id),'Associé, aucun nouveau débit.'),false)}/>)}</BottomSheet>}
- </View>)}</List>;
+ return <List><Link label="Anciennes prévisions" run={()=>setOpen(!open)}/>{open&&old.map(({f,paid})=><View key={f.id} style={s.entry}>
+ <ListRow accessibilityRole="button" accessibilityState={{expanded:expanded?.id===f.id}} onPress={()=>setExpanded(x=>x?.id===f.id?null:{account:f.accountId!,id:f.id})}><Text style={{flex:1}}>{f.label} · {paid?'Payée':'À payer'}</Text><Text>{formatEUR(-f.amountCents)}</Text></ListRow>
+ </View>)}{open&&expanded&&<LegacyPlanSheet key={expanded.id} data={data} account={expanded.account} id={expanded.id} save={save} saving={saving} close={()=>setExpanded(null)}/>}</List>;
 }
 function BankReviews({data,scope,save,saving}:{data:AlfredData;scope:string|null;save:Save;saving:boolean}){
  const [ignored,setIgnored]=useState(false),[expanded,setExpanded]=useState<string|null>(null);
@@ -760,12 +765,14 @@ function ManualEdit({tx,day,save,saving,initialOpen=false,done}:Shared&{tx:Trans
  </View>:initialOpen?null:<Link label="Modifier l’opération" run={()=>{setName(tx.label);setCategory(tx.categoryId??'');setAmount(euroInput(Math.abs(tx.amountCents)));setDate(tx.date);setOpen(true)}}/>;
 }
 const signedInputCents=(x:string,sign:number)=>{const a=readCents(x);return a===null?null:a*Math.sign(sign)};
-function FlowEditor({data,rows,day,save,saving,existing,close}:{data:AlfredData;rows:Row[];day:string;save:Save;saving:boolean;existing?:RecurringForecast;close:()=>void}){
+function FlowEditor({data,rows,day,save,saving,existing,selectedOccurrence,close}:{data:AlfredData;rows:Row[];day:string;save:Save;saving:boolean;existing?:RecurringForecast;selectedOccurrence?:ForecastOccurrence;close:()=>void}){
  const id=useRef(existing?.id??newId('flow')),[account,setAccount]=useState(existing?.accountId??(rows.length===1?rows[0]!.account.id:'')),[kind,setKind]=useState<'income'|'expense'>(existing?.kind==='expense'?'expense':'income'),[name,setName]=useState(existing?.label??''),[value,setValue]=useState(existing?euroInput(Math.abs(existing.amountCents)):''),[start,setStart]=useState(existing?.startDate??day),[repeat,setRepeat]=useState(!!existing&&existing.startDate!==existing.endDate),[end,setEnd]=useState(existing?.endDate===existing?.startDate?'':existing?.endDate??''),[months,setMonths]=useState<number[]>(existing?.activeMonths??[]);
  const [rule,setRule]=useState<BudgetRule|undefined>(existing?.budgetRule);
  const v=readCents(value),ok=!!account&&!!v&&!!name.trim()&&isCivilDate(start)&&(!repeat||!end||isCivilDate(end)&&end>=start);
- const f:RecurringForecast={id:id.current,accountId:account,kind,label:name.trim(),amountCents:(v??0)*(kind==='expense'?-1:1),startDate:start,endDate:repeat?end||undefined:start,intervalMonths:1,activeMonths:repeat&&months.length?months:undefined,budgetRule:kind==='expense'?rule:undefined};
+ const f:RecurringForecast={...existing,id:id.current,accountId:account,kind,label:name.trim(),amountCents:(v??0)*(kind==='expense'?-1:1),startDate:start,endDate:repeat?end||undefined:start,intervalMonths:repeat?existing?.intervalMonths??1:1,dayOfMonth:repeat&&start===existing?.startDate?existing?.dayOfMonth:undefined,annualIndexationBps:repeat?existing?.annualIndexationBps:undefined,activeMonths:repeat&&months.length?months:undefined,budgetRule:kind==='expense'?rule:undefined};
  return <BottomSheet title={existing?'Modifier la prévision':'Nouvelle prévision'} editableTitle={{value:name,set:setName,placeholder:'Nom de la prévision'}} close={close} dismissible={!saving}>
+ {selectedOccurrence&&<Text style={s.note}>Échéance sélectionnée : {frenchDate(selectedOccurrence.date)} · {formatEUR(selectedOccurrence.amountCents)}. La modification concerne la prévision entière.</Text>}
+ {repeat&&f.intervalMonths>1&&<Text style={s.muted}>Récurrence : tous les {f.intervalMonths} mois.</Text>}
  <View style={s.chips}>{(['income','expense'] as const).map(x=><Radio key={x} label={x==='income'?'Revenu':'Dépense'} selected={kind===x} disabled={saving} run={()=>setKind(x)}/>)}</View>
  {kind==='expense'&&<><Text style={s.note}>Hors pochettes : réserve jusqu’à la prochaine paie, libérée au rapprochement. Une attente bancaire non confirmée ne suffit pas à rapprocher.</Text><Text style={s.label}>Règle budgétaire</Text><View style={s.chips}><Radio label="À classer" selected={!rule} disabled={saving} run={()=>setRule(undefined)}/>{budgetRules.map(x=><Radio key={x} label={x} selected={rule===x} disabled={saving} run={()=>setRule(x)}/>)}</View></>}
  <Selector label="Compte" value={account} set={setAccount} choices={rows.map(r=>({value:r.account.id,label:r.account.name}))} disabled={saving}/>
@@ -814,17 +821,23 @@ function Outlook({data,save,saving,prefs,onPlans,account,forecast}:{data:AlfredD
 }
 function AnalysisCycles({data,day,prefs,projection,portfolio,rows,save,saving}:{data:AlfredData;day:string;prefs:BudgetPrefs;projection:BudgetPresentationProjection;portfolio:ReturnType<typeof euroPortfolio>;rows:Row[];save:Save;saving:boolean}){
  const cycles=useMemo(()=>cyclePages(data,day,prefs.paydaySchedule,projection),[data,day,prefs.paydaySchedule,projection]);
- const initial=cycles.currentId??monthKeyOf(day),[monthChoice,setMonth]=useState<string|null>(null),[cycleId,setCycleId]=useState<string|null>(null),[editor,setEditor]=useState<{accountId:string;pocketId:string}|null>(null);
+ const initial=cycles.currentId??monthKeyOf(day),[monthChoice,setMonth]=useState<string|null>(null),[cycleId,setCycleId]=useState<string|null>(null),[editor,setEditor]=useState<{accountId:string;pocketId:string}|null>(null),[forecastEditor,setForecastEditor]=useState<{accountId:string;forecastId:string;date:string;legacy:boolean}|null>(null);
  const month=monthChoice??initial,chosenCycle=cycles.pages.some(p=>p.id===month)?month:cycles.pages.some(p=>p.id===cycleId)?cycleId:cycles.currentId;
  const pickMonth=(value:string)=>{setMonth(value);setCycleId(cycles.pages.some(p=>p.id===value)?value:chosenCycle);};
  const pickCycle=(value:string)=>{setCycleId(value);setMonth(value);};
  const row=rows.find(r=>r.account.id===editor?.accountId),pocket=row?.view.pockets.find(p=>p.id===editor?.pocketId);
  const close=()=>setEditor(null);
  useEffect(()=>{if(editor&&(!row||!pocket))close();},[editor,row,pocket]);
- const open=(due:PocketDue)=>setEditor({accountId:due.accountId,pocketId:due.pocket.id});
+ const flow=forecastEditor&&data.recurring.find(f=>f.id===forecastEditor.forecastId&&f.accountId===forecastEditor.accountId&&!f.pocketId);
+ const occurrence=flow&&forecastEditor&&generateOccurrences(flow,forecastEditor.date,forecastEditor.date)[0];
+ const closeForecast=()=>setForecastEditor(null);
+ const flowLocked=flow&&!forecastEditor?.legacy&&linkedForecastTransactions(data,flow.id).length>0;
+ useEffect(()=>{if(forecastEditor&&(!flow||!occurrence))closeForecast();},[forecastEditor,flow,occurrence]);
+ const open=(due:CalendarDue)=>{if(due.kind==='pocket'){closeForecast();setEditor({accountId:due.accountId,pocketId:due.pocket.id});}else{close();setForecastEditor({accountId:due.accountId,forecastId:due.plan.id,date:due.date,legacy:due.legacy});}};
  return <>
   <CycleSummary data={data} day={day} prefs={prefs} projection={projection} portfolio={portfolio} cycles={cycles} selected={chosenCycle} onPick={pickCycle}/>
-  <CommitmentCalendar rows={rows} day={day} month={month} onMonth={pickMonth} onEdit={open} saving={saving}/>
+  <CommitmentCalendar rows={rows} forecastRows={portfolio.rows} data={data} projection={projection} day={day} month={month} onMonth={pickMonth} onEdit={open} saving={saving}/>
+  {forecastEditor&&flow&&occurrence&&(forecastEditor.legacy?<LegacyPlanSheet key={flow.id} data={data} account={forecastEditor.accountId} id={flow.id} save={save} saving={saving} close={closeForecast}/>:flowLocked?<BottomSheet title={flow.label} close={closeForecast} dismissible={!saving}><Text style={s.note}>Historique rapproché conservé ; cette prévision ne peut pas être modifiée directement.</Text><FlowOccurrence o={occurrence} data={data} day={day} save={save} saving={saving} prefs={prefs}/></BottomSheet>:<FlowEditor key={occurrence.id} data={data} rows={portfolio.rows} day={day} save={save} saving={saving} existing={flow} selectedOccurrence={occurrence} close={closeForecast}/>)}
   {row&&pocket&&editor&&<PocketEditor key={row.account.id+':'+pocket.id} row={row} data={data} day={day} save={save} saving={saving} prefs={prefs} projection={projection} pocket={pocket} close={close} remove={async()=>{if(await save(r=>r.removeCreated('pocket',row.account.id,pocket.id),'Pochette supprimée, opérations conservées.'))close();}}/>}
  </>;
 }
