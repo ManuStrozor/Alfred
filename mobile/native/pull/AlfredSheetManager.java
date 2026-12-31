@@ -31,6 +31,8 @@ public final class AlfredSheetManager extends ReactViewManager {
   public void setSheetEnabled(ReactViewGroup v,boolean enabled){((Surface)v).setEnabledForSheet(enabled);}
   @ReactProp(name="sheetEpoch",defaultInt=0)
   public void setSheetEpoch(ReactViewGroup v,int epoch){((Surface)v).setEpoch(epoch);}
+  @ReactProp(name="sheetReduceMotion",defaultBoolean=false)
+  public void setSheetReduceMotion(ReactViewGroup v,boolean reduce){((Surface)v).reduceMotion=reduce;}
   @Override public Map<String,Object> getExportedCustomDirectEventTypeConstants(){
     Map<String,Object> inherited=super.getExportedCustomDirectEventTypeConstants();
     Map<String,Object> events=inherited==null?new HashMap<>():new HashMap<>(inherited);
@@ -48,14 +50,14 @@ public final class AlfredSheetManager extends ReactViewManager {
     private final ThemedReactContext context;
     private final SheetGesture gesture=new SheetGesture();
     private float startX,startY;
-    private boolean enabled=true,waiting=false;
+    private boolean enabled=true,waiting=false,reduceMotion=false;
     private int epoch;
     private VelocityTracker velocity;
     Surface(ThemedReactContext c){super(c);context=c;}
     void setEnabledForSheet(boolean value){enabled=value;if(!value){gesture.cancel();waiting=false;settle(false);}}
     void setEpoch(int value){if(epoch!=value){epoch=value;waiting=false;gesture.cancel();settle(false);}}
     private void settle(boolean animate){
-      animate().cancel();if(animate)animate().translationY(0).setDuration(140).start();else setTranslationY(0);
+      animate().cancel();if(animate&&!reduceMotion)animate().translationY(0).setDuration(140).start();else setTranslationY(0);
     }
     private void translate(float distance){
       // React may flatten the background, handle and title into distinct children.

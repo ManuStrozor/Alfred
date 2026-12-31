@@ -23,9 +23,9 @@ test('Un seul driver sur la valeur animée et trois entrées de fermeture commun
  assert.equal(SHEET_NATIVE_DRIVER,true);
  const calls=[...src.matchAll(/useNativeDriver:\s*([\w]+)/g)].map(m=>m[1]);
  assert.deepEqual(calls,['SHEET_NATIVE_DRIVER','SHEET_NATIVE_DRIVER']);
- assert.match(src,/const motion=motionRef.current,finish=motion.dismiss/);
+ assert.match(src,/const motion=motionRef.current,finish=useCallback\(\(\)=>\{if\(latest.current.isTop\(\)&&latest.current.dismissible\)Keyboard.dismiss\(\);motion.dismiss\(\)/);
  assert.match(src,/dismiss.current=finish/);
- assert.match(src,/onRequestClose=\{\(\)=>dismiss.current\?\.\(\)\}/);
+ assert.match(src,/onRequestClose=\{\(\)=>\{if\(viewport.visible\)Keyboard.dismiss\(\);else dismiss.current\?\.\(\);\}\}/);
  assert.equal((src.match(/onPress=\{finish\}/g)||[]).length,1);
  assert.match(src,/onPanResponderRelease:\(_,g\)=>motion.release\(g.dy,g.vy\)/);
  assert.match(src,/onPanResponderTerminate:motion.cancel/);

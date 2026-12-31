@@ -24,8 +24,8 @@ test('un Modal natif commun et tous les formulaires actifs passent dans BottomSh
  assert.doesNotMatch(src+bank,/<Modal |FormScreen/);assert.match(src,/function FormPanel/);
  assert.match(panel,/store.put\(\{\.\.\.props,id\}\)/);assert.match(panel,/store\?\.drop\(id\)/);assert.match(panel,/display:active\?'flex':'none'/);
  for(const title of ['Critère du filtre','Filtres bancaires','Associer à ma paie','Modifier la prévision','Gérer la période de paie','Objectif quotidien','Configurer ma paie','Virement','Taux du livret','Rapprocher la prévision','Horizon du prévisionnel','Filtres du relevé']) assert.ok(src.includes('<BottomSheet title="'+title+'"'),title);
- for(const title of ['Appairer ce téléphone','Ajouter une banque','Import historique','Réglages techniques'])assert.ok(bank.includes('<BottomSheet title="'+title+'"'),title);
- assert.match(bank,/<BottomSheet title=\{b.institution\}/);assert.match(bank,/closePair=\(\)=>\{setPairEditor\(false\);setUrl\(''\);secret\(''\)\}/);
+ for(const title of ['Appairer ce téléphone','Ajouter une banque','Import historique'])assert.ok(bank.includes('<BottomSheet title="'+title+'"'),title);
+ assert.match(bank,/button\('Oublier l’appairage',\(\)=>showAlfredMessage/);assert.match(bank,/<BottomSheet title=\{b.institution\}/);assert.match(bank,/closePair=\(\)=>\{setPairEditor\(false\);setUrl\(''\);secret\(''\)\}/);
  assert.match(src,/typed detail=/);assert.match(src,/deleteAccountCascade\(active.account.id,'SUPPRIMER'\)/);
  const settings=read('src/design/DisplaySettingsPanel.tsx');assert.match(settings,/<BottomSheet title=\{names\[edit\]\}/);assert.match(settings,/uiProfile:\{\.\.\.current,\[key\]:value\}/);assert.match(settings,/setDraft\(profile\);setEdit\(key\)/);
  assert.doesNotMatch(src,/Voir les pochettes|onPockets/);

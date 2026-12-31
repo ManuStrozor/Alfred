@@ -91,7 +91,7 @@ test('UI uses shared selectors and protects aggregate numbers, widget warnings, 
  assert.match(screen,/homeMetrics\(data,day/);assert.match(screen,/recentPresentation\(projection,budgetIds\)/);
  assert.match(screen,/trackWidget\(invalidateDonutWidget\(\)\)/);assert.match(screen,/Le widget Android n’a pas confirmé/);
  assert.match(carousel,/ready\?renderPage\(account.id\)/);assert.match(carousel,/preload\(pageIndex/);
- assert.match(keyboard,/if\(!current\(\)\)return;setOverlap/);assert.match(sheet,/sheetOffscreenDistance\(height\)/);
+ assert.match(keyboard,/if\(!current\(\)\)return;\s*const remaining=[^;]+;\s*setOverlap/);assert.match(sheet,/sheetOffscreenDistance\(Math.max\(height,Dimensions.get\(\x27screen\x27\).height\)\)/);
  assert.match(pull,/if\(reduceMotion\)\{draw.setValue\(0\);return;\}/);
 });
 

@@ -57,6 +57,6 @@ test('entrée Android : carte partagée, carrousel natif, deux donuts et détail
  assert.match(car,/horizontal pagingEnabled nestedScrollEnabled disableIntervalMomentum snapToInterval=\{width\}/);assert.match(car,/animated:!!animated&&!reduceMotion/);assert.match(car,/scrollEnabled=\{scopes.length>1\}/);assert.doesNotMatch(src,/<SwipeRow/);
  const page=src.slice(src.indexOf('function BudgetDonutPage'),src.indexOf('function BudgetDonut(props'));
  assert.match(page,/if\(!level&&entry.children.length\)/);assert.match(page,/<BottomSheet title=\{selectedDetail.label\}/);assert.match(page,/selectedDetail.children.map/);assert.doesNotMatch(page,/setPath|for\(const id of path\)/);assert.match(page,/setRule\(null\)/);
- assert.match(read('src/design/AlertPanel.tsx'),/<KeyboardScroll keyboardShouldPersistTaps/);
+ assert.match(read('src/design/AlertPanel.tsx'),/<KeyboardScroll viewportManaged[^>]+keyboardShouldPersistTaps/);
  const app=JSON.parse(read('app.json'));assert.equal(app.expo.android.package,'fr.manu.alfred.banque');
 });
