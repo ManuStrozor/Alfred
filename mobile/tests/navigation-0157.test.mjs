@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import ts from 'typescript';
 import * as navigation from '../src/design/navigationVisibility.ts';
-import {routeScope} from '../src/design/uiProfile.ts';
+import {routeChange} from '../src/design/routeNavigation.ts';
 const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
 const React={createElement:(type,props,...children)=>({type,props:props??{},children}),useRef:initial=>({current:initial}),useEffect(){}};
 const flatten=n=>Array.isArray(n)?n.flatMap(flatten):n&&typeof n==='object'?[n,...flatten(n.children)]:[];
@@ -26,28 +26,46 @@ test('real primary navigation renders exactly three equally wide tabs and the ap
  const tree=nav.NavigationTabs(props),items=all(tree,'Pressable');assert.equal(items.length,3);assert.ok(items.every(t=>t.props.style.flex===1&&t.props.style.minHeight>=44&&t.props.accessibilityRole==='tab'));assert.deepEqual(items.map(x=>x.props.accessibilityState.selected),[false,true,false]);assert.equal(first(items[1],'Icon').props.color,'selected');items[2].props.onPress();assert.deepEqual(picked,['forecast']);
  assert.equal(all(tree,'Text').length,3);const inMenu=nav.NavigationTabs({...props,active:'menu',hideLabels:true});assert.deepEqual(all(inMenu,'Pressable').map(x=>x.props.accessibilityState.selected),[false,false,false]);assert.equal(all(inMenu,'Text').length,0);assert.deepEqual(all(inMenu,'Pressable').map(x=>x.props.accessibilityLabel),['Budget','Pochettes','Analyse']);
 });
-test('menu is an independently floating dark circle on both themes, with no empty Budget header or opaque strip',()=>{
+test('fixed transparent top bar renders centered titles and only the appropriate round controls, respecting both themes and safe insets',()=>{
  for(const light of [false,true]){
-  const components=comp('src/design/components.tsx',{react:React,'react-native':{StyleSheet:{create:x=>x},Switch:'Switch'},'./nativeTheme':{...baseTheme,usePresentation:()=>({light})},'./cardSurface':{cardSurface:{}},'./PocketIcons':{Icon:'Icon'}});
-  let called=0;const menu=()=>called++,home=components.PageHeader({}),analyse=components.PageHeader({title:'Analyse',inScroll:true}),settings=components.PageHeader({title:'Paramètres'});
-  assert.equal(home,null);assert.equal(analyse.children[0],'Analyse');assert.equal(analyse.props.style.backgroundColor,undefined);assert.equal(settings.props.style.paddingRight,16);assert.ok(analyse.props.style.paddingRight>=48);
-  const button=components.FloatingMenuButton({run:menu,topInset:26,rightInset:12});assert.equal(button.type,'Pressable');assert.equal(button.props.accessibilityRole,'button');assert.equal(button.props.accessibilityLabel,'Ouvrir le menu');
-  const st=button.props.style;assert.equal(st.width,48);assert.equal(st.height,48);assert.equal(st.borderRadius,24);assert.equal(st.position,'absolute');assert.equal(st.top,32);assert.equal(st.right,28);assert.equal(st.backgroundColor,'#252638');assert.equal(first(button,'Icon').props.name,'menu');button.props.onPress();assert.equal(called,1);
+  const top=comp('src/design/PageTopBar.tsx',{react:React,'./nativeTheme':{...baseTheme,usePresentation:()=>({light})},'./PocketIcons':{Icon:'Icon'}});
+  let menu=0,back=0;const props={topInset:26,leftInset:8,rightInset:12,onMenu:()=>menu++},home=top.PageTopBar(props),secondary=top.PageTopBar({...props,title:'Paramètres',onBack:()=>back++});
+  assert.equal(first(home,'Text'),undefined);assert.equal(home.props.style.top,26);assert.equal(home.props.style.left,8);assert.equal(home.props.style.right,12);assert.equal(home.props.style.position,'absolute');assert.equal(home.props.style.backgroundColor,undefined);assert.equal(home.props.pointerEvents,'box-none');assert.equal(top.PAGE_CONTENT_TOP,top.PAGE_TOP_BAR_HEIGHT+8);
+  const title=first(secondary,'Text');assert.equal(title.children[0],'Paramètres');assert.equal(title.props.accessibilityRole,'header');assert.equal(title.props.style.textAlign,'center');assert.equal(title.props.numberOfLines,1);
+  const titleContainer=secondary.children[0];assert.equal(titleContainer.props.pointerEvents,'none');assert.equal(titleContainer.props.style.left,titleContainer.props.style.right);
+  const controls=secondary.children.filter(n=>typeof n?.type==='function').map(n=>n.type(n.props));assert.equal(controls.length,2);
+  for(const button of controls){assert.equal(button.type,'Pressable');assert.equal(button.props.accessibilityRole,'button');const st=button.props.style;assert.equal(st.width,48);assert.equal(st.height,48);assert.equal(st.borderRadius,24);assert.equal(st.position,'absolute');assert.equal(st.top,6);assert.equal(st.backgroundColor,light?'#f1f5f9':'#242435');assert.equal(first(button,'Icon').props.color,light?'#334155':'#f1f5f9');button.props.onPress();}
+  assert.deepEqual(controls.map(n=>n.props.accessibilityLabel),['Retour','Ouvrir le menu']);assert.deepEqual(controls.map(n=>first(n,'Icon').props.name),['back','menu']);assert.equal(controls[0].props.style.left,16);assert.equal(controls[1].props.style.right,16);assert.equal(back,1);assert.equal(menu,1);
+  const rootMenu=top.PageTopBar({...props,title:'Menu',onBack:()=>back++,onMenu:undefined});assert.equal(rootMenu.children.filter(n=>typeof n?.type==='function').length,1);const blocked=top.PageTopBar({...props,blocked:true});assert.equal(blocked.props.pointerEvents,'none');assert.equal(blocked.props.accessibilityElementsHidden,true);const hidden=top.PageTopBar({...props,hidden:true});assert.equal(hidden.props.style.opacity,0);assert.equal(hidden.props.style.height,top.PAGE_TOP_BAR_HEIGHT);assert.equal(hidden.props.pointerEvents,'none');
  }
 });
-test('actual screen route callbacks restore the originating tab and account from menu and subpage',()=>{
+test('actual screen route callbacks restore originating tab and account; Menu returns without cycles and tabs have direction',()=>{
  const j=read('JalonDeux.tsx'),code=ts.transpileModule(j.slice(j.indexOf('  const showRoute='),j.indexOf('  useEffect(()=>{const sub=BackHandler')), {compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText;
- for(const origin of ['home','pockets','forecast']){
-  let section=origin,selected='account-A',closed=0,revealed=0;const stack={current:[]},scroll={current:{scrollTo:opts=>assert.deepEqual(opts,{y:0,animated:false})}},navigationVisibility={reveal:()=>revealed++};
-  const get=()=>new Function('section','selected','stack','navigationVisibility','setSection','setSelected','setAccountSheetId','scroll','routeScope',code+'\nreturn {navigate,tabTo,back};')(section,selected,stack,navigationVisibility,v=>section=v,v=>selected=v,v=>{assert.equal(v,null);closed++},scroll,routeScope);
-  get().navigate('menu');assert.deepEqual(stack.current,[{section:origin,selected:'account-A'}]);assert.equal(section,'menu');
-  get().navigate('settings','account-B');assert.equal(section,'settings');assert.equal(selected,'account-B');
-  get().back();assert.equal(section,'menu');assert.equal(selected,'account-A');
-  get().back();assert.equal(section,origin);assert.equal(selected,'account-A');assert.equal(stack.current.length,0);
-  get().navigate('menu');get().tabTo('pockets');assert.equal(section,'pockets');assert.equal(stack.current.length,0);assert.equal(revealed,closed);
+ const primaryIds=['home','pockets','forecast'];
+ for(const origin of primaryIds){
+  let section=origin,selected='account-A',closed=0,revealed=0,motion={epoch:0,direction:0};const route={current:{section,selected}},stack={current:[]},scroll={current:{scrollTo:opts=>assert.deepEqual(opts,{y:0,animated:false})}},navigationVisibility={reveal:()=>revealed++};
+  const get=()=>new Function('route','stack','primaryIds','navigationVisibility','setSection','setSelected','setAccountSheetId','setPageMotion','scroll','routeChange',code+'\nreturn {navigate,tabTo,back,showRoute};')(route,stack,primaryIds,navigationVisibility,v=>section=v,v=>selected=v,v=>{assert.equal(v,null);closed++},fn=>motion=fn(motion),scroll,routeChange);
+  const actions=get();actions.navigate('menu');assert.deepEqual(stack.current,[{section:origin,selected:'account-A'}]);assert.equal(section,'menu');assert.equal(motion.direction,1);
+  actions.navigate('settings','account-B');assert.equal(section,'settings');assert.equal(selected,'account-B');
+  actions.navigate('menu');assert.equal(section,'menu');assert.equal(selected,'account-A');assert.equal(motion.direction,-1);assert.equal(stack.current.length,1);
+  actions.back();assert.equal(section,origin);assert.equal(selected,'account-A');assert.equal(stack.current.length,0);
+  actions.navigate('menu');actions.back();assert.equal(section,origin);
+  actions.tabTo('forecast');assert.equal(section,'forecast');assert.equal(stack.current.length,0);if(origin!=='forecast')assert.equal(motion.direction,1);
+  actions.tabTo('pockets');assert.equal(section,'pockets');assert.equal(motion.direction,-1);
+  actions.navigate('operations',null);actions.navigate('menu');assert.equal(section,'menu');actions.back();assert.equal(section,'operations');assert.equal(selected,null);actions.back();assert.equal(section,'pockets');
+  actions.showRoute({kind:'widget',section:'home',scope:undefined});assert.equal(section,'home');assert.equal(selected,undefined);assert.equal(stack.current.length,0);assert.equal(revealed,closed);
  }
- assert.match(j,/<PageHeader title=\{section==='home'\?undefined:currentTitle\} inScroll/);assert.match(j,/isPrimary&&!keyboardOpen&&!sheetOpen&&<FloatingMenuButton topInset=\{insets.top\} rightInset=\{insets.right\} run=\{\(\)=>navigate\('menu'\)\}/);
- assert.match(j,/if\(keyboardOpen\|\|section==='home'&&!stack.current.length\)return false;back\(\);return true/);
+ assert.match(j,/<PageTopBar title=\{section==='home'\?undefined:currentTitle\}/);assert.match(j,/onBack=\{isPrimary\?undefined:back\} onMenu=\{section==='menu'\?undefined:\(\)=>navigate\('menu'\)\}/);
+ assert.match(j,/if\(keyboardOpen\|\|route.current.section==='home'&&!stack.current.length\)return false;back\(\);return true/);assert.match(j,/hidden=\{keyboardOpen\}/);assert.match(j,/if\(route.current.section!==section\)return;route.current=\{...route.current,selected:id\};setSelected\(id\)/);
+});
+test('route state preserves undefined account exactly, caps history without losing origin, and repeated Menu never nests',()=>{
+ const primary=['home','pockets','forecast'];let state={current:{section:'forecast',selected:undefined},stack:[],direction:0};const run=action=>state=routeChange(state.current,state.stack,action,primary,'home','menu');
+ run({kind:'push',section:'menu'});run({kind:'push',section:'settings',scope:'account-B'});run({kind:'back'});assert.equal(state.current.selected,undefined);
+ const prev=state;run({kind:'push',section:'menu'});assert.deepEqual(state.stack,prev.stack);assert.equal(state.direction,0);
+ for(let i=0;i<80;i++)run({kind:'push',section:'nested-'+i});
+ assert.equal(state.stack.length,30);assert.equal(state.stack[0].section,'forecast');
+ while(state.stack.length)run({kind:'back'});
+ assert.deepEqual(state.current,{section:'forecast',selected:undefined});
 });
 test('independent system scrim is semi-opaque for gesture and three-button insets; hidden tabs leave it alone',()=>{
  assert.equal(nav.SystemNavigationShade({bottomInset:0,light:false}),null);assert.equal(nav.SystemNavigationShade({bottomInset:NaN,light:false}),null);
@@ -67,8 +85,8 @@ test('floating shade is full width, fades with tabs but does not translate or st
  assert.deepEqual(pill.props.style.transform[0].translateY.outputRange,[0,102]);assert.equal(pill.props.style.bottom,26);assert.equal(tree.props.style.bottom,0);assert.equal(tree.props.style.left,0);assert.equal(tree.props.style.right,0);
  assert.equal(shade.props.pointerEvents,'none');assert.equal(shade.props.importantForAccessibility,'no-hide-descendants');assert.equal(first(shade,'Rect').props.fill,'url(#floatingNavigationShade)');assert.equal(first(shade,'Rect').props.width,'100%');assert.equal(stops.at(-1).props.stopOpacity,1);assert.equal(shade.props.style.bottom,0);assert.equal(shade.props.style.left,0);assert.equal(shade.props.style.right,0);
  assert.equal(shadeGeometry(16,false).tree.props.pointerEvents,'box-none');
- const j=read('JalonDeux.tsx');assert.match(j,/Platform.OS==='android'&&!keyboardOpen&&!sheetOpen&&<SystemNavigationShade bottomInset=\{insets.bottom\} light=\{!!prefs.lightTheme\}/);assert.match(j,/!keyboardOpen&&<NavigationTabs tabs=\{navigation\}/);assert.match(j,/NavigationBar.setStyle\(prefs.lightTheme\?'dark':'light'\)/);assert.match(j,/paddingBottom:keyboardOpen\?24:navHeight\+34\+insets.bottom/);assert.match(j,/edges=\{\['top','left','right'\]\}/);const panel=read('src/design/AlertPanel.tsx');assert.match(panel,/Platform.OS==='android'&&!viewport.visible&&<SystemNavigationShade bottomInset=\{insets.bottom\} light=\{light\}/);assert.match(panel,/navigationBarTranslucent/);
- assert.ok(j.indexOf('<KeyboardScroll ref={scroll}')<j.indexOf('<PageHeader title={section')&&j.indexOf('<FloatingMenuButton topInset=')>j.indexOf('</KeyboardScroll></PullSurface>'));
+ const j=read('JalonDeux.tsx');assert.match(j,/Platform.OS==='android'&&!keyboardOpen&&!sheetOpen&&<SystemNavigationShade bottomInset=\{insets.bottom\} light=\{!!prefs.lightTheme\}/);assert.match(j,/isPrimary&&!keyboardOpen&&<NavigationTabs tabs=\{navigation\}/);assert.match(j,/NavigationBar.setStyle\(prefs.lightTheme\?'dark':'light'\)/);assert.match(j,/paddingTop:PAGE_CONTENT_TOP,paddingBottom:keyboardOpen\?24:\(isPrimary\?navHeight\+34:24\)\+insets.bottom/);assert.match(j,/edges=\{\['top','left','right'\]\}/);const panel=read('src/design/AlertPanel.tsx');assert.match(panel,/Platform.OS==='android'&&!viewport.visible&&<SystemNavigationShade bottomInset=\{insets.bottom\} light=\{light\}/);assert.match(panel,/navigationBarTranslucent/);
+ assert.ok(j.indexOf('<PageTransition motion=')<j.indexOf('<KeyboardScroll ref={scroll}')&&j.indexOf('<PageTopBar title=')>j.indexOf('</KeyboardScroll></PullSurface></PageTransition>'));assert.equal((j.match(/<LiveBankPanel /g)||[]).length,1);assert.match(j,/isPrimary=primaryIds.includes\(section\)/);
 });
 test('navigation shade alpha composite erases a moving high-contrast background across the entire system inset, both themes',()=>{
  const rgb=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));

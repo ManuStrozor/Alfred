@@ -7,7 +7,7 @@ const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
 test('Accueil sans titre, mois du cycle dans la carte et autres pages avec titre seulement',()=>{
  const src=read('JalonDeux.tsx'),home=src.slice(src.indexOf('function BudgetDonut(props'),src.indexOf('function DailyBudgetCard'));
  assert.doesNotMatch(src,/>ALFRED<|section==='home'&&<View style=\{s.header\}/);
- assert.match(src,/<PageHeader title=\{section==='home'\?undefined:currentTitle\} inScroll/);
+ assert.match(src,/<PageTopBar title=\{section==='home'\?undefined:currentTitle\}/);
  assert.match(home,/<Card onLayout/);assert.match(home,/<CardTitle>\{monthLabel\}/);
  assert.match(src,/budgetHeaderMonth\(data,day,prefs.paydaySchedule,projection\)/);
  assert.equal((src.match(/<BudgetDonut /g)||[]).length,1);

@@ -54,5 +54,5 @@ test('widget natif : configuration explicite, montants masqués par défaut, dat
  assert.match(config,/RESULT_CANCELED/);assert.match(config,/RESULT_OK/);assert.match(config,/group.getCheckedRadioButtonId\(\)!=-1/);
  assert.match(p,/FLAG_IMMUTABLE/);assert.match(p,/setContentDescription/);assert.match(p,/a==null/);assert.match(p,/OPTION_APPWIDGET_SIZES/);assert.match(p,/w>=220&&w>=h\*1.35/);assert.match(p,/setAndAllowWhileIdle/);
  assert.doesNotMatch(p,/https?:\/\/|bankRefresh|Log\./);assert.match(manifest,/AlfredWidgetPackage/);assert.match(manifest,/@xml\/alfred_donut_widget/);assert.match(xml,/widgetCategory="home_screen"/);assert.match(xml,/resizeMode="horizontal\|vertical"/);
- assert.match(j,/publishDonutWidget\(s\)/);assert.match(j,/await trackWidget\(invalidateDonutWidget\(\)\)/);assert.match(j,/setSelected\(allowed\?account:undefined\)/);
+ assert.match(j,/publishDonutWidget\(s\)/);assert.match(j,/await trackWidget\(invalidateDonutWidget\(\)\)/);assert.match(j,/showRoute\(\{kind:'widget',section:'home',scope:allowed\?account:undefined\}\)/);
 });

@@ -124,11 +124,11 @@ test('navigation bar native animation uses non-layout properties, disables invis
 test('true Android entry uses individual settings, only outer vertical scroll, modal guard, and stable donut-level transition keys',()=>{
  const j=read('JalonDeux.tsx'),nav=read('src/design/NavigationTabs.tsx'),p=read('src/design/AlertPanel.tsx');
  assert.match(j,/<DisplaySettingsPanel \{\.\.\.props\}/);
- assert.match(j,/useNavigationVisibility\(!!profile.hideNavOnScroll,keyboardOpen\|\|sheetOpen\|\|pullRefreshing\|\|saving\|\|!data,section\)/);
+ assert.match(j,/useNavigationVisibility\(isPrimary&&!!profile.hideNavOnScroll,keyboardOpen\|\|sheetOpen\|\|pullRefreshing\|\|saving\|\|!data,section\)/);
  assert.match(j,/<AlfredSheets onVisibilityChange=\{setSheetOpen\}>/);assert.match(p,/onVisibilityChange\?\.\(visible\)/);
- assert.match(j,/<KeyboardScroll ref=\{scroll\}[^\n]*paddingBottom:keyboardOpen\?24:navHeight\+34\+insets.bottom/);
+ assert.match(j,/<KeyboardScroll ref=\{scroll\}[^\n]*paddingTop:PAGE_CONTENT_TOP,paddingBottom:keyboardOpen\?24:\(isPrimary\?navHeight\+34:24\)\+insets.bottom/);
  assert.match(j,/bounces=\{false\} \{\.\.\.navigationVisibility.handlers\}/);
- assert.match(j,/navigationVisibility.reveal\(\);setSection\(next\)/);
+ assert.match(j,/navigationVisibility.reveal\(\);setSection\(change.current.section\)/);
  assert.match(j,/name:"showNavigation"/);assert.match(nav,/screenReaderChanged/);
  assert.match(j,/transitionKey=level\?'rule:'\+level.id:'root',reduceMotion=stableUi\(prefs\).reduceMotion/);
  assert.match(j,/<ChartRing slices=\{segments\} transitionKey=\{transitionKey\} reduceMotion=\{reduceMotion\}/);

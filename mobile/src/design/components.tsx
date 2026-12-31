@@ -26,14 +26,4 @@ export function InlineAmount({label,value,set,saving,summary=false}:{label:strin
  const caption=<Text style={{textAlign:'center',color:'#b0b0c2'}}>{label}</Text>;
  return <View style={{gap:summary?0:3}}>{!summary&&caption}<TextInput monetary accessibilityLabel={summary?label+' (€)':label} editable={!saving} placeholder={summary?'0,00 €':label} keyboardType="decimal-pad" style={{fontSize:summary?38:23,fontWeight:'700',textAlign:'center',minHeight:summary?54:44,paddingVertical:0,fontVariant:['tabular-nums']}} value={summary&&!editing&&value?value+' €':value} onFocus={()=>setEditing(true)} onBlur={()=>setEditing(false)} onChangeText={v=>set(summary?v.replace(/\s*€\s*$/,''):v)}/>{summary&&caption}</View>;
 }
-export function PageHeader({title,inScroll=false}:{title?:string;inScroll?:boolean}){
- if(!title)return null;
- return <Text accessibilityRole="header" style={{fontSize:20,fontWeight:'700',paddingHorizontal:inScroll?0:16,paddingVertical:5,paddingRight:inScroll?56:16}}>{title}</Text>;
-}
-/** A compact action, independently layered over the scroll surface. Only the
- * circular button's own rectangular touch target participates in hit testing.
- * Absolute coordinates are relative to the window; include the actual safe-area insets. */
-export function FloatingMenuButton({run,topInset,rightInset}:{run:()=>void;topInset:number;rightInset:number}){
- return <Pressable accessibilityRole="button" accessibilityLabel="Ouvrir le menu" onPress={run} style={{position:'absolute',top:topInset+6,right:rightInset+16,zIndex:12,width:48,height:48,borderRadius:24,backgroundColor:'#252638',alignItems:'center',justifyContent:'center',elevation:3}}><Icon name="menu" color="#f1f5f9" size={23}/></Pressable>;
-}
 export function SearchFilterBar({label,searchActive,filterActive,onSearch,onFilter}:{label?:string;searchActive:boolean;filterActive:boolean;onSearch:()=>void;onFilter:()=>void}){return <View style={{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:8}}><Text style={{flex:1,color:'#b0b0c2'}}>{label}</Text><View style={{flexDirection:'row',gap:4}}><IconAction icon="search" label="Rechercher" selected={searchActive} run={onSearch}/><IconAction icon="filter" label="Filtres" selected={filterActive} run={onFilter}/></View></View>;}
