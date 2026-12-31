@@ -1,5 +1,6 @@
 import type { AlfredData } from './repositories.ts';
 import { reservationView } from './reservation.ts';
+import {budgetProjection,type BudgetProjection} from './bankPending.ts';
 import { envelopeFigures } from './monthly.ts';
 import { assertCents } from '../domain/money.ts';
 import { protectedFuture,weeklyDates,annualInstalment,lastPay,nextPay } from './provisions.ts';
@@ -18,12 +19,12 @@ export function validateSalary(d:AlfredData, s:Salary) {
 export function checkReceiver(d:AlfredData,id:string) {
   if(!d.salary||d.salary.accountId!==id)throw Error('Le compte de paie a changé. Vérifie les réglages.');
 }
-export function forecastMonths(d:AlfredData,day:string, count:number,schedule?:PaydaySchedule) {
+export function forecastMonths(d:AlfredData,day:string, count:number,schedule?:PaydaySchedule,projection?:BudgetProjection) {
   if(!Number.isInteger(count)||count<1||count>24)throw Error('Choisis entre 1 et 24 mois.');
   if(!d.salary)return null;
   validateSalary(d,d.salary);
-  const {accountId,monthlyCents}=d.salary, v=reservationView(d,accountId,day,schedule);
-  const budget=v.pockets.filter(p=>p.budgetFrequency==='monthly').reduce((n,p)=>assertCents(n+envelopeFigures(d,p,day).funded),0);
+  const project=budgetProjection(d,day,projection),{accountId,monthlyCents}=d.salary, v=reservationView(d,accountId,day,schedule,project);
+  const budget=v.pockets.filter(p=>p.budgetFrequency==='monthly').reduce((n,p)=>assertCents(n+envelopeFigures(d,p,day,project).funded),0);
   const start=(d.renewals??[]).filter(e=>e.accountId===accountId && e.day<=day&&!e.historicalOnly).reduce((m,e)=>e.month>m?e.month:m,monthKeyOf(day));
   let available=v.unallocatedCents;
   const calendar=v.pockets.filter(p=>p.budgetFrequency==='weekly'||p.budgetFrequency==='yearly');
@@ -35,10 +36,16 @@ export function forecastMonths(d:AlfredData,day:string, count:number,schedule?:P
   const anchor=configured?.dayOfMonth??Number((expected??day).slice(8));
   let next=expected&&expected>day?expected:nextEstimated??nextPay(day), payMonth=addMonths(start,1);
   const pays:{date:string;period:string}[]=[];
-  while(next<=endDate){pays.push({date:next,period:payMonth});next=dateInMonth(addMonths(monthKeyOf(next),1),anchor);payMonth=addMonths(payMonth,1);}
+  while(next<=endDate){
+    // Month labels denote the next financed period; a delayed payday may
+    // skip a label. Never credit a pay in a month ending before its date.
+    if(monthKeyOf(next)>payMonth)payMonth=monthKeyOf(next);
+    pays.push({date:next,period:payMonth});
+    next=dateInMonth(addMonths(monthKeyOf(next),1),anchor);payMonth=addMonths(payMonth,1);
+  }
   const projected:{day:string;cost:number}[]=[];
   for(const p of calendar.filter(p=>p.schedule)){
-    const schedule=p.schedule!,target=envelopeFigures(d,p,day).funded;
+    const schedule=p.schedule!,target=envelopeFigures(d,p,day,project).funded;
     if(p.budgetFrequency==='weekly'){
       const already=new Set(weeklyDates(d,p,day));
       // With a confirmed pay cycle, charge each *virtual reservation* when it will be
@@ -60,13 +67,14 @@ export function forecastMonths(d:AlfredData,day:string, count:number,schedule?:P
     }
   }
   const dated=(after:string,end:string)=>projected.filter(t=>t.day>after&&t.day<=end).reduce((n,t)=>assertCents(n+t.cost),0);
-  const goals=v.pockets.filter(p=>p.budgetFrequency==='goal').map(p=>({remaining:Math.max(0,p.targetCents!-Math.max(0,envelopeFigures(d,p,day).left)),step:p.paydayFundingCents??0}));
+  const goals=v.pockets.filter(p=>p.budgetFrequency==='goal').map(p=>({remaining:Math.max(0,p.targetCents!-Math.max(0,envelopeFigures(d,p,day,project).left)),step:p.paydayFundingCents??0}));
   const months=Array.from({length:count},(_,i)=>{
     const month=addMonths(start,i+1), end=monthEnd(month);
     const bridge=i===0?dated(previous,monthEnd(addMonths(month,-1))):0;
     const recurring=dated(previous,end);previous=end;
-    const savings=goals.reduce((n,g)=>{const amount=Math.min(g.remaining,g.step);g.remaining-=amount;return assertCents(n+amount);},0);
-    available=assertCents(available+assertCents(monthlyCents-budget-recurring-savings));
+    const duePays=pays.filter(pay=>pay.period===month&&pay.date<=end).length;
+    const savings=goals.reduce((n,g)=>{const amount=Math.min(g.remaining,assertCents(g.step*duePays));g.remaining-=amount;return assertCents(n+amount);},0);
+    available=assertCents(available+assertCents(assertCents((monthlyCents-budget)*duePays)-recurring-savings));
     return {month,available,recurring,bridge,savings};
   });
   return {pending,start:v.unallocatedCents,real:v.real,reserved:v.totalReservedCents,monthlyCents,budget,months};

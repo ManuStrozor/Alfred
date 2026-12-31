@@ -1,5 +1,6 @@
 import type {LocalSnapshot} from './localRefresh.ts';
 import {parisBudgetDay} from './localRefresh.ts';
+import {budgetProjection,type BudgetProjection} from './bankPending.ts';
 import {budgetDistribution,type BudgetSliceLabel} from './budgetDistribution.ts';
 import {accountDailyBudget,accountComfortThresholds,accountRhythm,budgetPeriod,type BudgetRhythm} from './dailyBudget.ts';
 import {isSavingsAccount} from './reservation.ts';
@@ -28,13 +29,14 @@ export type ChatGptExport={
  jours_restants:number;marge_journaliere_centimes:number;rythme_unite:BudgetRhythm;rythme:RhythmLevel['label']|null;confort:ComfortLevel|null;
  repartition:{regle:BudgetSliceLabel;centimes:number;reserves_centimes:number;depensees_centimes:number}[];
 };
-export function chatGptProjection(snapshot:LocalSnapshot,accountId:string,now:Date):ChatGptExport{
+export function chatGptProjection(snapshot:LocalSnapshot,accountId:string,now:Date,projection?:BudgetProjection):ChatGptExport{
  const {data,day,prefs}=snapshot;
  if(stableUi(prefs).hideAmounts)throw Error('Désactive d’abord le masquage des montants dans Affichage.');
  if(!Number.isFinite(now.getTime())||parisBudgetDay(now)!==day||!chatGptAccounts(snapshot).some(a=>a.id===accountId))throw Error(unavailable);
- const v=budgetDistribution(data,day,prefs.pocketRules,prefs.operationRules,prefs.paydaySchedule,accountId);
- const p=budgetPeriod(data,day,prefs.paydaySchedule);
- const daily=accountDailyBudget(data,accountId,day,prefs.dailyGoalEuros*100,prefs.paydaySchedule,prefs.weatherThresholds,prefs.operationRules);
+ const view=budgetProjection(data,day,projection);
+ const v=budgetDistribution(data,day,prefs.pocketRules,prefs.operationRules,prefs.paydaySchedule,accountId,view);
+ const p=budgetPeriod(data,day,prefs.paydaySchedule,0,view);
+ const daily=accountDailyBudget(data,accountId,day,prefs.dailyGoalEuros*100,prefs.paydaySchedule,prefs.weatherThresholds,prefs.operationRules,view);
  const days=daily.days,margin=daily.margin,cycleDays=inclusiveDays(p.from,addDays(p.end,-1));
  if(days===null||margin===null||days<1||days>366||cycleDays<1||cycleDays>366||daily.available!==v.remaining||daily.cycleStart!==p.from||daily.cycleEnd!==p.end||days!==inclusiveDays(day,addDays(p.end,-1))||p.from>day||p.end<=day||margin!==Math.floor(v.remaining/days))throw Error(unavailable);
  const repartition=v.slices.map(s=>({regle:s.label,centimes:s.amount,reserves_centimes:s.reserved,depensees_centimes:s.spent}));

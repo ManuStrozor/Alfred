@@ -1,0 +1,41 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {MemoryAlfredRepository} from '../src/data/repositories.ts';
+import {createTestAccount} from '../src/data/reservation.ts';
+import {saveEnvelope} from '../src/data/envelopes.ts';
+import {saveGoal} from '../src/data/goals.ts';
+import {forecastMonths} from '../src/data/budgetTools.ts';
+import {estimatePurchase} from '../src/data/expenseEstimate.ts';
+import {accountDailyBudget} from '../src/data/dailyBudget.ts';
+import {monthlyAnalysis} from '../src/data/parity.ts';
+import {budgetDistribution} from '../src/data/budgetDistribution.ts';
+import {createBudgetProjection} from '../src/data/bankPending.ts';
+const day='2027-01-02';
+test('delayed confirmed payday: no fictitious income or monthly reserve before payday',async()=>{
+ const r=new MemoryAlfredRepository(),id=await createTestAccount(r,'Fictif',100000,day);
+ await saveEnvelope(r,id,{id:'p',name:'Pochette',budget:20000,frequency:'monthly',words:[]},day,true);
+ await r.setSalary({accountId:id,monthlyCents:100000});
+ await r.confirmSalaryPeriod(id,day,'2027-01','2027-03-15');
+ const d=await r.loadAll(),v=forecastMonths(d,day,3,{accountId:id,dayOfMonth:15});
+ assert.deepEqual(v.months.map(x=>[x.month,x.available]),[['2027-02',80000],['2027-03',160000],['2027-04',240000]]);
+});
+test('estimate on secondary account uses same horizon and centime margin as its budget card without inventing salary',async()=>{
+ const r=new MemoryAlfredRepository(),id=await createTestAccount(r,'Paie fictive',100000,day),other=await createTestAccount(r,'Second compte',40000,day);
+ await saveEnvelope(r,id,{id:'p',name:'Pochette',budget:20000,frequency:'monthly',words:[]},day,true);
+ await r.setSalary({accountId:id,monthlyCents:100000});
+ await r.confirmSalaryPeriod(id,day,'2027-01','2027-01-06');
+ const d=await r.loadAll(),p=createBudgetProjection(d,day),daily=accountDailyBudget(d,other,day,0,undefined,undefined,{},p);
+ const estimate=estimatePurchase(d,other,null,8000,day,undefined,undefined,{},p);
+ assert.equal(estimate.daily.before,daily.margin);assert.equal(estimate.daily.after,8000);assert.equal(estimate.daily.days,4);assert.equal(estimate.daily.payday,null);assert.equal(daily.initialPace,null);
+});
+test('legacy objective assignment is always Épargne in analysis and donut, no duplicate outside pocket',async()=>{
+ const r=new MemoryAlfredRepository(),id=await createTestAccount(r,'Fictif',100000,day);
+ await saveGoal(r,id,{id:'goal',name:'Objectif',target:100000,saved:20000,step:0,words:[]},day,true);
+ const initial=await r.loadAll();
+ const d={...initial,transactions:[{id:'expense',accountId:id,date:day,amountCents:-5000,source:'bank',status:'booked',label:'Transfert fictif',pocketAssignments:[{pocketId:'goal',amountCents:5000,goalTransfer:true}]}]};
+ const p=createBudgetProjection(d,day),donut=budgetDistribution(d,day,{}, {},undefined,id,p),analysis=monthlyAnalysis(d,'2027-01',id,day,{}, {},undefined,p);
+ assert.equal(donut.slices.find(s=>s.label==='Épargne').spent,5000);
+ assert.deepEqual(analysis.rules,[{label:'Épargne',cents:5000}]);
+ assert.ok(!analysis.pockets.some(x=>x.label==='Hors pochettes'));
+ assert.deepEqual(budgetDistribution(d,day,{}, {},undefined,id),donut);
+});

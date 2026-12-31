@@ -1,4 +1,4 @@
-import {budgetTransactions} from './bankPending.ts';
+import {budgetProjection,type BudgetProjection} from './bankPending.ts';
 import {validSymbol,validColor} from '../design/pocketAppearance.ts';
 import type { AlfredData, AlfredRepository } from './repositories.ts';
 import { newId } from './repositories.ts';
@@ -9,8 +9,9 @@ import { envelopeFigures } from './monthly.ts';
 import { lastPay } from './provisions.ts';
 import { reservationView, euroPortfolio } from './reservation.ts';
 
-export function goalProgress(d:AlfredData,p:Pocket,day:string,projectedPay?:string,configuredDay?:number){
-  const saved=assertCents(Math.max(0,envelopeFigures(d,p,day).left)+confirmedGoalTransfers(d,p,day)),target=p.targetCents!,remaining=Math.max(0,target-saved);
+export function goalProgress(d:AlfredData,p:Pocket,day:string,projectedPay?:string,configuredDay?:number,projection?:BudgetProjection){
+  const project=budgetProjection(d,day,projection);
+  const saved=assertCents(Math.max(0,envelopeFigures(d,p,day,project).left)+confirmedGoalTransfers(d,p,day,project)),target=p.targetCents!,remaining=Math.max(0,target-saved);
   const step=p.accountId===d.salary?.accountId?p.paydayFundingCents??0:0;
   const periods=remaining===0?0:step?Math.ceil(remaining/step):null;
   const confirmed=lastPay(d,p.accountId,day)?.until,next=confirmed&&confirmed>day?confirmed:projectedPay;
@@ -38,9 +39,9 @@ export async function saveGoal(r:AlfredRepository,accountId:string,input:GoalInp
 }
 
 /** Booked and verified provisional bank debits deliberately linked as savings transfers contribute. Legacy allocations remain intact. */
-export function confirmedGoalTransfers(d:AlfredData,p:Pocket,day:string){
+export function confirmedGoalTransfers(d:AlfredData,p:Pocket,day:string,projection?:BudgetProjection){
  const ignored=new Set((d.bankInternalMovements??[]).map(t=>t.id)),history=new Set(d.bankHistoryOnlyIds??[]);
- return budgetTransactions(d,day).filter(t=>t.accountId===p.accountId&&t.source==='bank'&&t.status==='booked'&&t.amountCents<0&&t.date<=day&&!ignored.has(t.id)&&!history.has(t.id)).reduce((n,t)=>t.pocketAssignments.filter(a=>a.pocketId===p.id&&a.goalTransfer).reduce((sum,a)=>assertCents(sum+a.amountCents),n),0);
+ return (budgetProjection(d,day,projection).assignedByPocket.get(p.id)??[]).reduce((n,{transaction:t,assignment:a})=>a.goalTransfer&&t.accountId===p.accountId&&t.source==='bank'&&t.status==='booked'&&t.amountCents<0&&t.date<=day&&!ignored.has(t.id)&&!history.has(t.id)?assertCents(n+a.amountCents):n,0);
 }
 export async function saveTransferGoal(r:AlfredRepository,accountId:string,input:Omit<GoalInput,'saved'|'step'>,day:string,isNew:boolean,preferencesJson?:string){
  const d=await r.loadAll(),old=d.pockets.find(p=>p.id===input.id&&p.accountId===accountId);

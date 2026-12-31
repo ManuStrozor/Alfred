@@ -16,7 +16,8 @@ test('dépense libre ou depuis une pochette, sans modifier les faits réels',asy
  const free=estimatePurchase(d,id,null,8000,day);
  assert.deepEqual(free.before,{real:100000,reserved:20000,available:80000});
  assert.deepEqual(free.after,{real:92000,reserved:20000,available:72000});
- assert.equal(free.daily,null);
+ // Secondary/no-salary accounts now use the same civil-cycle horizon as their budget card.
+ assert.deepEqual(free.daily,{days:6,payday:null,before:13333,after:12000});
  const pocket=estimatePurchase(d,id,'courses',8000,day);
  assert.deepEqual(pocket.after,{real:92000,reserved:12000,available:80000});
  assert.equal(pocket.pocket.after,12000);
@@ -37,13 +38,13 @@ test('solde disponible bancaire de référence et historique seul ignorés par l
  const negative=estimatePurchase(d,id,null,66000,day);
  assert.equal(negative.after.real,-1000);assert.equal(negative.after.available,-21000);
 });
-test('marge quotidienne seulement jusqu’à veille de la prochaine paie confirmée; séparation des comptes',async()=>{
+test('marge quotidienne jusqu’à veille de la prochaine paie confirmée ou horizon du compte, sans inventer de salaire',async()=>{
  const {r,id}=await setup(),other=await createTestAccount(r,'Autre',40000,day);
  await r.setSalary({accountId:id,monthlyCents:100000});
  await r.confirmSalaryPeriod(id,day,'2027-01','2026-12-30');
  const d=await r.loadAll(),v=estimatePurchase(d,id,null,8000,day);
  assert.deepEqual(v.daily,{days:4,payday:'2026-12-30',before:20000,after:18000});
- assert.equal(estimatePurchase(d,other,null,8000,day).daily,null);
+ assert.deepEqual(estimatePurchase(d,other,null,8000,day).daily,{days:4,payday:null,before:10000,after:8000});
  assert.throws(()=>estimatePurchase(d,other,'courses',8000,day),/Pochette/);
  assert.throws(()=>estimatePurchase(d,id,null,-100,day));assert.throws(()=>estimatePurchase(d,id,null,0,day));
  assert.throws(()=>estimatePurchase(d,id,null,1.2,day));assert.throws(()=>estimatePurchase(d,id,null,100,'2026-02-30'));

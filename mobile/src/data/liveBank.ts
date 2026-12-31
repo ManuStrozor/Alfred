@@ -11,7 +11,7 @@ import {validateObservations,validateObservationGap,planBankReconciliation,candi
 import {validatePendingRead,nextPendingSnapshot,pendingDisplay,pendingTransaction,pendingDirection,effectivePending,operationData,pendingClassification,validPendingForecast,pendingEditForBooked,withoutPendingEdit,setPendingEdit,type PendingRead,type PendingSnapshot,type PendingDisplay,type PendingClassification,type PendingEdit} from './bankPending.ts';
 import { reservationView,isSavingsAccount } from './reservation.ts';
 import {envelopeFigures} from './monthly.ts';
-import {budgetPrefs,saveBudgetPrefs,budgetRules,paydayExpenseBoundary,type BudgetRule} from './dailyBudget.ts';
+import {budgetPrefs,saveBudgetPrefs,budgetRules,paydayExpenseBoundary,paydayExpensePeriodUpdate,type PaydayPeriodChoice,type BudgetRule} from './dailyBudget.ts';
 import {automaticMatcher,classifyMatched,isMatchable,validMatcher,matcherApplicable,matchingCandidates,matcherFrom,validCategory,type OperationMatcher} from './operationMatching.ts';
 import type { AlfredData,BankBalanceReference } from './repositories.ts';
 import type { Transaction,Transfer } from '../domain/types.ts';
@@ -172,7 +172,18 @@ export class LiveRepository extends SqliteAlfredRepository{
    const d=await this.loadAll(),row=pendingDisplay(d).find(t=>t.id===expected.id&&t.accountId===expected.accountId),account=d.accounts.find(a=>a.id===expected.accountId&&!a.archivedAt);
    if(!row||!account||pendingDirection(row.cents)!==pendingDirection(expected.cents)||!row.reference&&(row.date!==expected.date||row.label!==expected.label||row.cents!==expected.cents))throw Error('Opération en attente modifiée par la banque. Vérifie le nouvel état.');
    if(patch.decision&&!isBankMovementCandidate(d,pendingTransaction(row),true))throw Error('Opération bancaire non disponible.');
-   const v=patch.classification;
+   const input=patch.classification,current=pendingTransaction(row);
+   let v=input;
+   if(input){
+    // Missing pocket/cycle means a partial edit (e.g. MCP category only), not
+    // a request to discard the current assignment or payday boundary.
+    const previous=current.pocketAssignments[0];
+    const pocketId=input.pocketId===undefined&&row.cents<0&&!isSavingsAccount(account)?previous?.pocketId??null:input.pocketId;
+    v={...input,...(pocketId!==undefined?{pocketId}:{}),
+      ...(input.goalTransfer===undefined&&previous&&previous.pocketId===pocketId?{goalTransfer:!!previous.goalTransfer}:{}),
+      ...(input.cycle===undefined&&row.edit?.classification?.cycle?{cycle:row.edit.classification.cycle}:{})};
+    patch={...patch,classification:v};
+   }
    if(v){
     if(row.ignored||v.budgetRule!==null&&!budgetRules.includes(v.budgetRule)||v.category!==null&&!validCategory(v.category))throw Error('Classement incompatible.');
     if(v.pocketId!==undefined){
@@ -289,10 +300,11 @@ export class LiveRepository extends SqliteAlfredRepository{
   const next=classifyMatched(d,t,result.rule,day);
   await this.writeClassification(d,t,next,result.rule.budgetRule);return next;
  }
- async saveOperationClassification(id:string,accountId:string,day:string,pocketId:string|null|undefined,budgetRule:BudgetRule|null|undefined,category:string|null|undefined,confirmGoalTransfer=false){
+ async saveOperationClassification(id:string,accountId:string,day:string,pocketId:string|null|undefined,budgetRule:BudgetRule|null|undefined,category:string|null|undefined,confirmGoalTransfer=false,cycle?:PaydayPeriodChoice){
   await this.io.withTransactionAsync(async()=>{
    const d=await this.loadAll(),t=d.transactions.find(t=>t.id===id&&t.accountId===accountId&&t.status==='booked'),a=d.accounts.find(x=>x.id===accountId&&!x.archivedAt);
    if(!t||!a||t.date>day||budgetRule!=null&&!budgetRules.includes(budgetRule)||category!=null&&!validCategory(category))throw Error('Classement incompatible.');
+   const period=cycle?paydayExpensePeriodUpdate(d,id,accountId,cycle.day,cycle.month,day,cycle.inCurrent):null;
    let next={...t};
    if(category!==undefined)next.categoryId=category??undefined;
    if(pocketId!==undefined&&((t.pocketAssignments[0]?.pocketId??null)!==pocketId||confirmGoalTransfer&&!t.pocketAssignments[0]?.goalTransfer)){
@@ -304,6 +316,7 @@ export class LiveRepository extends SqliteAlfredRepository{
    }
    reservationView({...d,transactions:d.transactions.map(x=>x.id===id?next:x)},accountId,day);
    await this.writeClassification(d,t,next,budgetRule);
+   if(period)await this.insertPeriod(period);
    this.consumePendingEdit(d,t);await this.persistPending(accountId,d,undefined);
   });
  }
@@ -395,7 +408,7 @@ export class LiveRepository extends SqliteAlfredRepository{
     await this.insertTransaction(t);if(historical)await this.io.runAsync('INSERT INTO mb_history_only(transaction_id) VALUES(?)',[t.id]);
     if(o.metadata!==undefined)await this.storeMetadata(d,t.id,o.metadata);
     await this.placeBankPosting(d,t,edit,currentSnapshot?.asOf??o.date,historical);
-    this.consumePendingEdit(d,t);await this.persistPending(accountId,d,undefined);
+    if(!historical||o.date<account.openingDate)this.consumePendingEdit(d,t);await this.persistPending(accountId,d,undefined);
     slot.status='linked';slot.externalId=external;slot.explicit=true;await this.persistReconcile(accountId,state);
    });
  }
@@ -406,8 +419,15 @@ export class LiveRepository extends SqliteAlfredRepository{
   const prior=d.bankPending?.[id],snapshot=read?nextPendingSnapshot(prior,read):prior;
   if(snapshot)await this.writePendingSnapshot(id,snapshot);
  }
+ private pendingReference(d:AlfredData,t:Transaction){
+  const snapshot=d.bankPending?.[t.accountId];
+  if(t.externalId&&snapshot?.edits?.['r:'+t.externalId])return t.externalId;
+  const aliases=(d.bankReconciliation?.[t.accountId]?.slots??[]).filter(slot=>slot.seen&&slot.externalId===t.externalId&&['accepted','linked'].includes(slot.status)&&slot.observation.reference).map(slot=>slot.observation.reference!);
+  const unique=[...new Set(aliases)];
+  return unique.length===1?unique[0]:t.externalId;
+ }
  private consumePendingEdit(d:AlfredData,t:Transaction){
-  const snapshot=d.bankPending?.[t.accountId];if(snapshot)d.bankPending={...d.bankPending,[t.accountId]:withoutPendingEdit(snapshot,t.externalId)};
+  const snapshot=d.bankPending?.[t.accountId];if(snapshot)d.bankPending={...d.bankPending,[t.accountId]:withoutPendingEdit(snapshot,this.pendingReference(d,t))};
  }
  private pendingPosting(d:AlfredData,t:Transaction,edit:PendingEdit|undefined,historical:boolean):Transaction{
   const c=edit?.classification;
@@ -434,14 +454,17 @@ export class LiveRepository extends SqliteAlfredRepository{
    d.bankInternalMovements=[...(d.bankInternalMovements??[]),t];return false;
   }
   d.transactions.push(t);
+  await this.applyPostingCycle(d,t,edit,day,historical);
+  if(!historical&&!edit?.classification){const classified=await this.applyFreshMatcher(d,t,day,resolveEnvelope(d.pockets,t.accountId,t.label,'','auto').ambiguous);d.transactions=d.transactions.map(v=>v.id===classified.id?classified:v);}
+  return true;
+ }
+ private async applyPostingCycle(d:AlfredData,t:Transaction,edit:PendingEdit|undefined,day:string,historical:boolean){
   const cycle=edit?.classification?.cycle;
   if(cycle?.day===t.date&&!historical){const b=paydayExpenseBoundary(d,t,day);if(b&&b.event.month===cycle.month&&b.inCurrent!==cycle.inCurrent){
    const e=b.event,previous=b.historical?e.historicalPreviousToday??[]:e.previousToday,ids=cycle.inCurrent?previous.filter(id=>id!==t.id):[...previous,t.id];
    const corrected=b.historical?{...e,historicalPreviousToday:ids}:{...e,previousToday:ids};
    await this.insertPeriod(corrected);d.renewals=d.renewals?.map(x=>x.accountId===e.accountId&&x.month===e.month?corrected:x);
   }}
-  if(!historical&&!edit?.classification){const classified=await this.applyFreshMatcher(d,t,day,resolveEnvelope(d.pockets,t.accountId,t.label,'','auto').ambiguous);d.transactions=d.transactions.map(v=>v.id===classified.id?classified:v);}
-  return true;
  }
  async importHistorical(x:HistoricalStatement){
    checkHistorical(x);const id='eb:'+x.key;let count=0;
@@ -452,7 +475,7 @@ export class LiveRepository extends SqliteAlfredRepository{
     const known=[...d.transactions,...(d.bankInternalMovements??[])].filter(t=>t.accountId===id);
     if(x.reconcileVersion===1||x.reconcileVersion===2||x.reconcileVersion===3){
       const plan=planBankReconciliation(validateObservations(x.observations,x.from,x.to),known,d.bankReconciliation?.[id]??{institution:x.institution,accountName:x.accountName,slots:[]},x.from,x.to,true,()=>newId('recon'),!!x.observationGap);
-      x={...x,entries:plan.rows};await this.persistReconcile(id,plan.state);
+      x={...x,entries:plan.rows};await this.persistReconcile(id,plan.state);d.bankReconciliation={...d.bankReconciliation,[id]:plan.state};
     }
     const byId=new Map(known.filter(t=>t.source==='bank').map(t=>[t.externalId,t]));
     for(const entry of x.entries){
@@ -464,7 +487,7 @@ export class LiveRepository extends SqliteAlfredRepository{
      }
      if(known.some(t=>t.source!=='bank'&&t.date===entry.date&&t.amountCents===entry.cents))throw Error('Dépense manuelle potentiellement identique : vérifier avant import.');
      let t:Transaction={id:'eb:'+x.key+':'+entry.id,accountId:id,date:entry.date,label:entry.label,amountCents:entry.cents,status:'booked',source:'bank',externalId:entry.id,pocketAssignments:[]};
-     const edit=pendingEditForBooked(d.bankPending?.[id],entry.id,entry.cents,x.to+'T23:59:59Z');
+     const edit=pendingEditForBooked(d.bankPending?.[id],this.pendingReference(d,t),entry.cents,x.to+'T23:59:59Z');
      t=this.pendingPosting(d,t,edit,true);
      await this.insertTransaction(t);await this.io.runAsync('INSERT INTO mb_history_only(transaction_id) VALUES(?)',[t.id]);
      d.bankHistoryOnlyIds=[...(d.bankHistoryOnlyIds??[]),t.id];
@@ -472,10 +495,10 @@ export class LiveRepository extends SqliteAlfredRepository{
      if(await this.placeBankPosting(d,t,edit,x.to,true))count++;
      // Historical imports never consume pockets. If this posting enters the
      // live statement later, the same reference may carry its deferred intent.
-     if(entry.date<existing.openingDate||edit?.classification?.pocketId===undefined)this.consumePendingEdit(d,t);
+     if(entry.date<existing.openingDate)this.consumePendingEdit(d,t);
     }
-    await this.persistPending(id,d,x.pendingRead);
-    // Never update the balance, its timestamp, account opening, or live watermark.
+    await this.persistPending(id,d,undefined);
+    // Never update the balance, its timestamp, current pending snapshot, account opening, or live watermark.
    });return count;
  }
  async importStatement(x:Statement){
@@ -501,7 +524,7 @@ export class LiveRepository extends SqliteAlfredRepository{
     }
     // A verified provider booked snapshot is also independent from an incomplete transaction list.
     if(x.referenceGap&&!available)throw Error('Historique incomplet : le solde comptabilisé ne peut pas être rapproché. Dernier état conservé.');
-    const next=new Set(x.entries.map(t=>t.id));
+    const next=new Set(x.entries.map(t=>t.id)), knownByReference=new Map(known.map(t=>[t.externalId,t]));
     if(!x.referenceGap&&known.some(t=>t.source==='bank'&&t.date>=x.from&&t.date<=x.asOf&&!next.has(t.externalId||'')))throw Error('Une opération connue manque au relevé. Rien n’a été modifié.');
     if(!existing){
       // Available balance is not a booked opening. The initial booked balance is unknown.
@@ -514,30 +537,40 @@ export class LiveRepository extends SqliteAlfredRepository{
       await this.io.runAsync("UPDATE accounts SET type='bank_savings' WHERE id=?",[id]);
       existing.type='bank_savings';
     }
-    if(reconciliation)await this.persistReconcile(id,reconciliation);
+    if(reconciliation){await this.persistReconcile(id,reconciliation);d.bankReconciliation={...d.bankReconciliation,[id]:reconciliation};}
     for(const entry of x.entries){
-      const prior=known.find(t=>t.externalId===entry.id);
+      const prior=knownByReference.get(entry.id);
       if(prior){if(prior.date!==entry.date||prior.amountCents!==entry.cents)throw Error('Une opération bancaire a changé. Rien n’a été modifié.');
         if(x.metadataVersion===1&&entry.metadata!==undefined)await this.storeMetadata(d,prior.id,entry.metadata);
         if(d.bankHistoryOnlyIds?.includes(prior.id)){
           const historical=!!existing&&prior.date<existing.openingDate;
           const pocket=prior.amountCents<0&&!historical?resolveEnvelope(d.pockets,id,prior.label,'','auto').id:null;
-          const edit=pendingEditForBooked(d.bankPending?.[id],entry.id,entry.cents,x.observedAt??x.asOf+'T23:59:59Z');
+          const edit=pendingEditForBooked(d.bankPending?.[id],this.pendingReference(d,prior),entry.cents,x.observedAt??x.asOf+'T23:59:59Z');
           const inferred={...prior,pocketAssignments:pocket?[{pocketId:pocket,amountCents:-prior.amountCents,...(d.pockets.some(p=>p.id===pocket&&p.budgetFrequency==='goal')?{goalTransfer:true}:{})}]:[]};
-          const t={...inferred,pocketAssignments:this.pendingPosting(d,inferred,edit,historical).pocketAssignments};
-          for(const part of t.pocketAssignments)await this.io.runAsync('INSERT INTO pocket_assignments(transaction_id,pocket_id,amount_cents,goal_transfer) VALUES(?,?,?,?)',[prior.id,part.pocketId,part.amountCents,part.goalTransfer?1:0]);
-          this.consumePendingEdit(d,prior);
+          const t=this.pendingPosting(d,inferred,edit,historical);
+          await this.writeClassification(d,prior,t,edit?.classification?.budgetRule);
+          if(t.forecastOccurrenceId!==prior.forecastOccurrenceId)await this.setExpenseLink(prior.id,prior.forecastOccurrenceId??null,t.forecastOccurrenceId??null);
           d.transactions=d.transactions.map(v=>v.id===t.id?t:v);
           if(d.bankInternalMovements)d.bankInternalMovements=d.bankInternalMovements.map(v=>v.id===t.id?t:v);
           await this.io.runAsync('DELETE FROM mb_history_only WHERE transaction_id=?',[prior.id]);
           d.bankHistoryOnlyIds=d.bankHistoryOnlyIds.filter(v=>v!==prior.id);
+          if(edit?.decision||edit?.filterRuleId){
+           // The user may change the provisional exclusion after a historical
+           // read. Promote that latest decision, not the older historical mark.
+           await this.io.runAsync('DELETE FROM mb_pocket_movements WHERE transaction_id=?',[t.id]);
+           await this.io.runAsync('DELETE FROM mb_custom_movement_marks WHERE transaction_id=?',[t.id]);
+           d.transactions=d.transactions.filter(v=>v.id!==t.id);
+           d.bankInternalMovements=(d.bankInternalMovements??[]).filter(v=>v.id!==t.id);
+           await this.placeBankPosting(d,t,edit,x.asOf,historical);
+          }else if(d.transactions.some(v=>v.id===t.id))await this.applyPostingCycle(d,t,edit,x.asOf,historical);
+          this.consumePendingEdit(d,prior);
         }
         continue;}
       if(known.some(t=>t.source!=='bank' && t.date===entry.date && t.amountCents===entry.cents))throw Error('Dépense manuelle potentiellement identique : vérifier avant import.');
       const historical=!!existing&&entry.date<existing.openingDate;
       const pocket=entry.cents<0&&!historical?resolveEnvelope(d.pockets,id,entry.label,'','auto').id:null;
       let t:Transaction={id:'eb:'+x.key+':'+entry.id,accountId:id,date:entry.date,label:entry.label,amountCents:entry.cents,status:'booked',source:'bank',externalId:entry.id,pocketAssignments:pocket?[{pocketId:pocket,amountCents:-entry.cents,...(d.pockets.some(p=>p.id===pocket&&p.budgetFrequency==='goal')?{goalTransfer:true}:{})}]:[]};
-      const edit=pendingEditForBooked(d.bankPending?.[id],entry.id,entry.cents,x.observedAt??x.asOf+'T23:59:59Z');
+      const edit=pendingEditForBooked(d.bankPending?.[id],this.pendingReference(d,t),entry.cents,x.observedAt??x.asOf+'T23:59:59Z');
       t=this.pendingPosting(d,t,edit,historical);
       await this.insertTransaction(t);
       if(x.metadataVersion===1&&entry.metadata!==undefined)await this.storeMetadata(d,t.id,entry.metadata);

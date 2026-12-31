@@ -1,7 +1,6 @@
 import type {AlfredData} from './repositories.ts';
-import type {Transaction} from '../domain/types.ts';
+import type {Pocket,Transaction} from '../domain/types.ts';
 import type {BudgetRule} from './dailyBudget.ts';
-import {envelopeFigures} from './monthly.ts';
 import {isCivilDate} from '../domain/dates.ts';
 
 const validRule=(v:unknown):v is BudgetRule=>['Besoins','Envies','Épargne','Dette'].includes(String(v));
@@ -69,7 +68,7 @@ export function suggestedMatches(d:AlfredData,rules:OperationMatcher[]){
   const mandate=mandateEvidence(d,t),label=normalizedMerchant(t.label);
   if(!mandate&&(label.length<3||genericLabels.has(label)))continue;
   const key=JSON.stringify([t.accountId,mandate?'mandate':'label',mandate??label]);
-  groups.set(key,[...(groups.get(key)??[]),t]);
+  const group=groups.get(key);if(group)group.push(t);else groups.set(key,[t]);
  }
  return [...groups.values()].filter(g=>new Set(g.map(t=>t.date)).size>=2).map(g=>({example:g.sort((a,b)=>b.date.localeCompare(a.date))[0]!,count:g.length})).sort((a,b)=>b.count-a.count);
 }
@@ -84,6 +83,11 @@ export const operationCategoryGroups=[
  ['Revenus',['Salaire','Allocations','Remboursements','Autres revenus']],
  ['Autres',['Dons','Dépenses diverses','Non classé']],
 ] as const;
+/** An actual savings objective takes precedence over any legacy/manual rule. */
+export function budgetRuleForAssignment(pocket:Pick<Pocket,'budgetFrequency'>|undefined,explicit:string|undefined,pocketRule:string|undefined){
+ return pocket?.budgetFrequency==='goal'?'Épargne':explicit??pocketRule;
+}
+export const canonicalOperationCategories=new Set<string>(operationCategoryGroups.flatMap(([,values])=>[...values]));
 const categoryKey=(value:string)=>normalizedMerchant(value);
 export function groupedCategories(data:AlfredData,categories:string[]=[],query=''){
  // Preserve stored spellings and assignments, but do not add a default differing only by case.

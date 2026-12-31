@@ -1,4 +1,5 @@
-import {budgetTransactions,pendingBudgetRules,pendingDisplay} from './bankPending.ts';
+import {budgetTransactions,budgetProjection,pendingDisplay,type BudgetProjection} from './bankPending.ts';
+import {budgetRuleForAssignment} from './operationMatching.ts';
 import type {LiveRepository} from './liveBank.ts';
 import type {AlfredData,AlfredRepository} from './repositories.ts';
 import {linkedPlanRule} from './plannedReservations.ts';
@@ -9,7 +10,7 @@ import {generateOccurrences} from '../domain/forecast.ts';
 import {validateRecurringForecast,type RecurringForecast,type ForecastOccurrence,type Transaction} from '../domain/types.ts';
 import {euroPortfolio,reservationView,monthlyBudgetPortfolio,isSavingsAccount} from './reservation.ts';
 import {forecastMonths} from './budgetTools.ts';
-import {budgetPrefs,budgetPeriod,inBudgetPeriod,type PaydaySchedule} from './dailyBudget.ts';
+import {budgetPrefs,budgetPeriod,inBudgetPeriod,salaryCreditIds,type PaydaySchedule} from './dailyBudget.ts';
 
 export const isExtra=(f:RecurringForecast)=>f.id.startsWith('flow-')&&f.kind!=='transfer'&&!f.pocketId;
 export function extras(d:AlfredData){return d.recurring.filter(isExtra);}
@@ -24,8 +25,8 @@ export function linkedForecastTransactions(d:AlfredData,id:string){
 export function linkedFlow(d:AlfredData,o:ForecastOccurrence,day?:string){
  return (day?budgetTransactions(d,day):d.transactions).find(t=>t.forecastOccurrenceId===o.id&&t.status==='booked'&&!d.bankHistoryOnlyIds?.includes(t.id));
 }
-export function remainingCashflows(d:AlfredData,from:string,to:string,accountId?:string){
- const ignored=new Set(d.bankHistoryOnlyIds??[]),linked=new Set(budgetTransactions(d,to).filter(t=>t.status==='booked'&&!ignored.has(t.id)).map(t=>t.forecastOccurrenceId));
+export function remainingCashflows(d:AlfredData,from:string,to:string,accountId?:string,projection?:BudgetProjection){
+ const ignored=new Set(d.bankHistoryOnlyIds??[]),linked=new Set(budgetTransactions(d,projection?.data===d?projection.day:to,projection).filter(t=>t.status==='booked'&&!ignored.has(t.id)).map(t=>t.forecastOccurrenceId));
  return cashflowOccurrences(d,from,to).filter(o=>(!accountId||o.accountId===accountId)&&!linked.has(o.id));
 }
 /** Only explicit, non-pocket extra cashflows can be entered here. No actual
@@ -68,8 +69,8 @@ export async function stopCashflow(r:AlfredRepository,id:string,day:string){
  await r.updateRecurring({...f,endDate:end});
 }
 export function matchingCashflowCredits(d:AlfredData,o:ForecastOccurrence,day:string,salaryCreditId?:string){
- const after=addDays(o.date,-31),before=addDays(o.date,31);
- return budgetTransactions(d,day).filter(t=>t.accountId===o.accountId&&t.amountCents===o.amountCents&&t.date>=after&&t.date<=before&&t.date<=day&&t.status==='booked'&&!t.forecastOccurrenceId&&!t.payConfirmed&&t.id!==salaryCreditId&&!d.renewals?.some(e=>e.salaryCreditId===t.id)&&t.pocketAssignments.length===0&&!d.bankHistoryOnlyIds?.includes(t.id)&&(t.source==='bank'||t.source==='manual'));
+ const after=addDays(o.date,-31),before=addDays(o.date,31),payIds=salaryCreditIds(d);if(salaryCreditId)payIds.add(salaryCreditId);
+ return budgetTransactions(d,day).filter(t=>t.accountId===o.accountId&&t.amountCents===o.amountCents&&t.date>=after&&t.date<=before&&t.date<=day&&t.status==='booked'&&!t.forecastOccurrenceId&&!payIds.has(t.id)&&t.pocketAssignments.length===0&&!d.bankHistoryOnlyIds?.includes(t.id)&&(t.source==='bank'||t.source==='manual'));
 }
 export async function linkCashflow(r:AlfredRepository,occurrenceId:string,txId:string,day:string,salaryCreditId?:string,undo=false){
  const d=await r.loadAll();assertCivilDate(day);salaryCreditId=budgetPrefs(await r.getPreferencesJson()).paydaySchedule?.linkedCreditId??salaryCreditId;
@@ -100,11 +101,11 @@ export async function eraseManualCredit(r:AlfredRepository,id:string){
 }
 /** Current bank snapshots and realized transactions form the baseline. Plans
  * enter only once in the future; past unmatched plans remain available in the plans screen. */
-export function portfolioOutlook(d:AlfredData,day:string,count:number,schedule?:PaydaySchedule){
+export function portfolioOutlook(d:AlfredData,day:string,count:number,schedule?:PaydaySchedule,projection?:BudgetProjection){
  if(!Number.isInteger(count)||count<1||count>24)throw Error('Horizon 1–24 mois.');
- const portfolio=monthlyBudgetPortfolio(d,day,euroPortfolio(d,day,schedule)),salary=portfolio.rows.some(r=>r.account.id===d.salary?.accountId)?forecastMonths(d,day,count,schedule):null;
+ const project=budgetProjection(d,day,projection),portfolio=monthlyBudgetPortfolio(d,day,euroPortfolio(d,day,schedule,project)),salary=portfolio.rows.some(r=>r.account.id===d.salary?.accountId)?forecastMonths(d,day,count,schedule,project):null;
  const months=salary?.months.map(m=>m.month)??Array.from({length:count},(_,i)=>addMonths(monthKeyOf(day),i+1));
- const outstanding=remainingCashflows(d,day,monthEnd(months.at(-1)!));
+ const outstanding=remainingCashflows(d,day,monthEnd(months.at(-1)!),undefined,project);
  return months.map((month,i)=>{
   const end=monthEnd(month),from=day;
   const rows=portfolio.rows.map(r=>{
@@ -116,19 +117,21 @@ export function portfolioOutlook(d:AlfredData,day:string,count:number,schedule?:
   return {month,day:end,rows,available:rows.reduce((n,r)=>assertCents(n+r.available),0)};
  });
 }
-export function monthlyAnalysis(d:AlfredData,month:string,accountId:string|null,day:string,pocketRules:Record<string,string>={},operationRules:Record<string,string>={},period?:ReturnType<typeof budgetPeriod>){
+export function monthlyAnalysis(d:AlfredData,month:string,accountId:string|null,day:string,pocketRules:Record<string,string>={},operationRules:Record<string,string>={},period?:ReturnType<typeof budgetPeriod>,projection?:BudgetProjection){
  const from=monthStart(month),to=monthEnd(month)<day?monthEnd(month):day;
  const ids=new Set(d.accounts.filter(a=>a.currency==='EUR'&&(accountId?a.id===accountId:!isSavingsAccount(a)&&!a.excludedFromBudget)).map(a=>a.id));
- operationRules={...operationRules,...pendingBudgetRules(d,day)};
- const tx=budgetTransactions(d,day).filter(t=>ids.has(t.accountId)&&(period?inBudgetPeriod(period,t,day):t.date>=from&&t.date<=to)&&t.status==='booked');
- const out=new Map<string,number>(),categories=new Map<string,number>(),rules=new Map<string,number>();let income=0,expense=0,history=0;
+ const project=budgetProjection(d,day,projection);operationRules={...operationRules,...project.rules};
+ const tx=project.transactions.filter(t=>ids.has(t.accountId)&&(period?inBudgetPeriod(period,t,day):t.date>=from&&t.date<=to)&&t.status==='booked');
+ const out=new Map<string,number>(),categories=new Map<string,number>(),rules=new Map<string,number>();
+ const pocketsById=new Map(d.pockets.map(p=>[p.id,p])),nameCounts=new Map<string,number>(),accountNames=new Map(d.accounts.map(a=>[a.id,a.name]));
+ for(const p of d.pockets)nameCounts.set(p.name,(nameCounts.get(p.name)??0)+1);let income=0,expense=0,history=0;
  const plus=(map:Map<string,number>,key:string,n:number)=>map.set(key,assertCents((map.get(key)??0)+n));
  for(const t of tx){
   if(d.bankHistoryOnlyIds?.includes(t.id))history++;
   if(t.amountCents>0)income=assertCents(income+t.amountCents);
   if(t.amountCents<0){const spent=-t.amountCents;expense=assertCents(expense+spent);
    let allocated=0;
-   for(const a of t.pocketAssignments){const amount=Math.min(Math.max(0,spent-allocated),a.amountCents);allocated+=amount;const pocket=d.pockets.find(p=>p.id===a.pocketId),name=pocket?.name??'Pochette archivée',duplicate=d.pockets.filter(p=>p.name===name).length>1;plus(out,duplicate?name+' · '+(d.accounts.find(x=>x.id===t.accountId)?.name??'Compte'):name,amount);plus(rules,operationRules[t.id]??linkedPlanRule(d,t)??pocketRules[a.pocketId]??'Non classé',amount);}
+   for(const a of t.pocketAssignments){const amount=Math.min(Math.max(0,spent-allocated),a.amountCents);allocated+=amount;const pocket=pocketsById.get(a.pocketId),name=pocket?.name??'Pochette archivée',duplicate=(nameCounts.get(name)??0)>1;plus(out,duplicate?name+' · '+(accountNames.get(t.accountId)??'Compte'):name,amount);plus(rules,budgetRuleForAssignment(pocket,operationRules[t.id]??linkedPlanRule(d,t),pocketRules[a.pocketId])??'Non classé',amount);}
    if(spent>allocated){plus(out,'Hors pochettes',spent-allocated);plus(rules,operationRules[t.id]??linkedPlanRule(d,t)??'Non classé',spent-allocated);}
    plus(categories,t.categoryId||'Non catégorisé',spent);
   }

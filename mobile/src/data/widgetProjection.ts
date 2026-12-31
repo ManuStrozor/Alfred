@@ -1,5 +1,6 @@
 import type {LocalSnapshot} from './localRefresh.ts';
 import {parisBudgetDay} from './localRefresh.ts';
+import {createBudgetProjection} from './bankPending.ts';
 import {budgetDistribution} from './budgetDistribution.ts';
 import {budgetMonthLabel,dailyBudget} from './dailyBudget.ts';
 import {euroPortfolio,monthlyBudgetPortfolio} from './reservation.ts';
@@ -18,13 +19,14 @@ export type WidgetProjection={version:1;revision:number;day:string;month:string;
  * must additionally enforce the independent per-instance opt-in to show money. */
 export function widgetProjection(snapshot:LocalSnapshot,systemLight:boolean,revision:number):WidgetProjection{
  const {data,prefs,day}=snapshot,profile=stableUi(prefs),light=profile.theme==='system'?systemLight:profile.theme==='light',colors=donutColors(light),hideAmounts=profile.hideAmounts;
- const rows=monthlyBudgetPortfolio(data,day,euroPortfolio(data,day,prefs.paydaySchedule)).rows;
+ const projection=createBudgetProjection(data,day);
+ const rows=monthlyBudgetPortfolio(data,day,euroPortfolio(data,day,prefs.paydaySchedule,projection)).rows;
  const visible=rows.filter(({account})=>!(prefs.hiddenAccountIds??[]).includes(account.id)&&account.id.length<=256&&(!account.id.startsWith('eb:')||Number.isFinite(Date.parse(data.bankBalanceReferences?.[account.id]?.observedAt??''))));
  const dailyRow=rows.find(x=>x.account.id===data.salary?.accountId)??rows[0];
  const month=budgetMonthLabel(day,dailyRow?dailyBudget(data,dailyRow.account.id,day,0,prefs.paydaySchedule).payday:null);
  const display=(cents:number)=>hideAmounts?null:formatEUR(cents);
  const accounts=visible.slice(0,32).map(({account})=>{
-  const v=budgetDistribution(data,day,prefs.pocketRules,prefs.operationRules,prefs.paydaySchedule,account.id),segments=ringSegments(v.slices.map(s=>({id:s.label,amount:s.amount,color:colors[s.label]})),v.total,87,9,5);
+  const v=budgetDistribution(data,day,prefs.pocketRules,prefs.operationRules,prefs.paydaySchedule,account.id,projection),segments=ringSegments(v.slices.map(s=>({id:s.label,amount:s.amount,color:colors[s.label]})),v.total,87,9,5);
   const observed=data.bankBalanceReferences?.[account.id]?.observedAt;
   const bankDay=observed&&Number.isFinite(Date.parse(observed))?parisBudgetDay(new Date(observed)):null;
   return {id:account.id,name:maskMoneyText(account.name).slice(0,130),amount:display(v.remaining),negative:v.remaining<0,bankDay,

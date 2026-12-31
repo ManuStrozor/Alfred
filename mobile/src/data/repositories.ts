@@ -70,6 +70,7 @@ export function toForecastInput(data: AlfredData): ForecastInput {
 export interface AlfredRepository {
   refreshCalendar(day:string):Promise<void>;
   setSalary(s:Salary):Promise<void>;
+  saveSalaryConfiguration(s:Salary,json:string):Promise<void>;
   removeCreated(kind:Removable,account:string,id:string):Promise<void>;
   confirmSalaryPeriod(account:string,day:string,month:string,until?:string):Promise<void>;
   saveSalaryAssociation(event:MonthlyRenewal|null,json:string):Promise<void>;
@@ -195,6 +196,7 @@ export class MemoryAlfredRepository implements AlfredRepository {
 
   async refreshCalendar(day:string){ this.mutate(()=>{const add=dueOpenings(this.data,day);if(add.length)(this.data.calendarOpenings??=[]).push(...add)}); }
   async setSalary(s:Salary){ this.mutate(()=>{validateSalary(this.data,s);this.data.salary={...s}}); }
+  async saveSalaryConfiguration(s:Salary,json:string){await this.setSalary(s);this.preferencesJson=json;}
   async confirmSalaryPeriod(account:string,day:string,month:string,until?:string){checkReceiver(this.data,account);this.mutate(()=>{const e=planMonthly(this.data,account,day,month,until);if(e)this.data.renewals=[...(this.data.renewals??[]).filter(x=>x.month!==e.month||x.accountId!==e.accountId),e]});}
   async saveSalaryAssociation(event:MonthlyRenewal|null,json:string){this.mutate(()=>{if(event)this.data.renewals=[...(this.data.renewals??[]).filter(x=>x.month!==event.month||x.accountId!==event.accountId),event]});this.preferencesJson=json;}
   async removeCreated(kind:Removable,account:string,id:string) {

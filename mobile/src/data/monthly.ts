@@ -1,4 +1,4 @@
-import {budgetTransactions,pendingPreviousIds} from './bankPending.ts';
+import {budgetProjection,pendingPreviousIds,type BudgetProjection} from './bankPending.ts';
 import type { AlfredData } from './repositories.ts';
 import { nextPay, lastPay, annualInstalment, annualCredits, preceding } from './provisions.ts';
 import { nextBoundary } from '../domain/calendar.ts';
@@ -31,7 +31,8 @@ export function rawFunding(d: AlfredData, pocketId: string, day: string) {
   return d.allocations.filter(a => a.pocketId === pocketId && a.date <= day)
     .reduce((n,a) => assertCents(n+a.amountCents), 0);
 }
-export function envelopeFigures(d: AlfredData, p: Pocket, day: string) {
+export function envelopeFigures(d: AlfredData, p: Pocket, day: string, projection?:BudgetProjection) {
+  const view=budgetProjection(d,day,projection),assignments=view.assignedByPocket.get(p.id)??[];
   const funded = rawFunding(d,p.id,day);
   if(p.budgetFrequency==='goal'){
     // Replay by civil day: cancelling a payday after spending may exhaust a
@@ -45,10 +46,11 @@ export function envelopeFigures(d: AlfredData, p: Pocket, day: string) {
     }
     for(const e of pay)for(const credit of e.goals??[])if(credit.id===p.id)add(provisionDay(e)+'1',credit.amount);
     let spent=0;
-    for(const t of budgetTransactions(d,day).filter(t=>t.amountCents<0&&t.accountId===p.accountId&&t.date<=day)){
-      const e=events.get(t.date);for(const a of t.pocketAssignments)if(a.pocketId===p.id&&(!a.goalTransfer||t.status==='booked'&&t.source==='bank'&&!d.bankHistoryOnlyIds?.includes(t.id)&&!d.bankInternalMovements?.some(x=>x.id===t.id))){
-        spent=assertCents(spent+a.amountCents);add(t.date+(e&&![...(e.provisionPreviousToday??e.previousToday),...pendingPreviousIds(d,p.accountId,t.date,e.month)].includes(t.id)?'2':'0'),-a.amountCents);
-      }
+    const history=new Set(d.bankHistoryOnlyIds??[]),ignored=new Set((d.bankInternalMovements??[]).map(t=>t.id));
+    for(const {transaction:t,assignment:a} of assignments){
+      if(t.amountCents>=0||t.accountId!==p.accountId||t.date>day||a.goalTransfer&&!(t.status==='booked'&&t.source==='bank'&&!history.has(t.id)&&!ignored.has(t.id)))continue;
+      const e=events.get(t.date);
+      spent=assertCents(spent+a.amountCents);add(t.date+(e&&![...(e.provisionPreviousToday??e.previousToday),...pendingPreviousIds(d,p.accountId,t.date,e.month,view)].includes(t.id)?'2':'0'),-a.amountCents);
     }
     let left=0;for(const at of [...delta.keys()].sort())left=Math.max(0,assertCents(left+delta.get(at)!));
     return {funded:p.targetCents!,spent,left};
@@ -68,11 +70,9 @@ export function envelopeFigures(d: AlfredData, p: Pocket, day: string) {
   const scheduled=calendar&&(!event||calendar.day>event.day)?calendar:undefined;
   const boundaryDay=scheduled?.day??event?.day;
   const opening=scheduled??event?.pockets.find(x=>x.id===p.id);
-  const before=new Set(scheduled?[]:[...(event?.previousToday??[]),...(event?pendingPreviousIds(d,p.accountId,event.day,event.month):[])]);
-  const spent = budgetTransactions(d,day).filter(t => t.amountCents < 0 && t.date <= day &&
-      (!boundaryDay || t.date > boundaryDay || (t.date === boundaryDay && !before.has(t.id))))
-    .reduce((n,t) => t.pocketAssignments.filter(a => a.pocketId === p.id)
-      .reduce((sum,a) => assertCents(sum + a.amountCents), n), 0);
+  const before=new Set(scheduled?[]:[...(event?.previousToday??[]),...(event?pendingPreviousIds(d,p.accountId,event.day,event.month,view):[])]);
+  const spent=assignments.reduce((n,{transaction:t,assignment:a})=>t.amountCents<0&&t.date<=day&&
+    (!boundaryDay||t.date>boundaryDay||t.date===boundaryDay&&!before.has(t.id))?assertCents(n+a.amountCents):n,0);
   const openTarget = scheduled?.annualRelease
     ? assertCents(scheduled.legacyCents! + annualCredits(d,p,preceding(scheduled.day),scheduled.day))
     : opening?.target;

@@ -1,7 +1,8 @@
 import type {AlfredData,AlfredRepository} from './repositories.ts';
+import type {Salary} from './budgetTools.ts';
 import {assertCents} from '../domain/money.ts';
 import {assertCivilDate,inclusiveDays,addDays,monthKeyOf,monthStart,addMonths,dateInMonth} from '../domain/dates.ts';
-import {budgetTransactions,pendingBudgetRules,pendingPreviousIds,pendingDisplay} from './bankPending.ts';
+import {budgetTransactions,pendingPreviousIds,pendingDisplay,budgetProjection,type BudgetProjection} from './bankPending.ts';
 import {reservationView} from './reservation.ts';
 import {lastPay,annualInstalment} from './provisions.ts';
 import {weatherForRatio,validWeatherThresholds,type WeatherThresholds} from '../domain/budget.ts';
@@ -13,6 +14,7 @@ import {envelopeFigures,rawFunding,planMonthly} from './monthly.ts';
 import type {Transaction} from '../domain/types.ts';
 import {matchingPrefs,validMatcher,validCategory,type MatchingPrefs} from './operationMatching.ts';
 export type PaydaySchedule={accountId:string;dayOfMonth:number;linkedCreditId?:string};
+export type PaydayPeriodChoice={day:string;month:string;inCurrent:boolean};
 export const budgetRules=['Besoins','Envies','Épargne','Dette'] as const;
 export type BudgetRule=typeof budgetRules[number];
 export type BudgetRhythm='day'|'week';
@@ -81,6 +83,23 @@ export function pocketRulePreferences(json:string|null,id:string,rule:BudgetRule
  if(rule)pocketRules[id]=rule;else delete pocketRules[id];
  return JSON.stringify({...parsePrefs(json),pocketRules});
 }
+/** Persist the payroll account, amount and matching schedule together. The
+ * current linked credit survives day changes on the same account. */
+export async function saveSalaryConfiguration(r:AlfredRepository,salary:Salary,schedule:PaydaySchedule){
+ if(!validPaydaySchedule(schedule)||schedule.accountId!==salary.accountId)throw Error('Jour de paie invalide (1 à 31).');
+ const raw=await r.getPreferencesJson(),prior=budgetPrefs(raw).paydaySchedule;
+ const linked=prior?.accountId===salary.accountId?prior.linkedCreditId:undefined;
+ if(schedule.linkedCreditId!==undefined&&schedule.linkedCreditId!==linked)throw Error('Utilise le rapprochement de paie pour associer un crédit.');
+ const next={accountId:salary.accountId,dayOfMonth:schedule.dayOfMonth,...(linked?{linkedCreditId:linked}:{})};
+ await r.saveSalaryConfiguration(salary,JSON.stringify({...parsePrefs(raw),paydaySchedule:next}));
+}
+/** All explicitly confirmed/linked pay identities, including the legacy flag. */
+export function salaryCreditIds(data:AlfredData,schedule?:PaydaySchedule){
+ const ids=new Set(data.transactions.filter(t=>t.payConfirmed).map(t=>t.id));
+ for(const event of data.renewals??[])if(event.salaryCreditId)ids.add(event.salaryCreditId);
+ if(schedule?.linkedCreditId)ids.add(schedule.linkedCreditId);
+ return ids;
+}
 /** An imported booked credit is a fact, never a new transaction or provisioning event. */
 export function eligibleSalaryCredit(data:AlfredData,accountId:string,id:string,day:string){
  return data.salary?.accountId===accountId?data.transactions.find(t=>t.id===id&&t.accountId===accountId&&t.source==='bank'&&t.status==='booked'&&t.amountCents>0&&!t.forecastOccurrenceId&&t.date<=day):undefined;
@@ -101,7 +120,7 @@ export async function associateSalaryCredit(r:AlfredRepository,id:string,account
 /** Plan only the actual current salary cycle, not an arbitrary historical credit.
  * Older already confirmed periods keep their snapshot; the same booked credit may
  * be selected again to edit the normal payday without provisioning twice. */
-export function previewSalaryAssociation(data:AlfredData,id:string,accountId:string,day:string,dayOfMonth:number){
+export function previewSalaryAssociation(data:AlfredData,id:string,accountId:string,day:string,dayOfMonth:number,currentSchedule?:PaydaySchedule){
  const credit=eligibleSalaryCredit(data,accountId,id,day);
  if(!credit||!Number.isInteger(dayOfMonth)||dayOfMonth<1||dayOfMonth>31)throw Error('Choisis un crédit bancaire confirmé et un jour de paie valide.');
  const schedule={accountId,dayOfMonth,linkedCreditId:id};
@@ -114,7 +133,9 @@ export function previewSalaryAssociation(data:AlfredData,id:string,accountId:str
  const prior=matches[0];
  const currentCycle=budgetCycle(data,accountId,day,undefined);
  const historical=(prior?.until??until)<=day||!!events.some(e=>e!==prior&&!e.historicalOnly&&(e.month>month||e.day>credit.date));
- if(prior?.salaryCreditId&&prior.salaryCreditId!==id)throw Error('Cette période est déjà liée à une autre paie.');
+ const previouslyLinked=currentSchedule?.accountId===accountId&&currentSchedule.linkedCreditId?eligibleSalaryCredit(data,accountId,currentSchedule.linkedCreditId,day):undefined;
+ const legacyLinked=prior?.day===credit.date&&previouslyLinked?.date===prior.day?previouslyLinked.id:undefined;
+ if((prior?.salaryCreditId&&prior.salaryCreditId!==id)||(legacyLinked&&legacyLinked!==id))throw Error('Cette période est déjà liée à une autre paie.');
  if(historical){
    // Historical association is a documentary boundary, never new provisioning.
    // Preserve original snapshots, including their actual day, for pocket replay.
@@ -129,7 +150,7 @@ export function previewSalaryAssociation(data:AlfredData,id:string,accountId:str
    return {schedule,event,kind:'historical' as const,month:event.month,until:end,day:credit.date,available:reservationView(data,accountId,day).unallocatedCents};
  }
  if(prior?.until){
-   if(prior.day===credit.date)return {schedule,event:null,kind:'already' as const,month:prior.month,until:prior.until,day:prior.day,available:reservationView(data,accountId,day,schedule).unallocatedCents};
+   if(prior.day===credit.date)return {schedule,event:prior.salaryCreditId?null:{...prior,salaryCreditId:id},kind:'already' as const,month:prior.month,until:prior.until,day:prior.day,available:reservationView(data,accountId,day,schedule).unallocatedCents};
    if(prior.month!==month||credit.date>prior.day||prior.day>day||data.bankHistoryOnlyIds?.includes(id)||credit.date<(data.accounts.find(a=>a.id===accountId)?.openingDate??credit.date)||events.some(e=>e!==prior&&(e.month>=prior.month||e.day>=credit.date)))throw Error('Cette paie ne peut pas corriger la période actuelle sans toucher à son historique.');
    // Rebase monthly opening snapshots without funding any pocket again.
    // Preserve the actual confirmation timestamp and already reserved annual/goal amounts.
@@ -147,8 +168,9 @@ export function previewSalaryAssociation(data:AlfredData,id:string,accountId:str
  return {schedule,event,kind:'new' as const,month:prior?.month??month,until,day:prior?.day??credit.date,available:reservationView(after,accountId,day,schedule).unallocatedCents};
 }
 export async function confirmLinkedSalary(r:AlfredRepository,id:string,accountId:string,day:string,dayOfMonth:number){
- const preview=previewSalaryAssociation(await r.loadAll(),id,accountId,day,dayOfMonth);
- const previous=parsePrefs(await r.getPreferencesJson());
+ const raw=await r.getPreferencesJson();
+ const preview=previewSalaryAssociation(await r.loadAll(),id,accountId,day,dayOfMonth,budgetPrefs(raw).paydaySchedule);
+ const previous=parsePrefs(raw);
  await r.saveSalaryAssociation(preview.event,JSON.stringify(preview.kind==='historical'?previous:{...previous,paydaySchedule:preview.schedule}));
 }
 /**
@@ -193,7 +215,7 @@ export function estimatedPayday(data:AlfredData,accountId:string,day:string,sche
 /** Shared portfolio cycle. Walk backwards from the current real/estimated
  * start, never select future transactions, and use recorded same-day markers
  * to assign the earlier debits to the preceding period. */
-export function budgetPeriod(data:AlfredData,day:string,schedule?:PaydaySchedule,offset=0){
+export function budgetPeriod(data:AlfredData,day:string,schedule?:PaydaySchedule,offset=0,projection?:BudgetProjection){
  const salaryAccount=data.salary?.accountId;
  const id=salaryAccount&&data.accounts.some(a=>a.id===salaryAccount&&!a.archivedAt&&a.currency==='EUR'&&!a.excludedFromBudget&&a.type!=='regulated_savings'&&a.type!=='bank_savings')?salaryAccount:undefined;
  const at=(d:string)=>id?budgetCycle(data,id,d,schedule):null;
@@ -209,9 +231,9 @@ export function budgetPeriod(data:AlfredData,day:string,schedule?:PaydaySchedule
   from=start<end?start:reference;
  }
  const event=cycle?.kind==='confirmed'&&id?lastPay(data,id,reference):undefined;
- const previousIds=new Set([...(historical?.historicalPreviousToday??(event?.day===from?event.previousToday:[])),...pendingPreviousIds(data,id,from,historical?.month??event?.month??'')]);
+ const previousIds=new Set([...(historical?.historicalPreviousToday??(event?.day===from?event.previousToday:[])),...pendingPreviousIds(data,id,from,historical?.month??event?.month??'',projection)]);
  const closingEvent=(data.renewals??[]).find(e=>e.accountId===id&&(e.historicalCreditDay??e.day)===end);
- const closingIds=new Set([...(closingEvent?.historicalPreviousToday??closingEvent?.previousToday??[]),...pendingPreviousIds(data,id,end,closingEvent?.month??'')]);
+ const closingIds=new Set([...(closingEvent?.historicalPreviousToday??closingEvent?.previousToday??[]),...pendingPreviousIds(data,id,end,closingEvent?.month??'',projection)]);
  const month=historical?.month??event?.month??(cycle&&cycle.kind!=='calendar'?monthKeyOf(cycle.end):monthKeyOf(from));
  return {from,end,month,estimated:historical?false:cycle?.estimated??true,calendar:!historical&&(!cycle||cycle.kind==='calendar'),previousIds,closingIds};
 }
@@ -233,24 +255,26 @@ export function paydayExpenseBoundary(data:AlfredData,t:Transaction,today:string
  const decision=p?.edit?.classification?.cycle;
  return {event,day:t.date,historical,inCurrent:decision?.day===t.date&&decision.month===event.month?decision.inCurrent:!(historical?event.historicalPreviousToday??[]:event.previousToday).includes(t.id)};
 }
-export async function setPaydayExpensePeriod(r:AlfredRepository,id:string,accountId:string,payDay:string,targetMonth:string,today:string,inCurrent:boolean){
- const data=await r.loadAll(),t=data.transactions.find(x=>x.id===id&&x.accountId===accountId);
+export function paydayExpensePeriodUpdate(data:AlfredData,id:string,accountId:string,payDay:string,targetMonth:string,today:string,inCurrent:boolean){
+ const t=data.transactions.find(x=>x.id===id&&x.accountId===accountId);
  const boundary=t?paydayExpenseBoundary(data,t,today):null;
  if(!boundary||boundary.day!==payDay||boundary.event.month!==targetMonth||typeof inCurrent!=='boolean')throw Error('La période de paie a changé. Vérifie le classement.');
- if(inCurrent===boundary.inCurrent)return;
+ if(inCurrent===boundary.inCurrent)return null;
  const e=boundary.event,previous=boundary.historical?e.historicalPreviousToday??[]:e.previousToday,previousToday=inCurrent?previous.filter(x=>x!==id):[...previous,id];
  // If provisioning occurred on another day, its actual ordering remains intact.
- // Otherwise the explicit classification also resolves the same-day goal replay.
- const next=boundary.historical?{...e,historicalPreviousToday:previousToday}:{...e,previousToday};
- await r.saveSalaryAssociation(next,(await r.getPreferencesJson())??'{}');
+ return boundary.historical?{...e,historicalPreviousToday:previousToday}:{...e,previousToday};
+}
+export async function setPaydayExpensePeriod(r:AlfredRepository,id:string,accountId:string,payDay:string,targetMonth:string,today:string,inCurrent:boolean){
+ const next=paydayExpensePeriodUpdate(await r.loadAll(),id,accountId,payDay,targetMonth,today,inCurrent);
+ if(next)await r.saveSalaryAssociation(next,(await r.getPreferencesJson())??'{}');
 }
 /** Original GAS baseline adapted to the single-pochette budget model: initial
  * cycle income less the cycle's budgets/provisions, not today's residual
  * pocket balances. A confirmed period uses its recorded amounts where
  * available; otherwise the configured budget is an explicit estimate.
  * No accumulated bank balance is treated as salary. No writes or new credits. */
-function initialCycleBudget(data:AlfredData,accountId:string,day:string,cycle:NonNullable<ReturnType<typeof budgetCycle>>){
- const salary=data.salary?.accountId===accountId?data.salary.monthlyCents:0, v=reservationView(data,accountId,day);
+function initialCycleBudget(data:AlfredData,accountId:string,day:string,cycle:NonNullable<ReturnType<typeof budgetCycle>>,projection?:BudgetProjection){
+ const salary=data.salary?.accountId===accountId?data.salary.monthlyCents:0, v=reservationView(data,accountId,day,undefined,projection);
  const received=cycle.linked?.amountCents, income=received??salary;
  const event=lastPay(data,accountId,day),confirmed=cycle.kind==='confirmed'&&event?.day===cycle.start?event:undefined;
  const fundsMonth=confirmed?.month??inferFundsMonth(cycle.start);
@@ -268,7 +292,7 @@ function initialCycleBudget(data:AlfredData,accountId:string,day:string,cycle:No
   }else if(p.budgetFrequency==='yearly'){
    cost=confirmed?.annual?.find(x=>x.id===p.id)?.amount??annualInstalment(budget,fundsMonth);
   }else if(p.budgetFrequency==='goal'){
-   cost=confirmed?.goals?.find(x=>x.id===p.id)?.amount??Math.min(p.paydayFundingCents??0,Math.max(0,(p.targetCents??0)-envelopeFigures(data,p,cycle.start).left));
+   cost=confirmed?.goals?.find(x=>x.id===p.id)?.amount??((p.paydayFundingCents??0)>0?Math.min(p.paydayFundingCents!,Math.max(0,(p.targetCents??0)-envelopeFigures(data,p,cycle.start).left)):0);
   }else{
    // A one-off pocket is charged only for net funding during this cycle,
    // not its accumulated historical reserves from earlier cycles.
@@ -279,7 +303,7 @@ function initialCycleBudget(data:AlfredData,accountId:string,day:string,cycle:No
  // Explicitly planned exceptional cashflows are part of the opening plan,
  // whether realized or not. Do not separately count unrelated bank credits,
  // which could be salary or a transfer.
- const matched=new Set(budgetTransactions(data,day).filter(t=>t.status==='booked'&&t.date<=day&&!data.bankHistoryOnlyIds?.includes(t.id)).map(t=>t.forecastOccurrenceId));
+ const matched=new Set(budgetTransactions(data,day,projection).filter(t=>t.status==='booked'&&t.date<=day&&!data.bankHistoryOnlyIds?.includes(t.id)).map(t=>t.forecastOccurrenceId));
  const extra=data.recurring.filter(f=>f.id.startsWith('flow-')&&f.accountId===accountId&&f.kind!=='transfer'&&!f.pocketId)
   .flatMap(f=>generateOccurrences(f,cycle.start,addDays(cycle.end,-1))).filter(o=>o.amountCents<0||matched.has(o.id)).reduce((n,o)=>assertCents(n+o.amountCents),0);
  return {initial:income>0?assertCents(income-planned+extra):null,income,planned,extra,source:received!==undefined?'linked' as const:'estimated' as const};
@@ -287,12 +311,12 @@ function initialCycleBudget(data:AlfredData,accountId:string,day:string,cycle:No
 /** Only explicitly classified, booked, unreserved savings reduce consumption pressure.
  * The bank ledger and reserves remain untouched. Unrecognized or ignored bank
  * transfers cannot prove savings. Typed internal transfers are reliable facts. */
-export function savingsRhythmAdjustment(data:AlfredData,accountId:string,day:string,schedule?:PaydaySchedule,operationRules:Record<string,BudgetRule>={}){
+export function savingsRhythmAdjustment(data:AlfredData,accountId:string,day:string,schedule?:PaydaySchedule,operationRules:Record<string,BudgetRule>={},projection?:BudgetProjection){
  const account=data.accounts.find(a=>a.id===accountId&&!a.archivedAt&&a.currency==='EUR'&&!a.excludedFromBudget&&a.type!=='regulated_savings'&&a.type!=='bank_savings');
  if(!account||data.salary?.accountId!==accountId)return 0;
- const period=budgetPeriod(data,day,schedule),history=new Set(data.bankHistoryOnlyIds??[]),ignored=new Set((data.bankInternalMovements??[]).map(t=>t.id));
+ const project=budgetProjection(data,day,projection),period=budgetPeriod(data,day,schedule,0,project),history=new Set(data.bankHistoryOnlyIds??[]),ignored=new Set((data.bankInternalMovements??[]).map(t=>t.id));
  const observed=data.bankBalanceReferences?.[accountId]?.asOf??day;
- const transactions=budgetTransactions(data,day);operationRules={...operationRules,...pendingBudgetRules(data,day)};
+ const transactions=project.transactions;operationRules={...operationRules,...project.rules};
  const eligible=(t:Transaction)=>t.accountId===accountId&&t.status==='booked'&&t.source!=='adjustment'&&t.date>=account.openingDate&&t.date<=observed&&inBudgetPeriod(period,t,day)&&!history.has(t.id)&&!ignored.has(t.id);
  let extra=0;
  const explicitDebits=new Set<string>(),explicitCredits=new Set<string>();
@@ -334,16 +358,16 @@ export function savingsRhythmAdjustment(data:AlfredData,accountId:string,day:str
 export function adjustedRhythmRatio(available:number,days:number|null,pace:number|null,savingsAdjustment:number){
  return days&&pace!==null&&pace>0?assertCents(available+(available<0?0:savingsAdjustment))/days/pace:null;
 }
-export function dailyBudget(data:AlfredData,accountId:string,day:string,goalCents:number,schedule?:PaydaySchedule,thresholds?:WeatherThresholds,operationRules:Record<string,BudgetRule>={}){
+export function dailyBudget(data:AlfredData,accountId:string,day:string,goalCents:number,schedule?:PaydaySchedule,thresholds?:WeatherThresholds,operationRules:Record<string,BudgetRule>={},projection?:BudgetProjection){
  assertCivilDate(day);assertCents(goalCents);if(goalCents<0)throw Error('Objectif négatif.');
- const v=reservationView(data,accountId,day,schedule),cycle=budgetCycle(data,accountId,day,schedule);
+ const project=budgetProjection(data,day,projection),v=reservationView(data,accountId,day,schedule,project),cycle=budgetCycle(data,accountId,day,schedule);
  const days=cycle?inclusiveDays(day,addDays(cycle.end,-1)):null;
  const cycleDays=cycle?inclusiveDays(cycle.start,addDays(cycle.end,-1)):null;
  const margin=days?Math.floor(v.unallocatedCents/days):null;
- const base=cycle?initialCycleBudget(data,accountId,day,cycle):null;
+ const base=cycle?initialCycleBudget(data,accountId,day,cycle,project):null;
  const pace=base?.initial!==null&&base?.initial!==undefined&&base.initial>0&&cycleDays?base.initial/cycleDays:null;
  const runway=goalCents>0?Math.floor(Math.max(0,v.unallocatedCents)/goalCents):null;
- const savingsAdjustment=pace!==null?savingsRhythmAdjustment(data,accountId,day,schedule,operationRules):0;
+ const savingsAdjustment=pace!==null?savingsRhythmAdjustment(data,accountId,day,schedule,operationRules,project):0;
  const ratio=adjustedRhythmRatio(v.unallocatedCents,days,pace,savingsAdjustment);
  // Goal is independent (runway only). Without a valid initial budget, don't
  // present arbitrary positive weather levels as ratio-based evidence.
@@ -361,12 +385,12 @@ export function budgetMonthLabel(day:string,payday:string|null):string{
 /** Each eligible account has its own available amount, on the same budget
  * horizon. An account without a documented salary baseline has indicative
  * weather only; never use the salary of a different account. */
-export function accountDailyBudget(data:AlfredData,accountId:string,day:string,goalCents:number,schedule?:PaydaySchedule,thresholds?:WeatherThresholds,operationRules:Record<string,BudgetRule>={}){
- const own=dailyBudget(data,accountId,day,goalCents,schedule,thresholds,operationRules);
+export function accountDailyBudget(data:AlfredData,accountId:string,day:string,goalCents:number,schedule?:PaydaySchedule,thresholds?:WeatherThresholds,operationRules:Record<string,BudgetRule>={},projection?:BudgetProjection){
+ const project=budgetProjection(data,day,projection),own=dailyBudget(data,accountId,day,goalCents,schedule,thresholds,operationRules,project);
  if(data.salary?.accountId===accountId)return own;
  const account=data.accounts.find(a=>a.id===accountId);
  if(!account||account.archivedAt||account.currency!=='EUR'||account.excludedFromBudget||account.type==='bank_savings'||account.type==='regulated_savings')return own;
- const period=budgetPeriod(data,day,schedule),days=inclusiveDays(day,addDays(period.end,-1)),margin=Math.floor(own.available/days);
+ const period=budgetPeriod(data,day,schedule,0,project),days=inclusiveDays(day,addDays(period.end,-1)),margin=Math.floor(own.available/days);
  // No genuine opening salary/reference for this account: only sign-based
  // indicative levels. The configured shared horizon isn't a promised payday.
  return {...own,days,cycleDays:inclusiveDays(period.from,addDays(period.end,-1)),cycleStart:period.from,cycleEnd:period.end,margin,goalMet:own.runway!==null?own.runway>=days:null,weather:weatherForRatio(null,margin,thresholds)};

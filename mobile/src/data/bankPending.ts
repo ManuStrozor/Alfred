@@ -7,7 +7,7 @@ import {pocketMatches} from '../domain/pockets.ts';
 import {automaticMatcher,classifyMatched} from './operationMatching.ts';
 import {generateOccurrences} from '../domain/forecast.ts';
 import type {BudgetRule} from './dailyBudget.ts';
-import type {Transaction} from '../domain/types.ts';
+import type {PocketAssignment,Transaction} from '../domain/types.ts';
 export type PendingRow={reference:string|null;date:string|null;cents:number;label:string;metadata:Metadata};
 export type PendingRead={status:'complete';observedAt:string;rows:PendingRow[]}|{status:'unavailable';observedAt:string;reason:'unavailable'|'incomplete'};
 export type PendingClassification={pocketId?:string|null;budgetRule:BudgetRule|null;category:string|null;goalTransfer?:boolean;cycle?:{day:string;month:string;inCurrent:boolean}};
@@ -40,9 +40,10 @@ export function nextPendingSnapshot(prior:PendingSnapshot|undefined,read:Pending
  if(x.status==='complete'){
   const same=prior?.observedAt===x.observedAt&&JSON.stringify(prior.rows)===JSON.stringify(x.rows);
   const edits:Record<string,PendingEdit>={};
+  const byReference=new Map(x.rows.filter(r=>r.reference).map(r=>[refKey(r.reference!),r]));
   for(const [key,edit] of Object.entries(prior?.edits??{})){
    if(!key.startsWith('r:')){if(same)edits[key]=edit;continue;}
-   const row=x.rows.find(r=>r.reference&&refKey(r.reference)===key);
+   const row=byReference.get(key);
    if(row&&pendingDirection(row.cents)===edit.direction&&freshEdit(edit,x.observedAt))edits[key]={...edit,seenAt:x.observedAt};
    else if(!row&&freshEdit(edit,x.observedAt))edits[key]=edit;
   }
@@ -54,7 +55,10 @@ export function nextPendingSnapshot(prior:PendingSnapshot|undefined,read:Pending
 // A booked operation's provider reference is reliable; a local ID/amount/
 // fingerprint is not evidence that a different pending row has settled.
 function remainingPendingRows(d:AlfredData,accountId:string,snapshot:PendingSnapshot){
- const known=[...d.transactions,...(d.bankInternalMovements??[])].filter(t=>t.accountId===accountId&&t.source==='bank'&&t.status==='booked');
+ const history=new Set(d.bankHistoryOnlyIds??[]);
+ // A custom history read cannot advance the current cash/authorization snapshot.
+ // Keep a still-verified provisional row until a live statement promotes it.
+ const known=[...d.transactions,...(d.bankInternalMovements??[])].filter(t=>t.accountId===accountId&&t.source==='bank'&&t.status==='booked'&&(snapshot.status!=='complete'||!history.has(t.id)));
  const refs=new Set(known.map(t=>t.externalId).filter(Boolean));
  for(const slot of d.bankReconciliation?.[accountId]?.slots??[]){if(slot.externalId&&slot.observation.reference&&refs.has(slot.externalId)&&['accepted','linked'].includes(slot.status))refs.add(slot.observation.reference);}
  return snapshot.rows.map((row,i)=>({row,i})).filter(({row:r})=>!r.reference||!refs.has(r.reference));
@@ -66,7 +70,7 @@ export function pendingTransaction(r:PendingDisplay):Transaction{
  return {id:r.id,accountId:r.accountId,date:r.budgetDate??r.date??'',label:r.label,amountCents:r.cents,source:'bank',status:'pending',pocketAssignments:p&&r.cents<0?[{pocketId:p,amountCents:-r.cents,...(r.edit?.classification?.goalTransfer?{goalTransfer:true}:{})}]:[],categoryId:r.edit?.classification?.category??undefined};
 }
 function readDay(at:string|null){return at?new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Paris'}).format(new Date(at)):'';}
-function budgetDate(row:PendingRow,snapshot:PendingSnapshot){const observed=readDay(snapshot.observedAt);return row.date&&row.date<=observed?row.date:observed;}
+function budgetDate(row:PendingRow,observed:string){return row.date&&row.date<=observed?row.date:observed;}
 /** Potential duplicate is an uncertainty, never an identity. Distinct known
  * references still count separately; matching text cannot promote an edit. */
 function uncertainPending(d:AlfredData,accountId:string,row:PendingRow,date:string){
@@ -88,7 +92,7 @@ function classifyPending(d:AlfredData,display:PendingDisplay){
  }else if(!c&&base.amountCents<0&&a?.type==='checking'&&tx.date>=a.openingDate){
   const matches=pocketMatches({accountId:base.accountId,label:base.label,categoryId:''},d.pockets??[]),p=matches.length===1?matches[0]!.pocket:undefined;
   if(p)tx.pocketAssignments=[{pocketId:p.id,amountCents:-base.amountCents,...(p.budgetFrequency==='goal'?{goalTransfer:true}:{})}];
-  const projected={...tx,status:'booked' as const},input={...d,bankMetadata:{...d.bankMetadata,[tx.id]:display.metadata}};
+  const projected={...tx,status:'booked' as const},input={...d,bankMetadata:Object.assign(Object.create(d.bankMetadata??null),{[tx.id]:display.metadata})};
   const m=automaticMatcher(input,projected,d.pendingMatchers??[],matches.length>1);
   review=m.review||matches.length>1;
   if(review)tx.pocketAssignments=tx.pocketAssignments.filter(x=>!x.goalTransfer);
@@ -102,10 +106,11 @@ function classifyPending(d:AlfredData,display:PendingDisplay){
 export function pendingDisplay(d:AlfredData):PendingDisplay[]{
  return Object.entries(d.bankPending??{}).flatMap(([accountId,snapshot])=>{
   if(!d.accounts.some(a=>a.id===accountId&&!a.archivedAt))return [];
+  const observed=readDay(snapshot.observedAt);
   return remainingPendingRows(d,accountId,snapshot).map(({row:r,i})=>{
    const key=rowKey(r,snapshot,i),id='pending:'+accountId+':'+key;
    const stored=snapshot.edits?.[key],edit=stored&&pendingDirection(r.cents)===stored.direction?stored:undefined;
-   const date=budgetDate(r,snapshot),uncertain=uncertainPending(d,accountId,r,date);
+   const date=budgetDate(r,observed),uncertain=uncertainPending(d,accountId,r,date);
    const display:PendingDisplay={...r,id,key,accountId,stale:snapshot.status!=='complete',ignored:false,edit,budgetDate:date,uncertain};
    const candidate=pendingTransaction(display);
    const rules={...d,bankMetadata:{[id]:r.metadata}};
@@ -132,34 +137,72 @@ export function setPendingEdit(snapshot:PendingSnapshot,row:PendingDisplay,patch
 
 /** A single read-only projection used by the budget, analysis, pockets and
  * ledger. No provisional row is inserted in the booked SQLite register. */
-export function effectivePending(d:AlfredData,day:string){
- return pendingDisplay(d).filter(p=>!p.stale&&!p.uncertain&&!!p.budgetDate&&p.budgetDate<=day);
+function effectiveRows(pending:PendingDisplay[],day:string){
+ return pending.filter(p=>!p.stale&&!p.uncertain&&!!p.budgetDate&&p.budgetDate<=day);
 }
-export function budgetTransactions(d:AlfredData,day:string){
- return [...d.transactions,...effectivePending(d,day).filter(p=>!p.ignored).map(p=>({...pendingTransaction(p),status:'booked' as const}))];
+/** Keep the single displayed/budget row when custom history already returned
+ * a reliable BOOK reference but the live pending snapshot has not advanced. */
+function bookedRows(d:AlfredData,effective:PendingDisplay[]){
+ const refs=new Set(effective.filter(p=>p.reference).map(p=>p.accountId+'\0'+p.reference));
+ const history=new Set(d.bankHistoryOnlyIds??[]);
+ for(const [accountId,state] of Object.entries(d.bankReconciliation??{}))for(const slot of state.slots){
+  if(slot.externalId&&slot.observation.reference&&['accepted','linked'].includes(slot.status)&&refs.has(accountId+'\0'+slot.observation.reference))refs.add(accountId+'\0'+slot.externalId);
+ }
+ return d.transactions.filter(t=>!(history.has(t.id)&&t.externalId&&refs.has(t.accountId+'\0'+t.externalId)));
 }
-export function pendingBudgetRules(d:AlfredData,day:string){
- return Object.fromEntries(effectivePending(d,day).filter(p=>!p.ignored&&p.budgetRule).map(p=>[p.id,p.budgetRule!]));
+export type BudgetProjection={
+ data:AlfredData;day:string;excludeUnavailable:boolean;unavailableAccountIds:ReadonlySet<string>;
+ pending:PendingDisplay[];effective:PendingDisplay[];booked:Transaction[];transactions:Transaction[];
+ rules:Record<string,BudgetRule>;
+ assignedByPocket:ReadonlyMap<string,ReadonlyArray<{transaction:Transaction;assignment:PocketAssignment}>>;
+};
+/** Explicit ephemeral projection of one immutable read snapshot. Never cache
+ * by object identity globally: import adapters mutate their working copy. */
+export function createBudgetProjection(data:AlfredData,day:string,options:{excludeUnavailable?:boolean}={}):BudgetProjection{
+ const pending=pendingDisplay(data),effective=effectiveRows(pending,day),booked=bookedRows(data,effective);
+ const transactions=[...booked,...effective.filter(p=>!p.ignored).map(p=>({...pendingTransaction(p),status:'booked' as const}))];
+ const rules=Object.fromEntries(effective.filter(p=>!p.ignored&&p.budgetRule).map(p=>[p.id,p.budgetRule!]));
+ const assignedByPocket=new Map<string,{transaction:Transaction;assignment:PocketAssignment}[]>();
+ for(const transaction of transactions)for(const assignment of transaction.pocketAssignments){
+  let group=assignedByPocket.get(assignment.pocketId);
+  if(!group){group=[];assignedByPocket.set(assignment.pocketId,group);}
+  group.push({transaction,assignment});
+ }
+ const unavailableAccountIds=new Set(data.accounts.filter(a=>a.openingDate>day||(data.bankBalanceReferences?.[a.id]?.asOf??day)>day).map(a=>a.id));
+ return {data,day,excludeUnavailable:options.excludeUnavailable===true,unavailableAccountIds,pending,effective,booked,transactions,rules,assignedByPocket};
+}
+export function budgetProjection(data:AlfredData,day:string,projection?:BudgetProjection){
+ return projection?.data===data&&projection.day===day?projection:createBudgetProjection(data,day);
+}
+export function effectivePending(d:AlfredData,day:string,projection?:BudgetProjection){
+ return projection?.data===d&&projection.day===day?projection.effective:effectiveRows(pendingDisplay(d),day);
+}
+export function budgetTransactions(d:AlfredData,day:string,projection?:BudgetProjection){
+ return budgetProjection(d,day,projection).transactions;
+}
+export function pendingBudgetRules(d:AlfredData,day:string,projection?:BudgetProjection){
+ return budgetProjection(d,day,projection).rules;
 }
 /** For a BOOK balance, the pending signed movements are not reflected yet.
  * For ITAV/CLAV/XPCD/OTHR no additional amount is inferred. Include ignored
  * internal movements in the projection just as the real bank balance does. */
-export function pendingCashProjection(d:AlfredData,accountId:string,day:string){
+export function pendingCashProjection(d:AlfredData,accountId:string,day:string,projection?:BudgetProjection){
  const ref=d.bankBalanceReferences?.[accountId];
  if(ref&&!['ITBD','CLBD'].includes(ref.balanceType))return 0;
- return effectivePending(d,day).filter(p=>p.accountId===accountId).reduce((n,p)=>assertCents(n+p.cents),0);
+ return effectivePending(d,day,projection).filter(p=>p.accountId===accountId).reduce((n,p)=>assertCents(n+p.cents),0);
 }
-export function pendingPreviousIds(d:AlfredData,accountId:string|undefined,day:string,month:string){
- return effectivePending(d,day).filter(p=>p.accountId===accountId&&!p.ignored&&p.budgetDate===day&&p.edit?.classification?.cycle?.day===day&&p.edit.classification.cycle.month===month&&!p.edit.classification.cycle.inCurrent).map(p=>p.id);
+export function pendingPreviousIds(d:AlfredData,accountId:string|undefined,day:string,month:string,projection?:BudgetProjection){
+ const pending=projection?.data===d&&projection.day>=day?projection.effective:effectivePending(d,day);
+ return pending.filter(p=>p.accountId===accountId&&!p.ignored&&p.budgetDate===day&&p.edit?.classification?.cycle?.day===day&&p.edit.classification.cycle.month===month&&!p.edit.classification.cycle.inCurrent).map(p=>p.id);
 }
 
 /** One verified selection for operational tools. Pending rows remain pending
  * (not synthetic BOOK); banking metadata is scoped to the specific local row.
  * Ignored rows can be included for exclusion management, never classification. */
-export function operationData(d:AlfredData,day:string,includeIgnored=false){
- const pending=effectivePending(d,day).filter(p=>includeIgnored||!p.ignored);
- const metadata={...d.bankMetadata,...Object.fromEntries(pending.map(p=>[p.id,p.metadata]))};
- return {...d,transactions:[...d.transactions.filter(t=>t.status!=='pending'),...pending.map(pendingTransaction)],bankMetadata:metadata};
+export function operationData(d:AlfredData,day:string,includeIgnored=false,projection?:BudgetProjection){
+ const p=budgetProjection(d,day,projection),pending=p.effective.filter(row=>includeIgnored||!row.ignored);
+ const metadata={...d.bankMetadata,...Object.fromEntries(pending.map(row=>[row.id,row.metadata]))};
+ return {...d,transactions:[...p.booked.filter(t=>t.status!=='pending'),...pending.map(pendingTransaction)],bankMetadata:metadata};
 }
 export function pendingClassification(row:PendingDisplay,next:Transaction,rule:BudgetRule|null|undefined):PendingClassification{
  return {pocketId:next.pocketAssignments[0]?.pocketId??null,budgetRule:rule??null,category:next.categoryId??null,goalTransfer:!!next.pocketAssignments[0]?.goalTransfer,...(row.edit?.classification?.cycle?{cycle:row.edit.classification.cycle}:{})};

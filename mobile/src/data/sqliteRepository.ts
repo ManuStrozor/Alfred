@@ -394,6 +394,9 @@ export class SqliteAlfredRepository implements AlfredRepository {
   async setSalary(s:Salary){
     await this.db.withTransactionAsync(async()=>{validateSalary(await this.loadAll(),s);await this.writeSalary(s)});
   }
+  async saveSalaryConfiguration(s:Salary,json:string){
+    await this.db.withTransactionAsync(async()=>{validateSalary(await this.loadAll(),s);await this.writeSalary(s);await this.setPreferencesJson(json);});
+  }
   async confirmSalaryPeriod(account:string,day:string,month:string,until?:string){
     await this.db.withTransactionAsync(async()=>{const d=await this.loadAll();checkReceiver(d,account);
       const event=planMonthly(d,account,day,month,until);if(event)await this.insertPeriod(event);});
@@ -542,13 +545,4 @@ export class SqliteAlfredRepository implements AlfredRepository {
     await this.mustExist('recurring_forecasts', id, 'Prévision');
     await this.db.runAsync('DELETE FROM recurring_forecasts WHERE id=?', [id]);
   }
-}
-
-/** Ouvre (ou crée) la base locale et applique les migrations. */
-export async function openSqliteRepository(name = 'alfred.db'): Promise<SqliteAlfredRepository> {
-  const SQLite = await import('expo-sqlite');
-  const db = await SQLite.openDatabaseAsync(name,{useNewConnection:true});
-  const repo = new SqliteAlfredRepository(db as unknown as SqliteDb);
-  await repo.migrate();
-  return repo;
 }
