@@ -1,3 +1,4 @@
+import {commitmentForecastCosts} from './commitments.ts';
 import {budgetTransactions,budgetProjection,pendingDisplay,type BudgetProjection} from './bankPending.ts';
 import {budgetRuleForAssignment} from './operationMatching.ts';
 import type {LiveRepository} from './liveBank.ts';
@@ -103,15 +104,18 @@ export async function eraseManualCredit(r:AlfredRepository,id:string){
  * enter only once in the future; past unmatched plans remain available in the plans screen. */
 export function portfolioOutlook(d:AlfredData,day:string,count:number,schedule?:PaydaySchedule,projection?:BudgetProjection){
  if(!Number.isInteger(count)||count<1||count>24)throw Error('Horizon 1–24 mois.');
- const project=budgetProjection(d,day,projection),portfolio=monthlyBudgetPortfolio(d,day,euroPortfolio(d,day,schedule,project)),salary=portfolio.rows.some(r=>r.account.id===d.salary?.accountId)?forecastMonths(d,day,count,schedule,project):null;
+ const project=budgetProjection(d,day,projection,schedule),portfolio=monthlyBudgetPortfolio(d,day,euroPortfolio(d,day,schedule,project)),salary=portfolio.rows.some(r=>r.account.id===d.salary?.accountId)?forecastMonths(d,day,count,schedule,project):null;
  const months=salary?.months.map(m=>m.month)??Array.from({length:count},(_,i)=>addMonths(monthKeyOf(day),i+1));
- const outstanding=remainingCashflows(d,day,monthEnd(months.at(-1)!),undefined,project);
+ const endOfForecast=monthEnd(months.at(-1)!);
+ const outstanding=remainingCashflows(d,day,endOfForecast,undefined,project);
+ const commitmentCosts=new Map(portfolio.rows.filter(r=>r.account.id!==d.salary?.accountId).map(r=>[r.account.id,r.view.pockets.filter(p=>p.commitment).flatMap(p=>commitmentForecastCosts(d,p,day,endOfForecast,[],project))]));
  return months.map((month,i)=>{
   const end=monthEnd(month),from=day;
   const rows=portfolio.rows.map(r=>{
    const reservedIds=new Set(r.view.planned.map(p=>p.id));
    const net=outstanding.filter(o=>o.accountId===r.account.id&&o.date>=from&&o.date<=end&&!reservedIds.has(o.id)).reduce((n,o)=>assertCents(n+o.amountCents),0);
-   const baseline=r.account.id===d.salary?.accountId&&salary?salary.months[i]!.available:r.view.unallocatedCents;
+   const commitments=(commitmentCosts.get(r.account.id)??[]).filter(x=>x.day<=end).reduce((n,x)=>assertCents(n+x.cost),0);
+   const baseline=r.account.id===d.salary?.accountId&&salary?salary.months[i]!.available:assertCents(r.view.unallocatedCents-commitments);
    return {id:r.account.id,name:r.account.name,available:assertCents(baseline+net),extra:net};
   });
   return {month,day:end,rows,available:rows.reduce((n,r)=>assertCents(n+r.available),0)};

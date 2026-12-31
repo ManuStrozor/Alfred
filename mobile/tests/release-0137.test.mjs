@@ -44,7 +44,7 @@ test('entrée Android : détail unique comptes, création manuelle retirée, act
  assert.doesNotMatch(src,/navigate\('accounts'|section==='accounts'|createTestAccount|createBook|Ajouter un compte manuel/);
  assert.match(src,/setAccountSheetId\(x.account.id\)/);assert.match(src,/<AccountDetails key=\{accountSheetId\}/);assert.match(details,/<BottomSheet/);assert.match(details,/<AccountDisplay/);assert.match(details,/deleteAccountCascade\(active.account.id,'SUPPRIMER'\)/);assert.match(details,/typed detail=/);
  assert.match(src,/Comptes masqués ou doublons exclus/);assert.match(src,/<BankLogo institution=\{x.account.id.startsWith\('eb:'\)\?x.account.institution/);assert.match(bank,/mergeBrands\(brandsRef.current,connections,banks\)/);assert.match(bank,/onBrands\?\.\(next\)/);assert.match(bank,/<Card title="Banques connectées"/);
- assert.match(src,/const tabs=\[\{id:'home',label:'Budget'\},\{id:'pockets',label:'Pochettes'\},\{id:'forecast',label:'Analyse'\},\{id:'menu',label:'Menu'\}/);assert.match(src,/\['Outils',\[\['estimate','Estimer','wallet'\]/);
+ assert.match(src,/const tabs=\[\{id:'home',label:'Budget'\},\{id:'pockets',label:'Pochettes'\},\{id:'forecast',label:'Analyse'\},\{id:'menu',label:'Menu'\}/);assert.match(src,/\['Outils',\[\['estimate','Estimer','abacus'\]/);
  const menu=src.slice(src.indexOf("{section==='menu'&&"),src.indexOf("{section==='settings'&&"));
  assert.doesNotMatch(menu,/\['pockets'|\['accounts'/);
 });
@@ -57,6 +57,6 @@ test('entrée Android : carte partagée, carrousel natif, deux donuts et détail
  assert.match(car,/horizontal pagingEnabled nestedScrollEnabled disableIntervalMomentum snapToInterval=\{width\}/);assert.match(car,/animated:!!animated&&!reduceMotion/);assert.match(car,/scrollEnabled=\{scopes.length>1\}/);assert.doesNotMatch(src,/<SwipeRow/);
  const page=src.slice(src.indexOf('function BudgetDonutPage'),src.indexOf('function BudgetDonut(props'));
  assert.match(page,/if\(!level&&entry.children.length\)/);assert.match(page,/<BottomSheet title=\{selectedDetail.label\}/);assert.match(page,/selectedDetail.children.map/);assert.doesNotMatch(page,/setPath|for\(const id of path\)/);assert.match(page,/setRule\(null\)/);
- assert.match(read('src/design/AlertPanel.tsx'),/<KeyboardScroll keyboardShouldPersistTaps/);
+ assert.match(read('src/design/AlertPanel.tsx'),/<KeyboardScroll viewportManaged[^>]+keyboardShouldPersistTaps/);
  const app=JSON.parse(read('app.json'));assert.equal(app.expo.android.package,'fr.manu.alfred.banque');
 });

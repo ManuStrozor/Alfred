@@ -1,3 +1,4 @@
+import type {PaydaySchedule} from './dailyBudget.ts';
 import type {AlfredData} from './repositories.ts';
 import {assertCivilDate} from '../domain/dates.ts';
 import {assertCents} from '../domain/money.ts';
@@ -151,14 +152,14 @@ function bookedRows(d:AlfredData,effective:PendingDisplay[]){
  return d.transactions.filter(t=>!(history.has(t.id)&&t.externalId&&refs.has(t.accountId+'\0'+t.externalId)));
 }
 export type BudgetProjection={
- data:AlfredData;day:string;excludeUnavailable:boolean;unavailableAccountIds:ReadonlySet<string>;
+ data:AlfredData;day:string;schedule?:PaydaySchedule;excludeUnavailable:boolean;unavailableAccountIds:ReadonlySet<string>;
  pending:PendingDisplay[];effective:PendingDisplay[];booked:Transaction[];transactions:Transaction[];
  rules:Record<string,BudgetRule>;
  assignedByPocket:ReadonlyMap<string,ReadonlyArray<{transaction:Transaction;assignment:PocketAssignment}>>;
 };
 /** Explicit ephemeral projection of one immutable read snapshot. Never cache
  * by object identity globally: import adapters mutate their working copy. */
-export function createBudgetProjection(data:AlfredData,day:string,options:{excludeUnavailable?:boolean}={}):BudgetProjection{
+export function createBudgetProjection(data:AlfredData,day:string,options:{excludeUnavailable?:boolean;schedule?:PaydaySchedule}={}):BudgetProjection{
  const pending=pendingDisplay(data),effective=effectiveRows(pending,day),booked=bookedRows(data,effective);
  const transactions=[...booked,...effective.filter(p=>!p.ignored).map(p=>({...pendingTransaction(p),status:'booked' as const}))];
  const rules=Object.fromEntries(effective.filter(p=>!p.ignored&&p.budgetRule).map(p=>[p.id,p.budgetRule!]));
@@ -169,10 +170,11 @@ export function createBudgetProjection(data:AlfredData,day:string,options:{exclu
   group.push({transaction,assignment});
  }
  const unavailableAccountIds=new Set(data.accounts.filter(a=>a.openingDate>day||(data.bankBalanceReferences?.[a.id]?.asOf??day)>day).map(a=>a.id));
- return {data,day,excludeUnavailable:options.excludeUnavailable===true,unavailableAccountIds,pending,effective,booked,transactions,rules,assignedByPocket};
+ return {data,day,schedule:options.schedule,excludeUnavailable:options.excludeUnavailable===true,unavailableAccountIds,pending,effective,booked,transactions,rules,assignedByPocket};
 }
-export function budgetProjection(data:AlfredData,day:string,projection?:BudgetProjection){
- return projection?.data===data&&projection.day===day?projection:createBudgetProjection(data,day);
+export function budgetProjection(data:AlfredData,day:string,projection?:BudgetProjection,schedule?:PaydaySchedule){
+ const configured=schedule??projection?.schedule;
+ return projection?.data===data&&projection.day===day&&projection.schedule?.accountId===configured?.accountId&&projection.schedule?.dayOfMonth===configured?.dayOfMonth&&projection.schedule?.linkedCreditId===configured?.linkedCreditId?projection:createBudgetProjection(data,day,{schedule:configured,excludeUnavailable:projection?.excludeUnavailable});
 }
 export function effectivePending(d:AlfredData,day:string,projection?:BudgetProjection){
  return projection?.data===d&&projection.day===day?projection.effective:effectiveRows(pendingDisplay(d),day);

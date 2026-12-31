@@ -125,6 +125,7 @@ export class SqliteAlfredRepository implements AlfredRepository {
         schedule:r.calendar_rule==null?undefined:{rule:String(r.calendar_rule),since:String(r.calendar_since)},
         budgetCents: r.budget_cents==null?undefined:Number(r.budget_cents),
         budgetFrequency: (r.budget_frequency??undefined) as Pocket['budgetFrequency'],
+        ...(r.commitment_json!=null?{commitment:JSON.parse(String(r.commitment_json)) as Pocket['commitment']}:{}),
         merchantPatterns:
           r.merchant_patterns == null ? undefined : JSON.parse(String(r.merchant_patterns)),
       })),
@@ -225,11 +226,11 @@ export class SqliteAlfredRepository implements AlfredRepository {
     const t = now();
     await this.db.runAsync(
       `INSERT INTO pockets (id,name,color,icon,parent_id,target_cents,
-        archived_at,account_id,payday_funding_cents,merchant_patterns,budget_frequency,budget_cents,calendar_rule,calendar_since,
-        created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        archived_at,account_id,payday_funding_cents,merchant_patterns,budget_frequency,budget_cents,calendar_rule,calendar_since${p.commitment?',commitment_json':''},
+        created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?${p.commitment?',?':''})`,
       [p.id, p.name, p.color, opt(p.icon), opt(p.parentId), opt(p.targetCents),
         opt(p.archivedAt), opt(p.accountId), opt(p.paydayFundingCents),
-        p.merchantPatterns ? JSON.stringify(p.merchantPatterns) : null, opt(p.budgetFrequency), opt(p.budgetCents), opt(p.schedule?.rule), opt(p.schedule?.since), t, t],
+        p.merchantPatterns ? JSON.stringify(p.merchantPatterns) : null, opt(p.budgetFrequency), opt(p.budgetCents), opt(p.schedule?.rule), opt(p.schedule?.since),...(p.commitment?[JSON.stringify(p.commitment)]:[]),t,t],
     );
   }
 
@@ -372,12 +373,12 @@ export class SqliteAlfredRepository implements AlfredRepository {
     await this.mustExist('pockets', pocket.id, 'Pochette');
     await this.db.runAsync(
       `UPDATE pockets SET name=?,color=?,icon=?,parent_id=?,target_cents=?,
-        archived_at=?,account_id=?,payday_funding_cents=?,merchant_patterns=?,budget_frequency=?,budget_cents=?,calendar_rule=?,calendar_since=?,
+        archived_at=?,account_id=?,payday_funding_cents=?,merchant_patterns=?,budget_frequency=?,budget_cents=?,calendar_rule=?,calendar_since=?,commitment_json=?,
         updated_at=?,version=version+1 WHERE id=?`,
       [pocket.name, pocket.color, opt(pocket.icon), opt(pocket.parentId),
         opt(pocket.targetCents), opt(pocket.archivedAt), opt(pocket.accountId),
         opt(pocket.paydayFundingCents),
-        pocket.merchantPatterns ? JSON.stringify(pocket.merchantPatterns) : null, opt(pocket.budgetFrequency), opt(pocket.budgetCents), opt(pocket.schedule?.rule), opt(pocket.schedule?.since),
+        pocket.merchantPatterns ? JSON.stringify(pocket.merchantPatterns) : null, opt(pocket.budgetFrequency), opt(pocket.budgetCents), opt(pocket.schedule?.rule), opt(pocket.schedule?.since),pocket.commitment?JSON.stringify(pocket.commitment):null,
         now(), pocket.id],
     );
   }

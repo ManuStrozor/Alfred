@@ -12,6 +12,10 @@ Dernière vérification : **31 décembre 2026**. Cette fiche est l’unique tabl
 | Relais dédié ChatGPT | V2 consolidé **0.15.1**, déployé le 31/12 ; version Cloudflare `e420a47d-aae1-4716-88ab-890f53681bb8`. [Run commun de déploiement des Workers](https://github.com/ManuStrozor/Alfred/actions/runs/52933598071). |
 | Site/plugin privé | V6 déployé le 31/12, même projet, URL, accès propriétaire et stockage. Source Site `abe61bc55961e26af9842c8beefbd32b1a7a6993`. |
 
+## Candidat Android 0.15.4 (non signé)
+
+Version 0.15.4, code 80, branche candidate isolée : engagements datés facultatifs, clavier/panneaux, accès aux connexions bancaires, avertissement d'animations système et harmonisation du boulier. Migration additive SQLite v13. Aucun changement Worker, relais ou Site ; pas de déploiement, CI officielle ou signature à cette étape. Validation locale synthétique : 410 tests mobile (dont migration, contrats/réserves et JVM IME), 42 banque/adaptateur, 8 relais, 21 Site (481 Node au total), 4 Python, typage TypeScript, 3 Workerd et 3 vecteurs Java natifs. Expo prebuild réussi ; le manifeste Android est identique à celui de 0.15.3 (autorisations, liens, widget, aliases) et les sources natives générées conformes. Pas de compilation SDK Android ni essai sur téléphone : clavier/gestes sur appareil, rendu et consentements réels restent à valider. Revue indépendante avant livraison.
+
 ## Ce qui est livré
 
 - Android local-first : moteur de budget, SQLite, paie-à-paie, poches/provisions virtuelles, comptes bancaires en lecture, opérations BOOK et PDNG vérifiées, analyses et prévisions, widget Donut natif.

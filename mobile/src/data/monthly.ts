@@ -1,3 +1,4 @@
+import {commitmentActive,commitmentFigures,historicalPocket,commitmentAnnualProvision,commitmentOccurrences} from './commitments.ts';
 import {budgetProjection,pendingPreviousIds,type BudgetProjection} from './bankPending.ts';
 import type { AlfredData } from './repositories.ts';
 import { nextPay, lastPay, annualInstalment, annualCredits, preceding } from './provisions.ts';
@@ -32,6 +33,7 @@ export function rawFunding(d: AlfredData, pocketId: string, day: string) {
     .reduce((n,a) => assertCents(n+a.amountCents), 0);
 }
 export function envelopeFigures(d: AlfredData, p: Pocket, day: string, projection?:BudgetProjection) {
+  if(p.commitment){if(commitmentActive(p,day))return commitmentFigures(d,p,day,projection);p=historicalPocket(p);}
   const view=budgetProjection(d,day,projection),assignments=view.assignedByPocket.get(p.id)??[];
   const funded = rawFunding(d,p.id,day);
   if(p.budgetFrequency==='goal'){
@@ -100,7 +102,7 @@ export function planMonthly(d: AlfredData, accountId: string, day: string, month
   if(events.some(e=>e.month>month || (e!==existing && e.day>=day)))throw Error('Une paie a déjà été confirmée à cette date ou pour une période plus récente.');
   // A new monthly pocket already has its original allocation; never fund it twice when linking a past salary.
   const existed=(p:Pocket)=>!linked||d.allocations.some(a=>a.pocketId===p.id&&a.date<=day);
-  const pockets=d.pockets.filter(p=>p.accountId===accountId && !p.archivedAt && p.budgetFrequency==='monthly'&&existed(p))
+  const pockets=d.pockets.filter(p=>p.accountId===accountId && !p.archivedAt && p.budgetFrequency==='monthly'&&!p.commitment&&existed(p))
     .map(p=>{
       const raw=rawFunding(d,p.id,day),current=p.budgetCents??raw;
       // Post-payday budget edits already enter periodFunds as allocation deltas.
@@ -112,13 +114,15 @@ export function planMonthly(d: AlfredData, accountId: string, day: string, month
   const eligible=d.salary?.accountId===accountId?d.pockets.filter(p=>p.budgetFrequency==='goal'&&p.accountId===accountId&&!p.archivedAt&&(p.paydayFundingCents??0)>0):[];
   // A legacy confirmation being upgraded cannot retrospectively fund a goal created later.
   const goals=existing?[]:eligible.map(p=>({id:p.id,amount:Math.min(p.paydayFundingCents!,Math.max(0,p.targetCents!-Math.max(0,envelopeFigures(d,p,linked?.confirmedOn??day).left)))})).filter(c=>c.amount>0);
-  if(!linked&&!pockets.length&&!dated.length&&!eligible.length)throw Error('Aucune pochette à provisionner sur ce compte.');
+  const commitments=d.pockets.filter(p=>p.accountId===accountId&&!p.archivedAt&&p.commitment&&commitmentActive(p,linked?.confirmedOn??day));
+  if(!linked&&!pockets.length&&!dated.length&&!eligible.length&&!commitments.length)throw Error('Aucune pochette à provisionner sur ce compte.');
   const annual=dated.filter(p=>p.budgetFrequency==='yearly').map(p=>{
     const reserveDay=linked?.confirmedOn??day;
     const target=p.budgetCents??0,due=nextBoundary(p.schedule!,reserveDay);
     const room=Math.max(0,target-annualCredits(d,p,reserveDay,due)-legacyAvailable(d,p,reserveDay));
     return {id:p.id,due,amount:Math.min(room,annualInstalment(target,month))};
   });
+  for(const p of commitments.filter(p=>p.commitment?.frequency==='yearly')){const c=commitmentAnnualProvision(d,p,linked?.confirmedOn??day,month,until);if(c)annual.push(c);}
   if(existing)return {...existing,until,annual,provisionedOn:linked?.confirmedOn??day,...(linked?{salaryCreditId:linked.id}:{})};
   return {accountId,month,day,until,annual,goals,pockets,...(linked?{salaryCreditId:linked.id,provisionedOn:linked.confirmedOn}:{}),previousAllocations:goals.length?d.allocations.filter(a=>a.date===(linked?.confirmedOn??day)&&eligible.some(p=>p.id===a.pocketId)).map(a=>a.id):undefined,...(linked&&linked.confirmedOn!==day?{provisionPreviousToday:d.transactions.filter(t=>t.accountId===accountId&&t.date===linked.confirmedOn&&t.amountCents<0).map(t=>t.id)}:{}),previousToday:d.transactions.filter(t=>t.accountId===accountId && t.date===day && t.amountCents<0).map(t=>t.id)};
 }

@@ -1,5 +1,5 @@
 import React,{useEffect,useRef,useState} from 'react';
-import {AppState,Image} from 'react-native';
+import {AccessibilityInfo,AppState,Image,Linking,Platform} from 'react-native';
 import {type LiveRepository} from '../data/liveBank';
 import {budgetPrefs,saveBudgetPrefs} from '../data/dailyBudget';
 import {stableUi,type UiProfile} from './uiProfile';
@@ -23,6 +23,26 @@ export function DisplaySettingsPanel({profile,save,saving}:Props){
  const [icon,setIcon]=useState<LauncherIconId|null>(null),[draftIcon,setDraftIcon]=useState<LauncherIconId|null>(null),[iconLoading,setIconLoading]=useState(false),[iconError,setIconError]=useState(''),[iconNotice,setIconNotice]=useState('');
  const mounted=useRef(false),epoch=useRef(0),inFlight=useRef(false);
  const locked=saving||applying;
+ const [systemReduced,setSystemReduced]=useState<boolean|null>(null),[systemSettingsError,setSystemSettingsError]=useState(false);
+ const motionEpoch=useRef(0);
+ useEffect(()=>{
+  if(edit!=='reduceMotion'||Platform.OS!=='android')return;
+  let active=true;
+  const refresh=async()=>{
+   const token=++motionEpoch.current;
+   try{const reduced=await AccessibilityInfo.isReduceMotionEnabled();if(active&&token===motionEpoch.current)setSystemReduced(reduced);}
+   catch{if(active&&token===motionEpoch.current)setSystemReduced(null);}
+  };
+  setSystemReduced(null);setSystemSettingsError(false);
+  const event=AccessibilityInfo.addEventListener('reduceMotionChanged',reduced=>{motionEpoch.current++;if(active)setSystemReduced(reduced);});
+  const resume=AppState.addEventListener('change',state=>{if(state==='active')void refresh();});
+  void refresh();
+  return()=>{active=false;motionEpoch.current++;event.remove();resume.remove();};
+ },[edit]);
+ const openSystemMotion=async()=>{
+  setSystemSettingsError(false);
+  try{await Linking.sendIntent('android.settings.ACCESSIBILITY_SETTINGS');}catch{setSystemSettingsError(true);}
+ };
  const readIcon=async(select=false)=>{
   if(!launcherIconAvailable||inFlight.current)return;
   const token=++epoch.current;setIconLoading(true);setIconError('');
@@ -85,7 +105,9 @@ export function DisplaySettingsPanel({profile,save,saving}:Props){
  {edit==='hideAmounts'&&<Toggle label="Masquer les montants" selected={draft.hideAmounts} disabled={locked} run={()=>set({hideAmounts:!draft.hideAmounts})}/>}
  {edit==='hideNavLabels'&&<Toggle label="Masquer les libellés de navigation" selected={draft.hideNavLabels} disabled={locked} run={()=>set({hideNavLabels:!draft.hideNavLabels})}/>}
  {edit==='cardShadows'&&<Toggle label="Ombres des cartes" selected={!!draft.cardShadows} disabled={locked} run={()=>set({cardShadows:!draft.cardShadows})}/>}
- {edit==='reduceMotion'&&<Toggle label="Réduire les animations" selected={draft.reduceMotion} disabled={locked} run={()=>set({reduceMotion:!draft.reduceMotion})}/>}
+ {edit==='reduceMotion'&&<><Toggle label="Réduire les animations" selected={draft.reduceMotion} disabled={locked} run={()=>set({reduceMotion:!draft.reduceMotion})}/>
+ {Platform.OS==='android'&&systemReduced===true&&<><Text accessibilityRole="alert" style={{color:'#f87171'}}>Android réduit les animations. Ce réglage système reste prioritaire pour les animations qui le respectent, même si Alfred est en mode complet.</Text>{typeof Linking.sendIntent==='function'&&<Button label="Réglages d’accessibilité Android" secondary disabled={locked} onPress={()=>{void openSystemMotion();}}/>}{systemSettingsError&&<Text>Impossible d’ouvrir les réglages. Ouvre Accessibilité dans les paramètres Android.</Text>}</>}
+ </>}
  {edit==='recent'&&<View style={chips}>{Array.from({length:10},(_,i)=>i+1).map(n=><Radio key={n} label={String(n)} selected={draft.recent===n} disabled={locked} run={()=>set({recent:n})}/>)}</View>}
  {edit==='hideNavOnScroll'&&<><Toggle label="Masquer au défilement" selected={!!draft.hideNavOnScroll} disabled={locked} run={()=>set({hideNavOnScroll:!draft.hideNavOnScroll})}/><Text style={{color:'#b0b0c2'}}>La barre réapparaît en remontant la page. Elle reste visible avec un lecteur d’écran.</Text></>}
  {edit==='launcherIcon'&&<>

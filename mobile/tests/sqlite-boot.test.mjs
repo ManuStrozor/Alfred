@@ -54,7 +54,7 @@ test('real SQLite v11 file: failure after migration SQL, rollback, reopen same f
   let opens=0;
   const boot=new DatabaseBoot(async()=>{opens++;const io=sqliteHandle(file,{serial:true,fail:s=>opens===1&&s==='PRAGMA user_version = 12;'});handles.push(io);return io;},async io=>{const r=new LiveRepository(io);await r.enableLive();await r.loadAll();return r;},()=>{});
   const r=await boot.get(),d=await r.loadAll();assert.equal(opens,2);assert.equal(d.accounts[0].openingBalanceCents,100000);assert.equal(d.transactions[0].amountCents,-1234);assert.equal(d.transactions.length,1);
-  assert.equal(handles[1].db.prepare('PRAGMA user_version').get().user_version,12);assert.equal(handles[1].db.prepare("SELECT COUNT(*) AS n FROM pragma_table_info('pocket_assignments') WHERE name='goal_transfer'").get().n,1);
+  assert.equal(handles[1].db.prepare('PRAGMA user_version').get().user_version,MIGRATIONS.at(-1).version);assert.equal(handles[1].db.prepare("SELECT COUNT(*) AS n FROM pragma_table_info('pocket_assignments') WHERE name='goal_transfer'").get().n,1);
   assert.equal(await boot.get(),r);
  }finally{for(const h of handles)await h.closeAsync();rmSync(folder,{recursive:true,force:true});}
 });

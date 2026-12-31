@@ -1,3 +1,4 @@
+import {validateCommitment,type PocketCommitment} from './commitments.ts';
 import { validRule, type CalendarSchedule } from './calendar.ts';
 import type { Cents } from './money.ts';
 import type { CivilDate } from './dates.ts';
@@ -72,6 +73,7 @@ export interface Account {
 export const BUDGET_FREQUENCIES = ['once','weekly','monthly','yearly','goal'] as const;
 export type BudgetFrequency = typeof BUDGET_FREQUENCIES[number];
 export interface Pocket {
+  commitment?: PocketCommitment;
   /** Rythme annoncé par l'utilisateur. Aucune réalimentation implicite. */
   budgetFrequency?: BudgetFrequency;
   schedule?: CalendarSchedule;
@@ -312,6 +314,7 @@ export function validateRecurringForecast(f: RecurringForecast): RecurringForeca
 }
 
 export function validatePocket(pocket: Pocket): Pocket {
+  if(pocket.commitment){validateCommitment(pocket.commitment);if(pocket.budgetFrequency!==pocket.commitment.frequency||pocket.schedule||!pocket.accountId)throw Error("Engagement et pochette incompatibles.");}
   if(pocket.budgetFrequency==='goal' && (!pocket.accountId || assertCents(pocket.targetCents??0)<=0 || pocket.schedule))throw Error('Un objectif exige un compte et une cible positive.');
   if(pocket.schedule){assertCivilDate(pocket.schedule.since);if(!validRule(pocket.schedule.rule,pocket.budgetFrequency))throw Error("Fréquence et calendrier incompatibles.");}
   if (pocket.budgetCents !== undefined && assertCents(pocket.budgetCents) < 0) throw Error("Budget négatif.");

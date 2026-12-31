@@ -12,7 +12,7 @@ test('zone de capture plus tolérante sans voler les gestes horizontaux, remonta
  assert.equal(sheetWantsDrag(0,30,2),false);assert.equal(sheetWantsDrag(0,2,1),false);
  assert.equal(sheetShouldDismiss(52,0),true);assert.equal(sheetShouldDismiss(24,.65),true);
  assert.equal(sheetShouldDismiss(32,0),false);assert.equal(sheetShouldDismiss(10,2),false);
- const src=read('src/design/AlertPanel.tsx');assert.match(src,/marginHorizontal:-20/);assert.match(src,/height:44,alignItems/);
+ const src=read('src/design/AlertPanel.tsx');assert.match(src,/marginHorizontal:-20/);assert.match(src,/height:short\?24:44,alignItems/);
  assert.match(src,/!editableTitle\?pan.panHandlers/);assert.match(src,/onPanResponderTerminationRequest:\(\)=>true/);
 });
 const base={count:2,history:0,n:0,pendingCount:2,warnings:[],failures:[],skipped:[]};

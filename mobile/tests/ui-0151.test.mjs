@@ -83,7 +83,7 @@ test('dashboard rhythm and shared forecast reuse the financial engine without ch
 
 test('UI uses shared selectors and protects aggregate numbers, widget warnings, hidden pages and reduced motion',()=>{
  const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8'),screen=read('JalonDeux.tsx'),carousel=read('src/design/AccountCarousel.tsx'),keyboard=read('src/design/KeyboardScroll.tsx'),sheet=read('src/design/AlertPanel.tsx'),pull=read('src/design/PullLoader.tsx');
- assert.match(screen,/createBudgetProjection\(data,day,\{excludeUnavailable:true\}\)/);
+ assert.match(screen,/createBudgetProjection\(data,day,\{excludeUnavailable:true,schedule:prefs.paydaySchedule\}\)/);
  assert.match(screen,/const complete=!projection\?\.unavailableAccountIds.size/);
  assert.match(screen,/props.complete&&\(budgetRows.length!==1\)/);
  assert.match(screen,/section==='forecast'&&data&&projection&&total&&complete/);
@@ -91,7 +91,7 @@ test('UI uses shared selectors and protects aggregate numbers, widget warnings, 
  assert.match(screen,/homeMetrics\(data,day/);assert.match(screen,/recentPresentation\(projection,budgetIds\)/);
  assert.match(screen,/trackWidget\(invalidateDonutWidget\(\)\)/);assert.match(screen,/Le widget Android n’a pas confirmé/);
  assert.match(carousel,/ready\?renderPage\(account.id\)/);assert.match(carousel,/preload\(pageIndex/);
- assert.match(keyboard,/if\(!current\(\)\)return;setOverlap/);assert.match(sheet,/sheetOffscreenDistance\(height\)/);
+ assert.match(keyboard,/if\(!current\(\)\)return;\s*const remaining=[^;]+;\s*setOverlap/);assert.match(sheet,/sheetOffscreenDistance\(Math.max\(height,Dimensions.get\(\x27screen\x27\).height\)\)/);
  assert.match(pull,/if\(reduceMotion\)\{draw.setValue\(0\);return;\}/);
 });
 

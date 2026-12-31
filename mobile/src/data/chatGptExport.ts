@@ -33,7 +33,7 @@ export function chatGptProjection(snapshot:LocalSnapshot,accountId:string,now:Da
  const {data,day,prefs}=snapshot;
  if(stableUi(prefs).hideAmounts)throw Error('Désactive d’abord le masquage des montants dans Affichage.');
  if(!Number.isFinite(now.getTime())||parisBudgetDay(now)!==day||!chatGptAccounts(snapshot).some(a=>a.id===accountId))throw Error(unavailable);
- const view=budgetProjection(data,day,projection);
+ const view=budgetProjection(data,day,projection,prefs.paydaySchedule);
  const v=budgetDistribution(data,day,prefs.pocketRules,prefs.operationRules,prefs.paydaySchedule,accountId,view);
  const p=budgetPeriod(data,day,prefs.paydaySchedule,0,view);
  const daily=accountDailyBudget(data,accountId,day,prefs.dailyGoalEuros*100,prefs.paydaySchedule,prefs.weatherThresholds,prefs.operationRules,view);

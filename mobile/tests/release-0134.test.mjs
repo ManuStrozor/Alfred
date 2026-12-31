@@ -33,7 +33,7 @@ test('pas de double hauteur après resize Android, compensation edge-to-edge seu
 test('alertes contextuelles, erreurs importantes persistantes, clavier et sélecteurs dans l’entrée active',()=>{
  const app=JSON.parse(read('app.json')),src=read('JalonDeux.tsx'),bank=read('LiveBankPanel.tsx'),panel=read('src/design/AlertPanel.tsx');
  assert.equal(app.expo.android.softwareKeyboardLayoutMode,'resize');assert.match(read('plugins/withTransparentBars.js'),/SOFT_INPUT_ADJUST_RESIZE/);
- assert.match(src,/<KeyboardScroll ref=\{scroll\}/);assert.match(panel,/<KeyboardScroll keyboardShouldPersistTaps/);assert.match(read('src/design/KeyboardScroll.tsx'),/scrollResponderScrollNativeHandleToKeyboard/);assert.match(read('src/design/nativeTheme.tsx'),/reveal\(e.nativeEvent.target\)/);
+ assert.match(src,/<KeyboardScroll ref=\{scroll\}/);assert.match(panel,/<KeyboardScroll viewportManaged[^>]+keyboardShouldPersistTaps/);assert.match(read('src/design/KeyboardScroll.tsx'),/focused.measureInWindow[\s\S]*revealScrollOffset[\s\S]*scrollTo/);assert.match(read('src/design/nativeTheme.tsx'),/reveal\(e.nativeEvent.target\)/);
  assert.match(src,/<AlfredMessageHost feedback=/);assert.match(panel,/navigationBarTranslucent/);assert.match(panel,/position:'absolute'/);assert.match(panel,/Fermer le message/);
  assert.equal(toastTimeout('notice'),3500);assert.equal(toastTimeout('error',importantAlert('Service indisponible')),null);assert.equal(toastTimeout('error'),7000);
  assert.doesNotMatch(src,/<Field label="[^"]*AAAA-MM-JJ/);assert.match(src,/mode="annual"/);assert.match(src,/mode="day"/);assert.match(src,/mode="month"/);assert.match(bank,/<DateSelector label="Date de début"/);assert.match(bank,/<DateSelector label="Date de fin"/);

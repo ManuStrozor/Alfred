@@ -26,7 +26,7 @@ import java.util.Map;
 public final class AlfredPullPackage implements ReactPackage {
   @Override public List<NativeModule> createNativeModules(ReactApplicationContext c) { return Collections.emptyList(); }
   @Override public List<ViewManager> createViewManagers(ReactApplicationContext c) {
-    return java.util.Arrays.asList(new PullManager(),new AlfredSheetManager());
+    return java.util.Arrays.asList(new PullManager(),new AlfredSheetManager(),new AlfredImeViewportManager());
   }
   public static final class PullManager extends ReactViewManager {
     @Override public String getName() { return "AlfredPullSurface"; }
