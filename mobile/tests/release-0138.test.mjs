@@ -36,7 +36,7 @@ test('relevé et récentes : mêmes lignes comptabilisées et en attente sans va
  assert.doesNotMatch(rows,/compact/);
  assert.doesNotMatch(rows,/<SwipeRow/);assert.match(rows,/onPress=\{\(\)=>setEditing\(t.id\)\}/);
  assert.match(rows,/s.homeRowIcon/);assert.match(rows,/account.account.name/);assert.match(rows,/pending\?\.date\?\?t.date/);assert.match(src,/markCustomMovement\(tx.id,!ignored\)/);
- assert.match(src,/<OperationRows rows=\{budgetRows\}/);assert.match(src,/<OperationRows key=\{actionsEpoch\}/);
+ assert.match(src,/<OperationRows rows=\{visibleBudgetRows\}/);assert.match(src,/<OperationRows key=\{actionsEpoch\}/);
  assert.equal((src.match(/pendingRows=\{pending(?:InScope|Recent)\}/g)||[]).length,2);
  assert.match(src,/<SearchFilterBar/);assert.match(read('src/design/components.tsx'),/label="Rechercher"/);assert.match(read('src/design/components.tsx'),/label="Filtres"/);
  assert.match(src,/<SalaryCredit tx=\{tx\}/);

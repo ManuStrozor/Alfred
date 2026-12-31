@@ -5,6 +5,7 @@ Dernière vérification : **31 décembre 2026**. Cette fiche est l’unique tabl
 | Élément | État vérifié |
 |---|---|
 | Android | **0.15.1**, versionCode **77** ; signé et publié, validation sur le téléphone restante. |
+| Candidat Android | **0.15.2**, versionCode **78**, branche `work/alfred-0152-integrated` ; intégration locale, aucune compilation officielle, signature ni publication. Workers et Site inchangés. |
 | Source binaire exacte | [e7c0fb78](https://github.com/ManuStrozor/Alfred/commit/e7c0fb78d655a43c41347266baf7a5989d4e4d40) ; branche cumulative `android/alfred-build`. Des commits documentaires ultérieurs ne changent pas le binaire. |
 | CI officielle non signée | [Run 95](https://github.com/ManuStrozor/Alfred/actions/runs/52930284957) : réussite ; release `apk-alfred-0.15.1-95`. SHA256 APK non signée : `b570c892cc49f5cf7741916378a3d5e2f78efb30da401c406a2561ae5f8f8a2e`. |
 | Signature protégée et publication | [Run 58](https://github.com/ManuStrozor/Alfred/actions/runs/52934611968) : réussite après approbation. [APK signée](https://github.com/ManuStrozor/Alfred/releases/download/apk-alfred-signed-0.15.1-58/Alfred-0.15.1.apk), tag `apk-alfred-signed-0.15.1-58`, SHA256 `7da209d8e395ac18d0eeba7d80940a4859390cb657a44288b12a9d01a10ba6d2`. Certificat du projet vérifié. |
@@ -32,6 +33,10 @@ Dernière vérification : **31 décembre 2026**. Cette fiche est l’unique tabl
 - Source [30a5d73b](https://github.com/ManuStrozor/Alfred/commit/30a5d73b270161052cfd1005aed63c43596f7704), code 76 ; [CI 94](https://github.com/ManuStrozor/Alfred/actions/runs/52859708272), [signature 57](https://github.com/ManuStrozor/Alfred/actions/runs/52867840712), [APK](https://github.com/ManuStrozor/Alfred/releases/download/apk-alfred-signed-0.15.0-57/Alfred-0.15.0.apk).
 - [Recette hors production](https://github.com/ManuStrozor/Alfred/actions/runs/52862758826) réussie : récupération SQLite avec quatre erreurs injectées, persistance, association fictive, publication chiffrée, refus puis confirmation d'une modification locale, nouvelle publication volontaire.
 
+## Candidat 0.15.2
+
+Lot Android de présentation uniquement : pagination individuelle par compte, synthèse du compte de paie par cycle enregistré, panneau Pochettes compact, écran Connexion ChatGPT simplifié. Aucune modification du moteur d’écritures, du protocole, du Worker bancaire, du relais ou du Site. Contrôles locaux du candidat : installation du verrou npm, typage et 364 tests mobile, 42 banque/adaptateur, 8 relais, 21 Site, 4 Python et tests Workerd banque/relais réussis (fixtures synthétiques seulement). Expo prebuild et contrôles du manifeste/fichiers natifs réussis. Pas de compilation ni de signature d’APK ; rendu natif, gestes et installation sur téléphone restent à vérifier. Ces résultats ne remplacent pas les preuves de livraison de la 0.15.1.
+
 ## Suite
 
-Valider la 0.15.1 sur téléphone, puis nettoyer les branches obsolètes après vérification des références conservées et accord du propriétaire. Les nouvelles fonctionnalités de la [feuille de route](roadmap.md) restent hors périmètre. La présente fiche est un état documenté, pas une preuve d’absence de bug.
+Valider le candidat avant toute compilation/signature officielle, puis tester sur téléphone et nettoyer les branches obsolètes après vérification des références conservées et accord du propriétaire. Les nouvelles fonctionnalités de la [feuille de route](roadmap.md) restent hors périmètre. La présente fiche est un état documenté, pas une preuve d’absence de bug.

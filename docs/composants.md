@@ -6,7 +6,7 @@ Point d’entrée : `mobile/jalon2.js` → `JalonDeux.tsx`. Le moteur financier,
 
 - **Budget** : cycle et donut (comptes), Mes comptes (liste), Transactions récentes (comptes synchronisés au donut ; Tout afficher ouvre le compte).
 - **Pochettes** : liste par compte, panneau de détail/édition/suppression, ajout en fin de liste.
-- **Analyse** : Synthèse du cycle (compte, période indépendante) + Prévisionnel (compte synchronisé, courbe et liste) → Prévisions (revenus et dépenses prévus, données historiques conditionnelles).
+- **Analyse** : Synthèse du cycle (mois de cycle, exclusivement compte de paie, actuel par défaut) + Prévisionnel (compte admissible, courbe et liste ; axe indépendant) → Prévisions (revenus et dépenses prévus, données historiques conditionnelles).
 - **Menu** : Mon budget → Opérations, Règles et vérifications → Identité bancaire, Classement automatique (règles, récurrences, éventuels cas à vérifier), Déplacements internes. Outils → Estimer. Organisation → Réglages du budget, Rythme et confort, Connexions bancaires, [Connexion ChatGPT](chatgpt.md), Paramètres.
 
 Les pages secondaires restent accessibles par le retour Android et les onglets ; aucun lien Retour en haut à droite. Les comptes sont modifiables depuis Mes comptes. Les formulaires restent dans le panneau inférieur ; aucune action financière au simple glissement.
@@ -14,7 +14,7 @@ Les pages secondaires restent accessibles par le retour Android et les onglets ;
 ## Contrats de composants
 
 - [components.tsx](../mobile/src/design/components.tsx) : Card (titre intérieur centré facultatif, surface commune, ombre optionnelle en paramètres), List et ListRow (espacement et zone tactile, sans séparateurs), EmptyState, Button/Link (action remplie vs consultation centrée non soulignée), Field, InlineAmount, SearchField, Radio, Toggle, IconAction, PageHeader.
-- [AccountCarousel](../mobile/src/design/AccountCarousel.tsx) et [carouselSync](../mobile/src/design/carouselSync.ts) : pagination native, dimensions indépendantes, coordonnées fractionnelles par identifiant de compte, propriétaire unique du geste ; aucune boucle de rétroaction. Les cartes d’une même page partagent le bus ; le cycle est un axe distinct. Le décor Budget et les points suivent l'offset.
+- [AccountCarousel](../mobile/src/design/AccountCarousel.tsx) et [carouselSync](../mobile/src/design/carouselSync.ts) : pagination native, dimensions indépendantes, coordonnées fractionnelles par identifiant de compte, propriétaire unique du geste ; aucune boucle de rétroaction. Les cartes d’une même page et de même dimension partagent le bus ; le cycle est un axe distinct, sans synchronisation avec les comptes. Les carrousels par compte n’ont pas de page agrégée, les agrégats hors carrousel restent indépendants. Le décor Budget et les points suivent l'offset.
 - [AlertPanel](../mobile/src/design/AlertPanel.tsx) : une pile de panneaux, une seule modale, actions et confirmations unifiées, titre éditable compact, clavier et gestes natifs conservés.
 - [Charts](../mobile/src/design/Charts.tsx), [BudgetIndicators](../mobile/src/design/BudgetIndicators.tsx) : anneau, courbe, progression, jauge et décor, indépendants du calcul.
 - [nativeTheme](../mobile/src/design/nativeTheme.tsx) et [uiProfile](../mobile/src/design/uiProfile.ts) : thèmes, masquage strict des valeurs, mouvements réduits, ombres opt-in. Anciennes préférences lisibles.

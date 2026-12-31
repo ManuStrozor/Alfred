@@ -2,16 +2,17 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
-test('direct publication remains explicit, shares the canonical projection and refresh, retains mask and manual export',()=>{
+test('direct publication remains explicit, shares the canonical projection and refresh, retains mask and legacy backend',()=>{
  const ui=read('src/design/ChatGptConnector.tsx'),entry=read('JalonDeux.tsx');
  assert.match(ui,/chatGptProjection\(snapshot,accountId,new Date\(\)\)/);
  assert.match(ui,/direct\.publish\(JSON\.stringify\(chatGptProjection/);
- assert.match(ui,/label="Publier un résumé limité \(24 h\)" disabled=\{locked\|\|masked\|\|!available\|\|association!=='active'\}/);
- assert.match(ui,/if\(locked\|\|masked\|\|!selected\|\|!available\|\|association!=='active'\)return/);
- assert.match(entry,/const publishChatGptAccount=async[\s\S]*?lifecycle.current.refresh\(\)[\s\S]*?publishChatGptSnapshot\(latest,id\)/);
- assert.match(ui,/label="Exporter un instantané JSON"/);
+ assert.doesNotMatch(ui,/label="Publier un résumé limité|label="Exporter un instantané JSON"/);
+ assert.match(ui,/if\(locked\|\|masked\|\|association!=='active'\|\|inFlight.current\)return/);
+ assert.match(ui,/if\(!richReview\|\|!start\(true,true\)\)return/);
+ assert.doesNotMatch(entry,/publishChatGptAccount|publishChatGptSnapshot/);assert.match(entry,/publishChatGptRich\(await lifecycle.current.refresh\(\),scope\)/);
+ assert.match(ui,/label="Publier sur ChatGPT" disabled=\{locked\|\|masked\|\|association!=='active'\}/);
  assert.match(ui,/secureTextEntry autoCorrect=\{false\}/);
- assert.match(ui,/setCode\(''\);setDirectBusy\(true\);setPairSheet\(false\)/);
+ assert.match(ui,/setCode\(''\);setPanel\(null\)/);
 });
 test('native module: fixed TLS relay, claim secret and key separation, no logging, Keystore encrypted storage and strict expiry',()=>{
  const n=read('native/direct/AlfredDirectPackage.java'),c=read('native/direct/DirectCipher.java'),p=read('plugins/withAlfredExport.js');

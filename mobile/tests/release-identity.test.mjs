@@ -8,7 +8,7 @@ test('one Android release identity; package, lock and manifest agree',()=>{
  assert.equal(pkg.version,app.version);
  assert.equal(lock.version,app.version);
  assert.equal(lock.packages[''].version,app.version);
- assert.ok(Number.isSafeInteger(app.android.versionCode)&&app.android.versionCode>=76);
+ assert.ok(Number.isSafeInteger(app.android.versionCode)&&app.android.versionCode>=78);
  assert.equal(app.android.package,'fr.manu.alfred.banque');
  assert.equal(app.scheme,'alfred-prive');
  assert.ok(app.android.intentFilters.some(f=>f.action==='VIEW'&&f.autoVerify&&f.data.some(d=>d.scheme==='https'&&d.host==='alfred.manustrozor.workers.dev'&&d.path==='/app/return')));
@@ -18,5 +18,5 @@ test('mobile test discovery includes every current and future local suite',()=>{
  const pkg=read('package.json');
  assert.equal(pkg.scripts.test,'node --test tests/*.test.ts tests/*.test.mjs');
  const suites=readdirSync(new URL('.',import.meta.url)).filter(p=>/\.test\.(?:ts|mjs)$/.test(p));
- for(const name of ['budget-0151-forecast.test.mjs','budget-0151-reconciliation.test.mjs','ui-0151.test.mjs','security-0151.test.mjs'])assert.ok(suites.includes(name));
+ for(const name of ['budget-0151-forecast.test.mjs','budget-0151-reconciliation.test.mjs','ui-0151.test.mjs','security-0151.test.mjs','ui-0152.test.mjs','connector-0152.test.mjs'])assert.ok(suites.includes(name));
 });

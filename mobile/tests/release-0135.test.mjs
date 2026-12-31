@@ -9,7 +9,7 @@ test('Accueil sans titre, mois du cycle dans la carte et autres pages avec titre
  assert.doesNotMatch(src,/>ALFRED<|section==='home'&&<View style=\{s.header\}/);
  assert.match(src,/section!=='home'&&<PageHeader/);
  assert.match(home,/<Card onLayout/);assert.match(home,/<CardTitle>\{monthLabel\}/);
- assert.match(src,/budgetMonthLabel\(day,dailyRow\?metrics.get\(dailyRow.account.id\)\?\.payday\?\?null:null\)/);
+ assert.match(src,/budgetHeaderMonth\(data,day,prefs.paydaySchedule,projection\)/);
  assert.equal((src.match(/<BudgetDonut /g)||[]).length,1);
 });
 
@@ -20,9 +20,9 @@ test('anneau du compte, total portefeuille distinct, détails et météo sans ch
  assert.match(page,/amount=\{level\?\.amount\?\?v.remaining\}/);assert.match(page,/label=\{level\?\.label\?\?"Reste disponible"\}/);assert.match(page,/Sur ce compte/);
  assert.match(page,/<ChartRing slices=\{segments\}/);assert.match(page,/Reste de ce compte/);assert.match(page,/\{weather\}/);
  assert.doesNotMatch(page,/hideAmounts|Montants masqués/);assert.ok(page.indexOf('{weather}')<page.indexOf('<ChartRing'));
- assert.match(src,/dailyRow=budgetRows.find\(x=>x.account.id===data\?\.salary\?\.accountId\)\?\?budgetRows\[0\]/);
+ assert.match(src,/visibleBudgetRows=useMemo\(\(\)=>budgetRows.filter/);
  assert.match(read('src/design/presentationProjection.ts'),/accountDailyBudget\(data,id,day/);assert.match(src,/homeMetrics\(data,day/);assert.match(src,/isPay&&/);
- const carousel=read("src/design/AccountCarousel.tsx");assert.match(carousel,/accessibilityLabel="Compte précédent"/);assert.match(carousel,/accessibilityLabel="Compte suivant"/);assert.match(carousel,/paginationWidth\(scopes.length\)/);assert.match(carousel,/horizontal pagingEnabled/);
+ const carousel=read("src/design/AccountCarousel.tsx");assert.match(carousel,/accessibilityLabel=\{pageNoun\+" précédent"\}/);assert.match(carousel,/accessibilityLabel=\{pageNoun\+" suivant"\}/);assert.match(carousel,/paginationWidth\(scopes.length\)/);assert.match(carousel,/horizontal pagingEnabled/);
  const arcs=ringSegments([{id:'a',amount:2,color:'red'},{id:'b',amount:98,color:'blue'}],100,87,9,5);
  assert.equal(arcs.reduce((n,r)=>n+r.amount,0),100);assert.ok(arcs.every(a=>a.length+a.width<=a.span+1e-8));
 });
