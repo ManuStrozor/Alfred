@@ -80,6 +80,12 @@ jobs:
           mkdir -p "$RUNNER_TEMP/alfred-direct-test"
           javac -d "$RUNNER_TEMP/alfred-direct-test" native/direct/DirectCipher.java native/direct/DirectCipherTest.java
           java -cp "$RUNNER_TEMP/alfred-direct-test" fr.manu.alfred.banque.DirectCipherTest
+          javac -d "$RUNNER_TEMP/alfred-direct-test" native/direct/DirectTransport.java native/direct/DirectTransportTest.java
+          java -cp "$RUNNER_TEMP/alfred-direct-test" fr.manu.alfred.banque.DirectTransportTest
+      - name: Vérifier hors ligne le paquet MCP privé
+        run: |
+          python3 alfred-mcp-package/test_package.py
+          python3 alfred-mcp-package/build_package.py "$RUNNER_TEMP/alfred-mcp.zip"
       - name: Tester le geste natif du logo Alfred
         working-directory: mobile
         run: |

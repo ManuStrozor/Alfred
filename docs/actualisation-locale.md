@@ -40,4 +40,4 @@ Les préférences rythme et compte principal utilisent la même mutation locale,
 
 
 ### Demandes ChatGPT
-Les actions locales confirmées sont exécutées dans la même file et recalculées ; l'accusé de réception ne publie pas l'instantané distant. Voir [contrat](chatgpt.md). Les règles de reprise SQLite sont dans [Données](donnees.md#reprise-sqlite).
+Les actions locales confirmées sont exécutées dans la même file et recalculées ; l'accusé de réception ne publie pas directement l'instantané distant. Pour le candidat 0.16.0, un accusé confirmé peut déclencher une actualisation séparée au premier plan si le propriétaire l'a autorisée explicitement ; le Site historique reste manuel. Voir [contrat](chatgpt.md). Les règles de reprise SQLite sont dans [Données](donnees.md#reprise-sqlite).

@@ -4,13 +4,13 @@ import {AlertPanel,AlfredMessageHost,AlfredSheets,BottomSheet,showAlfredMessage}
 import {ChartRing,ForecastChart,Progress,RingLegendTransition} from './src/design/Charts';
 import {donutColors} from './src/design/donutPalette';
 import {publishDonutWidget,invalidateDonutWidget,readWidgetAccount} from './src/design/WidgetBridge';
-import {ChatGptConnector,publishChatGptRich,validateChatGptCommand} from './src/design/ChatGptConnector';
+import {ChatGptConnector,publishChatGptRich,autoShareChatGpt,validateChatGptCommand,type DirectService} from './src/design/ChatGptConnector';
 import {PaginatedCard} from './src/design/PaginatedCard';
 import {createCarouselSync,type CarouselSync} from './src/design/carouselSync';
 import {AccountCarousel} from './src/design/AccountCarousel';
 import {carouselIndex} from './src/design/carouselGeometry';
 import {NavigationTabs,SystemNavigationShade,useNavigationVisibility} from './src/design/NavigationTabs';
-import {PageTopBar,PAGE_CONTENT_TOP} from './src/design/PageTopBar';
+import {PageTopBar,PAGE_CONTENT_TOP,createPageTitleBackdrop} from './src/design/PageTopBar';
 import {PageTransition,usePageReducedMotion,type PageMotion} from './src/design/PageTransition';
 import {routeChange,type Route,type RouteAction} from './src/design/routeNavigation';
 import {DisplaySettingsPanel} from './src/design/DisplaySettingsPanel';
@@ -898,17 +898,41 @@ function Screen() {
   const [snapshot,setSnapshot]=useState<LocalSnapshot|null>(null),[saving,setSaving]=useState(false),[bootError,setBootError]=useState('');
   const mountedScreen=useRef(false),bootFlight=useRef<Promise<void>|null>(null);
   const lifecycle=useRef<LocalBudgetLifecycle<LiveRepository>|null>(null),pendingLocal=useRef(0),refreshNeeded=useRef(false);
+  const latestShareSnapshot=useRef<LocalSnapshot|null>(null),shareCandidate=useRef<LocalSnapshot|null>(null),autoFlight=useRef(false),handledShareEvent=useRef(0);
+  const [shareEvent,setShareEvent]=useState(0),[shareRevision,setShareRevision]=useState(0),[autoSharing,setAutoSharing]=useState(false),[bankWorking,setBankWorking]=useState(false);
+  const triggerShare=()=>{if(mountedScreen.current&&!refreshNeeded.current&&latestShareSnapshot.current){shareCandidate.current=latestShareSnapshot.current;setShareEvent(e=>e+1);}};
   const data=snapshot?.data??null,storedPrefs=snapshot?.prefs??DEFAULT_BUDGET_PREFS,profile=useMemo(()=>stableUi(storedPrefs),[storedPrefs]),systemScheme=useColorScheme(),prefs=useMemo(()=>({...storedPrefs,lightTheme:profile.theme==='system'?systemScheme==='light':profile.theme==='light',hideAmounts:profile.hideAmounts,hideNavLabels:profile.hideNavLabels,transLimit:profile.recent}),[storedPrefs,profile,systemScheme]),day=snapshot?.day??today();
   const themeValue=useMemo(()=>({light:!!prefs.lightTheme,hideAmounts:!!prefs.hideAmounts,reduceMotion:profile.reduceMotion,cardShadows:profile.cardShadows}),[prefs.lightTheme,prefs.hideAmounts,profile.reduceMotion,profile.cardShadows]);
   const [widgetWarning,setWidgetWarning]=useState(false),widgetEpoch=useRef(0);
   const trackWidget=async(request:Promise<boolean>)=>{const epoch=++widgetEpoch.current;let ok=false;try{ok=await request}catch{}if(mountedScreen.current&&epoch===widgetEpoch.current)setWidgetWarning(!ok);return ok;};
   const beginLocal=()=>{pendingLocal.current++;busy.current=true;setSaving(true)};
   const endLocal=()=>{pendingLocal.current=Math.max(0,pendingLocal.current-1);busy.current=pendingLocal.current>0;if(mountedScreen.current)setSaving(busy.current)};
-  const install=(instance:LiveRepository)=>{repo.current=instance;lifecycle.current=new LocalBudgetLifecycle(instance,today,s=>{if(!mountedScreen.current||repo.current!==instance)return;lastCalendarDay.current=s.day;setSnapshot(s);refreshNeeded.current=s.day!==today();void trackWidget(publishDonutWidget(s));});};
+  const install=(instance:LiveRepository)=>{repo.current=instance;lifecycle.current=new LocalBudgetLifecycle(instance,today,s=>{if(!mountedScreen.current||repo.current!==instance)return;lastCalendarDay.current=s.day;latestShareSnapshot.current=s;setSnapshot(s);refreshNeeded.current=s.day!==today();void trackWidget(publishDonutWidget(s));});};
   useEffect(()=>{if(snapshot)void trackWidget(publishDonutWidget(snapshot));},[systemScheme]);
   const [{loading:pullRefreshing,epoch:pullEpoch},setPullView]=useState({loading:false,epoch:0});
   // One render at the bank decision, never one render per touch sample.
   const settlePull=(loading:boolean)=>setPullView(v=>({loading,epoch:v.epoch+1}));
+  // A coalesced, foreground-only share event, not a recurrent timer. A
+  // completed bank import emits only at the end of the successful batch.
+  // Never publish as a side effect of previewing a command or reviewing a
+  // manual publication, or from the callback of an unsuccessful read.
+  useEffect(()=>{
+   if(shareEvent===handledShareEvent.current||saving||pullRefreshing||bankWorking||autoFlight.current||busy.current||AppState.currentState!=='active')return;
+   const fresh=shareCandidate.current,lane=lifecycle.current;
+   handledShareEvent.current=shareEvent;
+   if(!fresh||!lane||fresh!==latestShareSnapshot.current||fresh.day!==today())return;
+   autoFlight.current=true;setAutoSharing(true);
+   // Keep the approved read in the same serialized local lane: a successful
+   // hide-amounts edit cannot overtake the outgoing snapshot. If an earlier
+   // write changed the snapshot before this lane starts, skip the stale event.
+   void lane.access(async()=>{
+    if(!mountedScreen.current||lifecycle.current!==lane||fresh!==latestShareSnapshot.current||AppState.currentState!=='active'||fresh.day!==today())return false;
+    return autoShareChatGpt(fresh);
+   }).catch(()=>{}).finally(()=>{
+    autoFlight.current=false;
+    if(mountedScreen.current){setAutoSharing(false);setShareRevision(x=>x+1);}
+   });
+  },[shareEvent,saving,pullRefreshing,bankWorking,shareRevision]);
   const bankRefresh=useRef<BankRefreshHandle>(null),pullInFlight=useRef(false);
   useEffect(()=>{if(Platform.OS==='android')NavigationBar.setStyle(prefs.lightTheme?'dark':'light');},[prefs.lightTheme]);
   const [selected,setSelected] = useState<string|null|undefined>(undefined),[accountSheetId,setAccountSheetId]=useState<string|null>(null),[showHidden,setShowHidden]=useState(false),[bankBrands,setBankBrands]=useState<BankBrands>({});
@@ -917,7 +941,7 @@ function Screen() {
   const navigationVisibility=useNavigationVisibility(isPrimary&&!!profile.hideNavOnScroll,keyboardOpen||sheetOpen||pullRefreshing||saving||!data,section);
   const [widgetRoute,setWidgetRoute]=useState<{account:string|null}|null>(null);
   useEffect(()=>{let mounted=true;const open=(url:string|null)=>{if(!url||!/^alfred-prive:\/\/widget\/budget\/[1-9]\d{0,9}$/.test(url))return;void readWidgetAccount(url).then(account=>{if(mounted)setWidgetRoute({account});});};const link=Linking.addEventListener('url',e=>open(e.url));void Linking.getInitialURL().then(open).catch(()=>{});return()=>{mounted=false;link.remove();};},[]);
-  const pageSync=useMemo(()=>createCarouselSync(),[section]);
+  const pageSync=useMemo(()=>createCarouselSync(),[section]),titleBackdrop=useMemo(createPageTitleBackdrop,[]);
   
   const scroll=useRef<ScrollView>(null);
   const stack=useRef<Route<NavSection>[]>([]),started=useRef(false),route=useRef<Route<NavSection>>({section,selected});
@@ -927,7 +951,7 @@ function Screen() {
   const showRoute=(action:RouteAction<NavSection>)=>{
     const change=routeChange(route.current,stack.current,action,primaryIds,'home','menu');
     stack.current=change.stack;route.current=change.current;
-    navigationVisibility.reveal();setSection(change.current.section);setSelected(change.current.selected);setAccountSheetId(null);
+    titleBackdrop.reset();navigationVisibility.reveal();setSection(change.current.section);setSelected(change.current.selected);setAccountSheetId(null);
     if(change.direction)setPageMotion(previous=>({epoch:previous.epoch+1,direction:change.direction}));
     scroll.current?.scrollTo({y:0,animated:false});
   };
@@ -943,7 +967,7 @@ function Screen() {
   const lastStorageIssue=(e:unknown,phase:'refresh'|'mutation',uncertain=false)=>{
     storageDiagnostic({phase,kind:databaseFailure(e)});
     if(isNativeDatabaseFailure(e)&&repo.current)discardLiveRepository(repo.current);
-    repo.current=null;lifecycle.current=null;refreshNeeded.current=false;
+    repo.current=null;lifecycle.current=null;latestShareSnapshot.current=null;shareCandidate.current=null;refreshNeeded.current=false;
     void trackWidget(invalidateDonutWidget());
     if(mountedScreen.current){setSnapshot(null);setBootError(uncertain?UNCERTAIN_STORAGE_MESSAGE:OPEN_STORAGE_MESSAGE);setError('');}
   };
@@ -965,7 +989,7 @@ function Screen() {
           if(!mountedScreen.current)return;
           install(instance);await lifecycle.current!.refresh();
         }
-        if(mountedScreen.current){setBootError('');setError('');}
+        if(mountedScreen.current){setBootError('');setError('');triggerShare();}
       }catch(e){if(mountedScreen.current)lastStorageIssue(e,'refresh');}
       finally{endLocal();}
     })();
@@ -984,7 +1008,7 @@ function Screen() {
       return;
     }
     beginLocal();
-    try{await lifecycle.current.refresh();setError('');}
+    try{await lifecycle.current.refresh();setError('');triggerShare();}
     catch(e){if(isNativeDatabaseFailure(e)){lastStorageIssue(e,'refresh');}else{refreshNeeded.current=true;void trackWidget(invalidateDonutWidget());storageDiagnostic({phase:'refresh',kind:databaseFailure(e)});setError('Impossible d’actualiser le stockage local. Réessaie dans un instant.');}}
     finally{endLocal();}
   };
@@ -1018,7 +1042,7 @@ function Screen() {
   const preferred=prefs.mainAccountId&&checkingRows.some(r=>r.account.id===prefs.mainAccountId&&r.account.type==='checking')?prefs.mainAccountId:checkingRows[0]?.account.id;
   const scope=accountScope(rows.map(r=>r.account.id),preferred,selected);const estimateScope=accountScope(budgetRows.map(r=>r.account.id),preferred,scope);
   const active = selectable.find(row => row.account.id === (section==='estimate'?estimateScope:scope)) ?? selectable[0];
-  const saveLocal=async(fn:(r:LiveRepository)=>Promise<void>,message:string,bank=false)=>{
+  const saveLocal=async(fn:(r:LiveRepository)=>Promise<void>,message:string,bank=false,share=true)=>{
     if(!lifecycle.current||(!bank&&busy.current))return false;
     beginLocal();closeFeedback();
     try {
@@ -1030,19 +1054,19 @@ function Screen() {
       if(result.refreshError){refreshNeeded.current=true;storageDiagnostic({phase:'refresh',kind:databaseFailure(result.refreshError)});setError(result.applied?'Enregistrement effectué. Actualisation locale en attente.':'Impossible d’actualiser les données locales.');return result.applied;}
       if(result.dayChanged){setNotice('Nouvelle journée : vérifie puis confirme à nouveau.');return false;}
       if(!result.applied){const e=result.mutationError;const raw=e instanceof Error?e.message:'';if(/NativeDatabase|NativeStatement|SQLiteErrorException|SQLITE_|database is locked/i.test(raw)){storageDiagnostic({phase:'mutation',kind:databaseFailure(e)});setError(UNCERTAIN_STORAGE_MESSAGE);}else setError(raw||'Échec de l’enregistrement.');return false;}
-      if(!bank)setNotice(message);return true;
+      if(!bank){setNotice(message);if(share)triggerShare();}return true;
     }finally{endLocal();}
   };
   const save:Save=(fn,message)=>saveLocal(fn,message);
-  const publishRichAccount=async(scope:RichScope)=>{
-   if(!lifecycle.current||busy.current||pullInFlight.current)throw Error('Actualisation en cours.');
-   beginLocal();closeFeedback();try{return await publishChatGptRich(await lifecycle.current.refresh(),scope);}catch(e){if(isNativeDatabaseFailure(e)){lastStorageIssue(e,'refresh');throw Error(OPEN_STORAGE_MESSAGE);}throw e;}finally{endLocal();}
+  const publishRichAccount=async(scope:RichScope,service:DirectService,accounts:string,automatic:boolean)=>{
+   if(!lifecycle.current||busy.current||pullInFlight.current||autoFlight.current||bankWorking)throw Error('Actualisation en cours.');
+   beginLocal();closeFeedback();try{return await publishChatGptRich(await lifecycle.current.refresh(),scope,service,accounts,automatic);}catch(e){if(isNativeDatabaseFailure(e)){lastStorageIssue(e,'refresh');throw Error(OPEN_STORAGE_MESSAGE);}throw e;}finally{endLocal();}
   };
-  const applyRichChange=async(scope:RichScope,cmd:RequestedChange)=>save(async r=>{
+  const applyRichChange=async(scope:RichScope,cmd:RequestedChange,service:DirectService)=>saveLocal(async r=>{
    const fresh={data:await r.loadAll(),prefs:budgetPrefs(await r.getPreferencesJson()),day:parisBudgetDay()};
-   const action=await validateChatGptCommand(fresh,scope,cmd,true);
+   const action=await validateChatGptCommand(fresh,scope,cmd,true,service);
    await action.run(r);
-  },'Modification ChatGPT enregistrée. Aucun mouvement bancaire.');
+  },'Modification ChatGPT enregistrée. Aucun mouvement bancaire.',false,false);
   const shared=active&&data&&projection?{row:active,data,day,save,saving,projection}:null;
   const monthLabel=useMemo(()=>data&&projection?budgetHeaderMonth(data,day,prefs.paydaySchedule,projection):budgetMonthLabel(day,null),[data,day,prefs.paydaySchedule,projection]);
   const chooseScope=(id:string|null)=>{if(route.current.section!==section)return;route.current={...route.current,selected:id};setSelected(id);closeFeedback();};
@@ -1051,8 +1075,8 @@ function Screen() {
   const currentTitle=tabs.find(x=>x.id===section)?.label??sections.find(x=>x.id===section)?.label??({menu:'Menu',estimate:'Estimer',plans:'Prévisions',settings:'Paramètres','budget-settings':'Réglages du budget',matching:'Classement automatique','weather-settings':'Rythme et confort',verification:'Règles et vérifications',identity:'Identité bancaire',movements:'Déplacements internes',connections:'Connexions bancaires','chatgpt-connection':'Connexion ChatGPT',} as Record<string,string>)[section]??'Budget';
   const navigation=tabs;
   return <ThemeProvider value={themeValue}><AlfredSheets onVisibilityChange={setSheetOpen}><SafeAreaView edges={['top','left','right']} style={{flex:1,backgroundColor:prefs.lightTheme?'#f8fafc':'#0d0d1a'}}><StatusBar style={prefs.lightTheme?'dark':'light'}/>
-    <PageTransition motion={pageMotion} reduceMotion={reduceNavigationMotion}><PullSurface style={{flex:1}} collapsable={false} pullTop={insets.top} pullEpoch={pullEpoch} pullEnabled={!!data&&!saving&&!keyboardOpen&&!pullRefreshing} onAlfredPull={e=>{if(e.nativeEvent.phase==='release'&&e.nativeEvent.armed){if(!saving&&!keyboardOpen)void refresh(true);else settlePull(false);}}}>
-    <KeyboardScroll ref={scroll} style={{flex:1}} contentContainerStyle={[s.page,{paddingTop:PAGE_CONTENT_TOP,paddingBottom:keyboardOpen?24:(isPrimary?navHeight+34:24)+insets.bottom}]} keyboardShouldPersistTaps="handled" overScrollMode="never" bounces={false} {...navigationVisibility.handlers}
+    <PageTransition motion={pageMotion} reduceMotion={reduceNavigationMotion||keyboardOpen}><PullSurface style={{flex:1}} collapsable={false} pullTop={insets.top} pullEpoch={pullEpoch} pullEnabled={!!data&&!saving&&!keyboardOpen&&!pullRefreshing} onAlfredPull={e=>{if(e.nativeEvent.phase==='release'&&e.nativeEvent.armed){if(!saving&&!keyboardOpen)void refresh(true);else settlePull(false);}}}>
+    <KeyboardScroll ref={scroll} style={{flex:1}} contentContainerStyle={[s.page,{paddingTop:PAGE_CONTENT_TOP,paddingBottom:keyboardOpen?24:(isPrimary?navHeight+34:24)+insets.bottom}]} keyboardShouldPersistTaps="handled" overScrollMode="never" bounces={false} {...navigationVisibility.handlers} onScroll={e=>{if(route.current.section!==section)return;if(section!=='home')titleBackdrop.scroll(e.nativeEvent.contentOffset.y);navigationVisibility.handlers.onScroll?.(e)}}
       accessibilityActions={[{name:"refresh",label:"Synchroniser les comptes bancaires"},...(isPrimary&&profile.hideNavOnScroll?[{name:"showNavigation",label:"Afficher la barre de navigation"}]:[])]} onAccessibilityAction={e=>{if(e.nativeEvent.actionName==="refresh"&&!saving)void refresh(true);else if(e.nativeEvent.actionName==="showNavigation")navigationVisibility.reveal();}}>
       {!data&&(bootError?<Card title="Stockage indisponible"><Text accessibilityRole="alert">{bootError}</Text><Button label="Réessayer" disabled={saving} onPress={()=>{void initialize()}}/></Card>:<Text>Ouverture…</Text>)}
       {!!data&&!complete&&<Card><Text style={s.warn} accessibilityRole="alert">Certains comptes ne peuvent pas être évalués à la date actuelle du téléphone. Les totaux et prévisions globaux sont masqués. Vérifie la date et l’heure de l’appareil ; aucune donnée bancaire n’est supprimée.</Text>{data.accounts.filter(a=>projection?.unavailableAccountIds.has(a.id)&&!(prefs.hiddenAccountIds??[]).includes(a.id)).map(a=><Text key={a.id}>{a.name} · indisponible</Text>)}</Card>}
@@ -1065,7 +1089,7 @@ function Screen() {
           {complete&&!rows.length&&<Button label="Connecter une banque" onPress={()=>navigate('connections')} disabled={saving}/>}
         </Card><AccountCard title="Transactions récentes" rows={visibleBudgetRows} selected={homeScope} sync={pageSync} onPick={chooseScope} renderPage={id=>{const txs=id?recentByAccount.get(id)??[]:[];return <List><OperationRows rows={visibleBudgetRows} data={data} day={day} save={save} saving={saving} prefs={prefs} txs={txs.slice(0,prefs.transLimit??5)} pendingRows={pendingRecent}/>{!txs.length&&<EmptyState>Aucune transaction.</EmptyState>}<Link label="Tout afficher" run={()=>navigate('operations',id)}/></List>;}}/></>}
       {/* Keep the same banking component mounted across navigation, including a consent round-trip. */}
-      {data&&repo.current&&<View style={{display:section==='connections'?'flex':'none'}}><LiveBankPanel refreshRef={bankRefresh} onReturn={()=>navigate('connections')} onSyncError={setLastError} onBrands={setBankBrands} visible={section==='connections'} localAccess={async fn=>{const lane=lifecycle.current;if(!lane)throw Error(OPEN_STORAGE_MESSAGE);try{return await lane.access(fn);}catch(e){if(isNativeDatabaseFailure(e)){lastStorageIssue(e,"refresh");throw Error(OPEN_STORAGE_MESSAGE);}throw e;}}} commit={async statement=>{let n=0;const ok=await saveLocal(async r=>{n=await r.importStatement(statement);},'Relevé bancaire actualisé.',true);return ok?n:null;}} commitHistory={async (statement,mode)=>{let n=0;const ok=await saveLocal(async r=>{n=await r.importHistorical(statement,mode);},mode==='custom'?'Historique importé. Solde et budget actuels inchangés.':'Lecture partielle importée. Dernier solde conservé.',true);return ok?n:null;}} locked={saving}/></View>}
+      {data&&repo.current&&<View style={{display:section==='connections'?'flex':'none'}}><LiveBankPanel onSuccessfulImport={triggerShare} onBankActivity={setBankWorking} refreshRef={bankRefresh} onReturn={()=>navigate('connections')} onSyncError={setLastError} onBrands={setBankBrands} visible={section==='connections'} localAccess={async fn=>{const lane=lifecycle.current;if(!lane)throw Error(OPEN_STORAGE_MESSAGE);try{return await lane.access(fn);}catch(e){if(isNativeDatabaseFailure(e)){lastStorageIssue(e,"refresh");throw Error(OPEN_STORAGE_MESSAGE);}throw e;}}} commit={async statement=>{let n=0;const ok=await saveLocal(async r=>{n=await r.importStatement(statement);},'Relevé bancaire actualisé.',true);return ok?n:null;}} commitHistory={async (statement,mode)=>{let n=0;const ok=await saveLocal(async r=>{n=await r.importHistorical(statement,mode);},mode==='custom'?'Historique importé. Solde et budget actuels inchangés.':'Lecture partielle importée. Dernier solde conservé.',true);return ok?n:null;}} locked={saving}/></View>}
       {data&&section!=='home'&&!['menu','settings','plans','budget-settings','weather-settings','connections','verification','identity','movements','matching','chatgpt-connection'].includes(section)&&!active&&<Card><Text>Aucun compte pour le moment.</Text><Button label="Connecter une banque" disabled={saving} onPress={()=>navigate('connections')}/></Card>}
       {section==='pockets'&&data&&checkingRows.length===0&&<Card><Text>Aucun compte courant pour les pochettes.</Text><Link label="Connecter une banque" run={()=>navigate('connections')}/></Card>}
       {section==='pockets'&&data&&projection&&checkingRows.length>0&&<AccountCard rows={checkingRows} selected={checkingRows.some(r=>r.account.id===scope)?scope:preferred} sync={pageSync} onPick={chooseScope} renderPage={id=>{const row=checkingRows.find(r=>r.account.id===id);return row?<PocketList key={'pockets:'+id} row={row} data={data} day={day} save={save} saving={saving} prefs={prefs} projection={projection}/>:null;}}/>}
@@ -1077,7 +1101,7 @@ function Screen() {
       {section==='operations'&&shared&&<AccountCard title="Relevé" {...accountProps} renderPage={id=><History key={id} {...shared} rows={rows} prefs={prefs} scope={id}/>}/>}
       {section==='estimate'&&data&&budgetRows.length>0&&<AccountCard title="Estimer une dépense" rows={budgetRows} selected={estimateScope} sync={pageSync} onPick={chooseScope} renderPage={id=><ExpenseEstimator data={data} rows={budgetRows} day={day} accountId={id} saving={saving} goal={prefs.dailyGoalEuros} schedule={prefs.paydaySchedule} unit={id?accountRhythm(prefs,id):prefs.budgetRhythm} thresholds={prefs.weatherThresholds} operationRules={prefs.operationRules} projection={projection??undefined}/>}/>}
       {section==='menu'&&([['Mon budget',[['operations','Opérations','history'],['verification','Règles et vérifications','sync']]],['Outils',[['estimate','Estimer','abacus']]],['Organisation',[['budget-settings','Réglages du budget','wallet'],['weather-settings','Rythme et confort','calendar'],['connections','Connexions bancaires','bank'],['chatgpt-connection','Connexion ChatGPT','shield'],['settings','Paramètres','settings']]]] as [string,[NavSection,string,IconName][]][]).map(([title,items])=><Card key={title}><CardTitle>{title}</CardTitle>{items.map(([id,label,icon])=><ListRow key={id} accessibilityRole="button" onPress={()=>navigate(id)}><Icon name={icon}/><Text style={[s.label,{flex:1}]}>{label}</Text><Text>›</Text></ListRow>)}</Card>)}
-      {section==='chatgpt-connection'&&snapshot&&<ChatGptConnector snapshot={snapshot} saving={saving||pullRefreshing} publishRich={publishRichAccount} applyChange={applyRichChange}/>}
+      {section==='chatgpt-connection'&&snapshot&&<ChatGptConnector snapshot={snapshot} saving={saving||pullRefreshing||bankWorking||autoSharing} shareRevision={shareRevision} publishRich={publishRichAccount} applyChange={applyRichChange} afterReceipt={triggerShare}/>}
       {section==='settings'&&<><DisplaySettings profile={profile} saving={saving} save={save}/><Text style={[s.muted,{textAlign:'center'}]}>Alfred {Constants.nativeAppVersion??Constants.expoConfig?.version??''}</Text></>}
       {section==='plans'&&data&&<AccountCard title="Revenus et dépenses prévus" {...accountProps} renderPage={id=>{const filtered=rows.filter(r=>r.account.id===id);return <List><PlannedFlows key={id} data={data} rows={filtered} day={day} save={save} saving={saving} prefs={prefs}/><LegacyPlans data={data} rows={filtered} save={save} saving={saving}/></List>;}}/>}
       {section==='forecast'&&data&&projection&&total&&<AnalysisCycles data={data} day={day} prefs={prefs} projection={projection} portfolio={total} rows={checkingRows} save={save} saving={saving}/>}
@@ -1085,7 +1109,7 @@ function Screen() {
       {section==='weather-settings'&&<WeatherSettings prefs={prefs} save={save} saving={saving} rows={budgetRows} selected={estimateScope} onPick={chooseScope} sync={pageSync}/>}
        {section==='budget-settings'&&data&&<><SalaryPanel rows={budgetRows} data={data} day={day} save={save} saving={saving} prefs={prefs}/><DailyGoalSettings prefs={prefs} save={save} saving={saving}/></>}
     </KeyboardScroll></PullSurface></PageTransition>
-    <PageTopBar title={section==='home'?undefined:currentTitle} topInset={insets.top} leftInset={insets.left} rightInset={insets.right} onBack={isPrimary?undefined:back} onMenu={section==='menu'?undefined:()=>navigate('menu')} blocked={keyboardOpen||sheetOpen||pullRefreshing} hidden={keyboardOpen}/>
+    <PageTopBar title={section==='home'?undefined:currentTitle} topInset={insets.top} leftInset={insets.left} rightInset={insets.right} backdrop={titleBackdrop} reduceMotion={reduceNavigationMotion} onBack={isPrimary?undefined:back} onMenu={section==='menu'?undefined:()=>navigate('menu')} blocked={keyboardOpen||sheetOpen||pullRefreshing} hidden={keyboardOpen}/>
     {Platform.OS==='android'&&!keyboardOpen&&!sheetOpen&&<SystemNavigationShade bottomInset={insets.bottom} light={!!prefs.lightTheme}/>}
     {isPrimary&&!keyboardOpen&&<NavigationTabs tabs={navigation} active={section} hidden={navigationVisibility.hidden} height={navHeight} reduceMotion={reduceNavigationMotion} hideLabels={!!prefs.hideNavLabels} bottomInset={insets.bottom} light={!!prefs.lightTheme} renderIcon={(id,selected)=><NavIcon id={id} color={selected?accentColor(!!prefs.lightTheme):prefs.lightTheme?'#64748b':'#aaaabd'}/>} onPick={tabTo} onHeight={setNavHeight}/>}
     {!!lastError&&!error&&<View style={[s.errorRecall,{bottom:keyboardOpen?12:(isPrimary?navHeight+25:12)+insets.bottom}]}><Pressable accessibilityRole="button" accessibilityLabel="Consulter la dernière erreur" onPress={()=>showAlfredMessage('Dernière erreur',prefs.hideAmounts?maskMoneyText(lastError):lastError,[{text:'Effacer',onPress:()=>setLastError('')},{text:'Fermer',style:'cancel'}])} style={s.recallButton}><Text style={{color:'#ffe1a0',fontWeight:'700'}}>!</Text></Pressable></View>}

@@ -22,7 +22,6 @@ import javax.net.ssl.HttpsURLConnection;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyStore;
 import java.security.MessageDigest;
@@ -43,8 +42,8 @@ public final class AlfredDirectPackage implements ReactPackage {
  @Override public List<NativeModule> createNativeModules(ReactApplicationContext c){return Collections.singletonList(new Module(c));}
  @Override public List<ViewManager> createViewManagers(ReactApplicationContext c){return Collections.emptyList();}
  static final class Module extends ReactContextBaseJavaModule {
-  private static final String RELAY="https://alfred-chatgpt-relay.manustrozor.workers.dev/v1/";
-  private static final String ALIAS="AlfredDirectAssociationV1";
+  private static final String SERVICE="selected_service",MCP_ACCESS_REVOKED="mcp_access_revoked",MCP_RELAY_REVOKED="mcp_relay_revoked";
+  private static final String DEVICE_SLOT="sealed_mcp_owner",DEVICE_ALIAS="AlfredMcpOwnerDeviceV1",ENROLL_SLOT="sealed_mcp_enrollment",ENROLL_ALIAS="AlfredMcpEnrollmentV1";
   private static final int MAX_BYTES=16384;
   private static final int RICH_BYTES=65536;
   private static final int MAX_PROOF_CHARS=8000000;
@@ -63,36 +62,181 @@ public final class AlfredDirectPackage implements ReactPackage {
    SimpleDateFormat fmt=new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",Locale.ROOT);fmt.setTimeZone(TimeZone.getTimeZone("UTC"));fmt.setLenient(false);
    Date d=fmt.parse(s);if(d==null||!fmt.format(d).equals(s))throw new IllegalArgumentException();return d.getTime();
   }
-  private SecretKey atRestKey() throws Exception {
+  private DirectTransport selected(){return DirectTransport.selected(prefs.getString(SERVICE,null));}
+  private DirectTransport requireSelected(String expected) throws UserFailure {
+   DirectTransport target=selected();
+   try{target.checkExpected(expected);}catch(IllegalArgumentException mismatch){throw new UserFailure("La connexion a changé. Vérifie le service avant de confirmer.");}
+   return target;
+  }
+  private SecretKey atRestKey(DirectTransport target) throws Exception {return atRestKey(target.alias);}
+  private SecretKey atRestKey(String alias) throws Exception {
    KeyStore ks=KeyStore.getInstance("AndroidKeyStore");ks.load(null);
-   if(ks.containsAlias(ALIAS))return (SecretKey)ks.getKey(ALIAS,null);
+   if(ks.containsAlias(alias))return (SecretKey)ks.getKey(alias,null);
    KeyGenerator generator=KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES,"AndroidKeyStore");
-   generator.init(new KeyGenParameterSpec.Builder(ALIAS,KeyProperties.PURPOSE_ENCRYPT|KeyProperties.PURPOSE_DECRYPT).setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).setKeySize(256).build());
+   generator.init(new KeyGenParameterSpec.Builder(alias,KeyProperties.PURPOSE_ENCRYPT|KeyProperties.PURPOSE_DECRYPT).setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).setKeySize(256).build());
    return generator.generateKey();
   }
-  private JSONObject stored() throws Exception {
-   String sealed=prefs.getString("sealed",null);if(sealed==null)return null;
+  private JSONObject stored() throws Exception {return stored(selected());}
+  private JSONObject stored(DirectTransport target) throws Exception {
+   String sealed=prefs.getString(target.slot,null);if(sealed==null)return null;
    String[] parts=sealed.split("\\.",-1);if(parts.length!=2)throw new IllegalArgumentException();
-   Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");cipher.init(Cipher.DECRYPT_MODE,atRestKey(),new GCMParameterSpec(128,unb64(parts[0])));
+   Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");cipher.init(Cipher.DECRYPT_MODE,atRestKey(target),new GCMParameterSpec(128,unb64(parts[0])));
    byte[] raw=cipher.doFinal(unb64(parts[1]));
-   try{return new JSONObject(new String(raw,StandardCharsets.UTF_8));}finally{Arrays.fill(raw,(byte)0);}
+   try{
+    JSONObject association=new JSONObject(new String(raw,StandardCharsets.UTF_8));
+    // Legacy values migrate in memory; the next authorized write persists
+    // the discriminator without erasing keys or any pending receipt.
+    target.checkStored(association.has("service")?association.getString("service"):null);
+    association.put("service",target.id);return association;
+   }finally{Arrays.fill(raw,(byte)0);}
   }
   private void saveAssociation(JSONObject data) throws Exception {
-   Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");cipher.init(Cipher.ENCRYPT_MODE,atRestKey());
+   DirectTransport target=selected();target.checkStored(data.getString("service"));
+   Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");cipher.init(Cipher.ENCRYPT_MODE,atRestKey(target));
    byte[] raw=data.toString().getBytes(StandardCharsets.UTF_8);
-   try{if(!prefs.edit().putString("sealed",b64(cipher.getIV())+"."+b64(cipher.doFinal(raw))).commit())throw new IllegalStateException();}finally{Arrays.fill(raw,(byte)0);}
+   try{if(!prefs.edit().putString(target.slot,b64(cipher.getIV())+"."+b64(cipher.doFinal(raw))).commit())throw new IllegalStateException();}finally{Arrays.fill(raw,(byte)0);}
   }
   private void clearAssociation() throws Exception {
-   if(!prefs.edit().remove("sealed").commit())throw new IllegalStateException();
-   KeyStore ks=KeyStore.getInstance("AndroidKeyStore");ks.load(null);ks.deleteEntry(ALIAS);
+   DirectTransport target=selected();
+   SharedPreferences.Editor edit=prefs.edit().remove(target.slot);
+   if(target==DirectTransport.MCP)edit.remove(MCP_ACCESS_REVOKED).remove(MCP_RELAY_REVOKED);
+   if(!edit.commit())throw new IllegalStateException();
+   KeyStore ks=KeyStore.getInstance("AndroidKeyStore");ks.load(null);ks.deleteEntry(target.alias);
   }
+  private String ownerToken() throws Exception {
+   String sealed=prefs.getString(DEVICE_SLOT,null);if(sealed==null)return null;
+   String[] parts=sealed.split("\\.",-1);if(parts.length!=2)throw new IllegalArgumentException();
+   Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");cipher.init(Cipher.DECRYPT_MODE,atRestKey(DEVICE_ALIAS),new GCMParameterSpec(128,unb64(parts[0])));
+   byte[] raw=cipher.doFinal(unb64(parts[1]));
+   try{String token=new String(raw,StandardCharsets.UTF_8);if(!secretOk(token))throw new IllegalArgumentException();return token;}
+   finally{Arrays.fill(raw,(byte)0);}
+  }
+  private void saveOwnerToken(String token) throws Exception {
+   if(!secretOk(token))throw new IllegalArgumentException();
+   Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");cipher.init(Cipher.ENCRYPT_MODE,atRestKey(DEVICE_ALIAS));byte[] raw=token.getBytes(StandardCharsets.UTF_8);
+   try{if(!prefs.edit().putString(DEVICE_SLOT,b64(cipher.getIV())+"."+b64(cipher.doFinal(raw))).commit())throw new IllegalStateException();}
+   finally{Arrays.fill(raw,(byte)0);}
+  }
+  private String requireOwner() throws Exception {
+   String token=ownerToken();if(token==null)throw new UserFailure("Enregistre d’abord ce téléphone comme appareil propriétaire.");return token;
+  }
+  private static JSONObject deviceRequest(DirectTransport target,String method,String op,JSONObject body,String token) throws Exception {
+   HttpsURLConnection c=(HttpsURLConnection)target.deviceEndpoint(method,op).openConnection();
+   c.setConnectTimeout(8000);c.setReadTimeout(8000);c.setInstanceFollowRedirects(false);c.setUseCaches(false);
+   c.setRequestMethod(method);c.setRequestProperty("Accept","application/json");
+   if(token!=null)c.setRequestProperty("Authorization","Bearer "+token);
+   byte[] bytes=body==null?null:body.toString().getBytes(StandardCharsets.UTF_8);
+   try{
+    if(bytes!=null){c.setDoOutput(true);c.setRequestProperty("Content-Type","application/json");c.setFixedLengthStreamingMode(bytes.length);try(OutputStream out=c.getOutputStream()){out.write(bytes);}}
+    int status=c.getResponseCode();
+    if(status!=200&&status!=201){
+     if(status==401||status==403)throw new UserFailure("Appareil ou autorisation non reconnu. Vérifie l’inscription et la connexion dans ChatGPT.");
+     if(status==409)throw new UserFailure("Une association existe ou reste à terminer. Vérifie son état.");
+     if(status==429)throw new UserFailure("Trop de tentatives. Réessaye plus tard.");
+     throw new UserFailure("Action propriétaire impossible. Vérifie le code, son expiration et la disponibilité du service.");
+    }
+    ByteArrayOutputStream read=new ByteArrayOutputStream();try(InputStream in=c.getInputStream()){byte[] b=new byte[512];int n;while((n=in.read(b))!=-1){if(read.size()+n>4096)throw new IllegalArgumentException();read.write(b,0,n);}}
+    return new JSONObject(new String(read.toByteArray(),StandardCharsets.UTF_8));
+   }finally{if(bytes!=null)Arrays.fill(bytes,(byte)0);c.disconnect();}
+  }
+  private void requireActiveOwnerAssociation(DirectTransport target) throws Exception {
+   if(target==DirectTransport.MCP){
+    JSONObject status=deviceRequest(target,"GET","status",null,requireOwner());
+    if(!status.optBoolean("authorized")||!"active".equals(status.optString("association")))throw new UserFailure("L’accès ChatGPT n’est pas confirmé. Vérifie la connexion dans Alfred.");
+   }
+  }
+  @ReactMethod public void ownerStatus(String expected,Promise promise){perform(promise,()->{
+   DirectTransport target=requireSelected(expected);if(target!=DirectTransport.MCP)throw new IllegalArgumentException();
+   String token=ownerToken();
+   if(token==null){promise.resolve(new JSONObject().put("registered",false).put("authorized",false).put("association","absente").toString());return;}
+   JSONObject state=deviceRequest(target,"GET","status",null,token);
+   String status=state.getString("association");if(!Arrays.asList("absente","active","expirée","à terminer").contains(status)||!(state.get("authorized") instanceof Boolean))throw new IllegalArgumentException();
+   promise.resolve(new JSONObject().put("registered",true).put("authorized",state.getBoolean("authorized")).put("association",status).toString());
+  });}
+  private JSONObject preparedEnrollment() throws Exception {
+   String sealed=prefs.getString(ENROLL_SLOT,null);if(sealed==null)return null;
+   String[] parts=sealed.split("\\.",-1);if(parts.length!=2)throw new IllegalArgumentException();
+   Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");cipher.init(Cipher.DECRYPT_MODE,atRestKey(ENROLL_ALIAS),new GCMParameterSpec(128,unb64(parts[0])));
+   byte[] raw=cipher.doFinal(unb64(parts[1]));
+   try{JSONObject data=new JSONObject(new String(raw,StandardCharsets.UTF_8));return data.optLong("expires")>System.currentTimeMillis()&&secretOk(data.optString("code"))?data:null;}
+   finally{Arrays.fill(raw,(byte)0);}
+  }
+  private static String hexDigest(String code) throws Exception {
+   byte[] raw=code.getBytes(StandardCharsets.US_ASCII);byte[] digest=MessageDigest.getInstance("SHA-256").digest(raw);
+   try{StringBuilder out=new StringBuilder();for(byte b:digest)out.append(String.format(Locale.ROOT,"%02x",b&255));return out.toString();}
+   finally{Arrays.fill(raw,(byte)0);Arrays.fill(digest,(byte)0);}
+  }
+  @ReactMethod public void prepareEnrollment(boolean regenerate,String expected,Promise promise){perform(promise,()->{
+   DirectTransport target=requireSelected(expected);if(target!=DirectTransport.MCP)throw new IllegalArgumentException();
+   JSONObject data=regenerate?null:preparedEnrollment();
+   if(data==null){
+    byte[] secret=new byte[32];rng.nextBytes(secret);
+    try{data=new JSONObject().put("code",b64(secret)).put("expires",System.currentTimeMillis()+1800000L);}
+    finally{Arrays.fill(secret,(byte)0);}
+    Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");cipher.init(Cipher.ENCRYPT_MODE,atRestKey(ENROLL_ALIAS));byte[] raw=data.toString().getBytes(StandardCharsets.UTF_8);
+    try{if(!prefs.edit().putString(ENROLL_SLOT,b64(cipher.getIV())+"."+b64(cipher.doFinal(raw))).commit())throw new IllegalStateException();}
+    finally{Arrays.fill(raw,(byte)0);}
+   }
+   // Only the non-secret digest and expiry leave native storage, never the
+   // generated code. The owner administrator configures the hash server-side.
+   promise.resolve(new JSONObject().put("hash",hexDigest(data.getString("code"))).put("expires",data.getLong("expires")).toString());
+  });}
+  @ReactMethod public void activateEnrollment(String expected,Promise promise){perform(promise,()->{
+   DirectTransport target=requireSelected(expected);JSONObject data=preparedEnrollment();if(data==null)throw new UserFailure("L’inscription a expiré. Prépare une nouvelle empreinte.");
+   enrollOwnerCode(target,data.getString("code"));promise.resolve(true);
+  });}
+  @ReactMethod public void enrollOwner(String code,String expected,Promise promise){perform(promise,()->{
+   enrollOwnerCode(requireSelected(expected),code);promise.resolve(true);
+  });}
+  private void enrollOwnerCode(DirectTransport target,String code) throws Exception {
+   if(target!=DirectTransport.MCP||!secretOk(code))throw new UserFailure("Code d’inscription invalide.");
+   // Recovery uses a freshly administrator-authorized hash. Preserve the
+   // previous local association until DELETE access confirms relay cleanup.
+   // First stop automation and settle any local receipts; do not abandon
+   // a possibly applied command merely because a device credential expired.
+   setSharingState(target,"off",true);settleBeforeOwnerRevocation(target);
+   JSONObject response=deviceRequest(target,"POST","enroll",new JSONObject().put("enrollmentCode",code),null);
+   // Successful administrative re-enrollment invalidates the old grants in
+   // D1. Retain the old slot (even if unreadable) until DELETE access confirms
+   // relay cleanup; the new owner credential is independent of that slot.
+   if(prefs.contains(target.slot)||accessRevoked(target))markAccessRevoked(false);
+   saveOwnerToken(response.getString("deviceToken"));
+   if(!prefs.edit().remove(ENROLL_SLOT).commit())throw new IllegalStateException();
+  }
+  @ReactMethod public void inspectOwnerAuthorization(String code,String expected,Promise promise){perform(promise,()->{
+   DirectTransport target=requireSelected(expected);if(!idOk(code))throw new UserFailure("Code d’autorisation invalide.");
+   JSONObject r=deviceRequest(target,"POST","authorization/inspect",new JSONObject().put("code",code),requireOwner());
+   JSONArray scopes=r.getJSONArray("scope");if(!code.equals(r.getString("code"))||scopes.length()<1||scopes.length()>2)throw new IllegalArgumentException();
+   for(int i=0;i<scopes.length();i++)if(!Arrays.asList("alfred:read","alfred:propose").contains(scopes.getString(i)))throw new IllegalArgumentException();
+   promise.resolve(new JSONObject().put("code",code).put("expiresAt",r.getString("expiresAt")).put("scope",scopes).put("clientName",r.getString("clientName")).put("redirectUri",r.getString("redirectUri")).toString());
+  });}
+  @ReactMethod public void decideOwnerAuthorization(String code,boolean approve,boolean allowProposals,String expected,Promise promise){perform(promise,()->{
+   DirectTransport target=requireSelected(expected);if(!idOk(code))throw new UserFailure("Code d’autorisation invalide.");
+   JSONObject body=new JSONObject().put("code",code);
+   if(approve)body.put("allowProposals",allowProposals);
+   JSONObject r=deviceRequest(target,"POST",approve?"authorization/approve":"authorization/deny",body,requireOwner());
+   if(!r.optBoolean(approve?"approved":"denied"))throw new IllegalArgumentException();promise.resolve(true);
+  });}
+  @ReactMethod public void pairOwner(String expected,Promise promise){perform(promise,()->{
+   DirectTransport target=requireSelected(expected);if(target!=DirectTransport.MCP||stored(target)!=null)throw new IllegalArgumentException();
+   JSONObject response=deviceRequest(target,"POST","pair",new JSONObject(),requireOwner());
+   claimPair(target,response.getString("code"));promise.resolve(true);
+  });}
+  @ReactMethod public void resetOwnerPair(String expected,Promise promise){perform(promise,()->{
+   DirectTransport target=requireSelected(expected);
+   if(target!=DirectTransport.MCP)throw new IllegalArgumentException();
+   if(stored(target)!=null)throw new UserFailure("Retire d’abord l’association locale.");
+   JSONObject response=deviceRequest(target,"DELETE","pair",null,requireOwner());
+   if(!response.optBoolean("supprime")||!response.optBoolean("relais_revoque"))throw new UserFailure("Révocation du relais non confirmée. Réessaye.");
+   promise.resolve(true);
+  });}
   private static class UserFailure extends Exception { UserFailure(String message){super(message);} }
   private static class RelayFailure extends Exception {
    final int status;RelayFailure(int status){this.status=status;}
   }
-  private static JSONObject request(String op,JSONObject body,String credential) throws Exception {
-   // Fixed HTTPS destination; redirects are never followed (Bearer must not leave host).
-   HttpsURLConnection c=(HttpsURLConnection)new URL(RELAY+op).openConnection();
+  private static JSONObject request(DirectTransport target,String op,JSONObject body,String credential) throws Exception {
+   // Fixed HTTPS destinations; redirects are never followed (Bearer must not leave host).
+   HttpsURLConnection c=(HttpsURLConnection)target.endpoint(op).openConnection();
    c.setConnectTimeout(8000);c.setReadTimeout(8000);c.setInstanceFollowRedirects(false);c.setUseCaches(false);
    c.setRequestMethod("POST");c.setDoOutput(true);c.setRequestProperty("Content-Type","application/json");c.setRequestProperty("Accept","application/json");
    if(credential!=null)c.setRequestProperty("Authorization","Bearer "+credential);
@@ -105,28 +249,133 @@ public final class AlfredDirectPackage implements ReactPackage {
     JSONObject response=new JSONObject(new String(read.toByteArray(),StandardCharsets.UTF_8));if(!response.optBoolean("ok"))throw new IllegalArgumentException();return response;
    }finally{Arrays.fill(bytes,(byte)0);c.disconnect();}
   }
+  private JSONObject request(JSONObject data,String op,JSONObject body,String credential) throws Exception {
+   DirectTransport target=selected();target.checkStored(data.getString("service"));
+   return request(target,op,body,credential);
+  }
   private interface Job{void run() throws Exception;}
   private void perform(Promise promise,Job job){queue.submit(()->{try{job.run();}catch(RelayFailure e){
    String message=e.status==401||e.status==404?"Association absente ou expirée. Retire-la puis associe de nouveau Alfred.":e.status==409?"Instantané plus ancien ou déjà publié. Actualise Alfred et recommence.":e.status==429?"Réessaye dans quelques secondes.":"Relais indisponible. Réessaye plus tard.";
    promise.reject("DIRECT",message);
   }catch(UserFailure e){promise.reject("DIRECT",e.getMessage());}catch(Exception ignored){promise.reject("DIRECT","Publication directe indisponible. Vérifie l’association et réessaye.");}});}
-  @ReactMethod public void status(Promise promise){perform(promise,()->{JSONObject data=stored();promise.resolve(data==null?"absente":data.optLong("pair_expiry")<=System.currentTimeMillis()?"expirée":"active");});}
-  @ReactMethod public void pair(String code,Promise promise){perform(promise,()->{
-   if(stored()!=null)throw new IllegalStateException();
-   String[] parts=code==null?new String[0]:code.trim().split("\\.",-1);
-   if(parts.length!=5||!"ALFRED1".equals(parts[0])||!idOk(parts[1])||!secretOk(parts[2])||!secretOk(parts[3])||!idOk(parts[4]))throw new IllegalArgumentException();
-   byte[] checksum=Arrays.copyOf(MessageDigest.getInstance("SHA-256").digest(("ALFRED1."+parts[1]+"."+parts[2]+"."+parts[3]).getBytes(StandardCharsets.UTF_8)),16);
-   if(!MessageDigest.isEqual(checksum,unb64(parts[4])))throw new IllegalArgumentException();
-   // Only the independent claim secret leaves the app; the AEAD key never does.
-   JSONObject response=request("claim",new JSONObject().put("pair",parts[1]).put("claim",parts[2]),null);
-   String token=response.optString("token");long expires=response.optLong("pair_expiry");
-   if(!secretOk(token)||expires<=System.currentTimeMillis()||expires>System.currentTimeMillis()+91L*86400000L)throw new IllegalArgumentException();
-   try{saveAssociation(new JSONObject().put("pair",parts[1]).put("token",token).put("key",parts[3]).put("pair_expiry",expires));}
-   catch(Exception failure){try{request("disconnect",new JSONObject().put("pair",parts[1]),token);}catch(Exception ignored){}throw failure;}
+  private boolean accessRevoked(DirectTransport t){return t==DirectTransport.MCP&&prefs.getBoolean(MCP_ACCESS_REVOKED,false);}
+  private void markAccessRevoked(boolean relay) throws Exception {
+   if(!prefs.edit().putBoolean(MCP_ACCESS_REVOKED,true).putBoolean(MCP_RELAY_REVOKED,relay).commit())throw new IllegalStateException();
+  }
+  private String associationStatus(JSONObject data){return data==null?"absente":data.optLong("pair_expiry")<=System.currentTimeMillis()?"expirée":"active";}
+  private void settleBeforeOwnerRevocation(DirectTransport target){
+   // Receipts/audit are important, but failure (including unreadable pair
+   // storage) must NEVER block authoritative owner access revocation.
+   if(accessRevoked(target))return;
+   try{
+    JSONObject data=stored(target);if(data!=null&&!data.has("applying_command")){
+     JSONArray outbox=receiptOutbox(data);
+     // At most one quick best-effort receipt before revoke. Larger or
+     // uncertain journals are retained without delaying the owner DELETE.
+     if(outbox!=null&&outbox.length()==1)flushReceipts(data);
+    }
+   }catch(Exception unresolved){}
+  }
+  private JSONObject retiredStatus(DirectTransport target)throws Exception{
+   JSONObject result=new JSONObject().put("relayRevoked",prefs.getBoolean(MCP_RELAY_REVOKED,false));
+   try{
+    JSONObject data=stored(target);JSONArray outbox=data==null?null:receiptOutbox(data);
+    result.put("auditAvailable",true).put("uncertain",data!=null&&data.has("applying_command")).put("receipts",outbox==null?0:outbox.length()).put("pending",pending(data));
+   }catch(Exception unreadable){result.put("auditAvailable",false).put("uncertain",true).put("receipts",0).put("pending",true);}
+   return result;
+  }
+  private JSONArray receiptOutbox(JSONObject data) throws Exception {return data.has("receipt_outbox")?data.getJSONArray("receipt_outbox"):null;}
+  private boolean pending(JSONObject data) throws Exception {
+   if(data==null)return false;
+   JSONArray outbox=receiptOutbox(data);
+   return DirectTransport.pending(data.has("applying_command"),outbox==null?0:outbox.length());
+  }
+  private static String scopeKey(DirectTransport t){return "sharing_scope_"+t.id;}
+  private static String autoKey(DirectTransport t){return "sharing_auto_"+t.id;}
+  private static String shareStatusKey(DirectTransport t){return "sharing_status_"+t.id;}
+  private static String autoRetryKey(DirectTransport t){return "sharing_retry_after_"+t.id;}
+  private static JSONObject checkedScope(JSONObject s) throws Exception {
+   int history=s.getInt("historique");
+   if(s.length()!=3||!Arrays.asList(0,30,90,365).contains(history)||!(s.get("historique") instanceof Integer)||!(s.get("libelles") instanceof Boolean)||!(s.get("epargne") instanceof Boolean))throw new IllegalArgumentException();
+   return new JSONObject().put("historique",history).put("libelles",s.getBoolean("libelles")).put("epargne",s.getBoolean("epargne"));
+  }
+  private JSONObject shareScope(DirectTransport t) throws Exception {
+   String raw=prefs.getString(scopeKey(t),null);
+   return raw==null?new JSONObject().put("historique",90).put("libelles",false).put("epargne",false):checkedScope(new JSONObject(raw));
+  }
+  private static boolean sameScope(JSONObject a,JSONObject b) throws Exception {return a!=null&&b!=null&&checkedScope(a).toString().equals(checkedScope(b).toString());}
+  private void setSharingState(DirectTransport t,String status,boolean disable) throws Exception {
+   SharedPreferences.Editor edit=prefs.edit().putString(shareStatusKey(t),status);
+   if(disable)edit.putBoolean(autoKey(t),false).remove(autoRetryKey(t));
+   if(!edit.commit())throw new IllegalStateException();
+  }
+  private boolean autoGranted(DirectTransport t,JSONObject data) throws Exception {
+   return t==DirectTransport.MCP&&!accessRevoked(t)&&data!=null&&data.optLong("pair_expiry")>System.currentTimeMillis()&&prefs.getBoolean(autoKey(t),false)
+     &&sameScope(shareScope(t),data.optJSONObject("auto_scope"))&&secretOk(data.optString("auto_accounts"));
+  }
+  private JSONObject shareConfiguration(DirectTransport t,JSONObject data) throws Exception {
+   return new JSONObject().put("scope",shareScope(t)).put("automatic",autoGranted(t,data))
+    .put("lastPublished",data!=null&&data.optLong("rich_generation")>0?data.getLong("rich_generation"):JSONObject.NULL)
+    .put("publishedScope",data!=null&&data.optJSONObject("rich_scope")!=null?data.getJSONObject("rich_scope"):JSONObject.NULL)
+    .put("status",prefs.getString(shareStatusKey(t),"off"));
+  }
+  @ReactMethod public void sharingConfiguration(String expected,Promise promise){perform(promise,()->{
+   DirectTransport target=requireSelected(expected);JSONObject data=null;
+   try{data=stored(target);}catch(Exception failure){if(!accessRevoked(target))throw failure;}
+   promise.resolve(shareConfiguration(target,data).toString());
+  });}
+  @ReactMethod public void setSharingScope(String raw,String expected,Promise promise){perform(promise,()->{
+   DirectTransport target=requireSelected(expected);JSONObject next=checkedScope(new JSONObject(raw));
+   if(!sameScope(next,shareScope(target))){
+    // A settings edit never sends data. It atomically suspends previously
+    // approved automation even when offline; explicit new publication required.
+    if(!prefs.edit().putString(scopeKey(target),next.toString()).putBoolean(autoKey(target),false).putString(shareStatusKey(target),"off").commit())throw new IllegalStateException();
+   }
+   promise.resolve(shareConfiguration(target,stored(target)).toString());
+  });}
+  @ReactMethod public void stopAutomaticSharing(String expected,Promise promise){perform(promise,()->{
+   DirectTransport target=requireSelected(expected);setSharingState(target,"off",true);promise.resolve(true);
+  });}
+  @ReactMethod public void pauseAutomaticSharing(String expected,boolean review,Promise promise){perform(promise,()->{
+   DirectTransport target=requireSelected(expected);if(autoGranted(target,stored(target)))setSharingState(target,review?"review":"error",review);promise.resolve(true);
+  });}
+  @ReactMethod public void status(Promise promise){perform(promise,()->{promise.resolve(accessRevoked(selected())?"révoquée":associationStatus(stored()));});}
+  @ReactMethod public void connectionStatus(Promise promise){perform(promise,()->{
+   DirectTransport target=selected();
+   JSONObject info=new JSONObject().put("service",target.id);
+   if(accessRevoked(target)){JSONObject audit=retiredStatus(target);info.put("association","révoquée").put("pending",audit.getBoolean("pending")).put("retired",audit);promise.resolve(info.toString());return;}
+   try{JSONObject data=stored(target);info.put("association",associationStatus(data)).put("pending",pending(data));}
+   catch(Exception failure){info.put("association","indisponible").put("pending",true);}
+   promise.resolve(info.toString());
+  });}
+  @ReactMethod public void selectService(String service,String expected,Promise promise){perform(promise,()->{
+   // Selection is an explicit local action. It cannot revoke, copy, or
+   // switch credentials while an earlier local write or receipt is uncertain.
+   if(service==null)throw new IllegalArgumentException();
+   DirectTransport target=DirectTransport.selected(service),previous=requireSelected(expected);
+   if(target==previous){promise.resolve(true);return;}
+   if(!accessRevoked(previous)){JSONObject data=stored(previous);if(data!=null)readyToPublish(data);}
+   if(!accessRevoked(target))stored(target); // Validate target slot before changing the preference.
+   if(!prefs.edit().putString(SERVICE,target.id).putBoolean(autoKey(previous),false).putBoolean(autoKey(target),false).putString(shareStatusKey(previous),"off").putString(shareStatusKey(target),"off").commit())throw new IllegalStateException();
    promise.resolve(true);
   });}
+  @ReactMethod public void pair(String code,String expected,Promise promise){perform(promise,()->{
+   DirectTransport target=requireSelected(expected);
+   if(target!=DirectTransport.LEGACY)throw new UserFailure("Utilise l’autorisation propriétaire dans Alfred.");
+   claimPair(target,code);promise.resolve(true);
+  });}
+  private void claimPair(DirectTransport target,String code) throws Exception {
+   if(stored(target)!=null)throw new IllegalStateException();
+   String[] parts=target.verifyPairCode(code,Module::unb64);
+   // Only the independent claim secret leaves the app; the AEAD key never does.
+   JSONObject response=request(target,"claim",new JSONObject().put("pair",parts[1]).put("claim",parts[2]),null);
+   String token=response.optString("token");long expires=response.optLong("pair_expiry");
+   if(!secretOk(token)||expires<=System.currentTimeMillis()||expires>System.currentTimeMillis()+91L*86400000L)throw new IllegalArgumentException();
+   try{setSharingState(target,"off",true);saveAssociation(new JSONObject().put("service",target.id).put("pair",parts[1]).put("token",token).put("key",parts[3]).put("pair_expiry",expires));}
+   catch(Exception failure){try{request(target,"disconnect",new JSONObject().put("pair",parts[1]),token);}catch(Exception ignored){}throw failure;}
+  }
   @ReactMethod public void publish(String document,Promise promise){perform(promise,()->{
-   JSONObject data=stored();if(data==null||data.optLong("pair_expiry")<=System.currentTimeMillis())throw new IllegalStateException();
+   JSONObject data=stored(requireSelected("legacy"));if(data==null||data.optLong("pair_expiry")<=System.currentTimeMillis())throw new IllegalStateException();
    readyToPublish(data);
    byte[] raw=document.getBytes(StandardCharsets.UTF_8);if(raw.length>MAX_BYTES)throw new IllegalArgumentException();
    byte[] key=null;
@@ -138,7 +387,7 @@ public final class AlfredDirectPackage implements ReactPackage {
     byte[] iv=new byte[12];rng.nextBytes(iv);
     byte[] ciphertext=DirectCipher.encrypt(key,iv,raw,pair,generation,budgetDay);
     JSONObject envelope=new JSONObject().put("v",1).put("pair",pair).put("generated",generation).put("day",budgetDay).put("nonce",b64(iv)).put("ciphertext",b64(ciphertext));
-    JSONObject response=request("publish",new JSONObject().put("pair",pair).put("envelope",envelope),data.getString("token"));
+    JSONObject response=request(data,"publish",new JSONObject().put("pair",pair).put("envelope",envelope),data.getString("token"));
     if(response.optLong("expires")<=System.currentTimeMillis())throw new IllegalArgumentException();
     promise.resolve((double)response.getLong("expires"));
    }finally{Arrays.fill(raw,(byte)0);if(key!=null)Arrays.fill(key,(byte)0);}
@@ -152,27 +401,66 @@ public final class AlfredDirectPackage implements ReactPackage {
    try{MessageDigest d=MessageDigest.getInstance("SHA-256");d.update(raw);d.update((byte)'|');d.update(local);return b64(d.digest());}
    finally{Arrays.fill(raw,(byte)0);Arrays.fill(local,(byte)0);}
   }
-  @ReactMethod public void publishRich(String document,String proof,Promise promise){perform(promise,()->{
-   JSONObject data=stored();if(data==null||data.optLong("pair_expiry")<=System.currentTimeMillis())throw new IllegalStateException();
-   readyToPublish(data);
+  private static String localDigest(String value) throws Exception {
+   byte[] raw=value.getBytes(StandardCharsets.UTF_8);try{return b64(MessageDigest.getInstance("SHA-256").digest(raw));}finally{Arrays.fill(raw,(byte)0);}
+  }
+  /** Explicit review or a previously approved exact scope. Account identifiers
+   * are hashed only locally; they never become part of the network request. */
+  @ReactMethod public void publishScoped(String document,String proof,String accounts,boolean enableAuto,String expected,Promise promise){perform(promise,()->{
+   DirectTransport target=requireSelected(expected);if(accessRevoked(target))throw new UserFailure("Accès révoqué.");
+   JSONObject data=stored(target);
+   if(data==null||data.optLong("pair_expiry")<=System.currentTimeMillis())throw new UserFailure("Association indisponible.");
+   JSONObject requested=checkedScope(new JSONObject(document).getJSONObject("scope"));
+   if(!sameScope(requested,shareScope(target)))throw new UserFailure("Les paramètres du partage ont changé. Vérifie-les avant de republier.");
+   if(enableAuto&&target!=DirectTransport.MCP)throw new UserFailure("Le service historique conserve une publication manuelle.");
+   if(accounts==null||accounts.length()>16384)throw new IllegalArgumentException();
+   setSharingState(target,"off",true);
+   try{
+    long expiry=publishRichContent(data,document,proof,false);
+    if(enableAuto){
+     data.put("auto_scope",requested).put("auto_accounts",localDigest(accounts));saveAssociation(data);
+     if(!prefs.edit().putBoolean(autoKey(target),true).putString(shareStatusKey(target),"ready").commit())throw new IllegalStateException();
+    }
+    promise.resolve((double)expiry);
+   }catch(Exception failure){setSharingState(target,"error",true);throw failure;}
+  });}
+  @ReactMethod public void publishAutomatic(String document,String proof,String accounts,String expected,Promise promise){perform(promise,()->{
+   DirectTransport target=requireSelected(expected);if(accessRevoked(target)){promise.resolve(false);return;}JSONObject data=stored(target);
+   if(!autoGranted(target,data)){promise.resolve(false);return;}
+   if(accounts==null||accounts.length()>16384||proof==null||proof.length()>MAX_PROOF_CHARS||!data.optString("auto_accounts").equals(localDigest(accounts))||!sameScope(data.optJSONObject("auto_scope"),new JSONObject(document).getJSONObject("scope"))){
+    setSharingState(target,"review",true);promise.resolve(false);return;
+   }
+   // A previous acknowledged publication with identical actual local state
+   // remains valid; don't update its timestamp just because the app opens.
+   if(localDigest(proof).equals(data.optString("rich_local_digest"))){setSharingState(target,"ready",false);promise.resolve(false);return;}
+   if(prefs.getLong(autoRetryKey(target),0)>System.currentTimeMillis()){promise.resolve(false);return;}
+   try{
+    publishRichContent(data,document,proof,true);setSharingState(target,"ready",false);promise.resolve(true);
+   }catch(RelayFailure failure){
+    if(failure.status==423){if(!prefs.edit().putLong(autoRetryKey(target),System.currentTimeMillis()+60000L).putString(shareStatusKey(target),"pending").commit())throw new IllegalStateException();promise.resolve(false);return;}
+    setSharingState(target,"error",false);throw failure;
+   }catch(Exception failure){setSharingState(target,"error",false);throw failure;}
+  });}
+  private long publishRichContent(JSONObject data,String document,String proof,boolean automatic) throws Exception {
+   requireActiveOwnerAssociation(selected());readyToPublish(data);
    byte[] raw=document.getBytes(StandardCharsets.UTF_8),key=null;
    try{
     if(raw.length>RICH_BYTES)throw new IllegalArgumentException();
     String proofDigest=hashProjection(document,proof);
     JSONObject snapshot=new JSONObject(document);String budgetDay=snapshot.optString("jour_budget");
     long generation=generated(snapshot.optString("genere_le")),now=System.currentTimeMillis();
-    if(snapshot.optInt("schema_version")!=2||!"EUR".equals(snapshot.optString("devise"))||!day().equals(budgetDay)||generation<=now-86400000L||generation>now+300000L)throw new IllegalArgumentException();
+    if(snapshot.optInt("schema_version")!=2||!"EUR".equals(snapshot.optString("devise"))||!day().equals(budgetDay)||generation<=now-86400000L||generation>now+300000L||automatic&&!DirectTransport.MCP.id.equals(data.getString("service")))throw new IllegalArgumentException();
     String pair=data.getString("pair");key=unb64(data.getString("key"));byte[] iv=new byte[12];rng.nextBytes(iv);
     byte[] ciphertext=DirectCipher.transform(key,iv,raw,"ALFRED2|"+pair+"|"+generation+"|"+budgetDay,true);
     JSONObject envelope=new JSONObject().put("v",2).put("pair",pair).put("generated",generation).put("day",budgetDay).put("nonce",b64(iv)).put("ciphertext",b64(ciphertext));
-    JSONObject response=request("publish",new JSONObject().put("pair",pair).put("envelope",envelope),data.getString("token"));
+    JSONObject body=new JSONObject().put("pair",pair).put("envelope",envelope);
+    if(automatic)body.put("automatic",true);
+    JSONObject response=request(data,"publish",body,data.getString("token"));
     if(response.optLong("expires")<=now)throw new IllegalArgumentException();
-    // Only the digest of the published financial projection and local-only identity mapping
-    // is kept on the phone, in the existing Keystore-protected association.
-    data.put("rich_generation",generation).put("rich_scope",snapshot.getJSONObject("scope")).put("rich_digest",proofDigest);saveAssociation(data);
-    promise.resolve((double)response.getLong("expires"));
+    data.put("rich_generation",generation).put("rich_scope",snapshot.getJSONObject("scope")).put("rich_digest",proofDigest).put("rich_local_digest",localDigest(proof));saveAssociation(data);
+    return response.getLong("expires");
    }finally{Arrays.fill(raw,(byte)0);if(key!=null)Arrays.fill(key,(byte)0);}
-  });}
+  }
   // Keep the most recent outcomes for replay protection and a separate durable
   // outbox until the relay acknowledges delivery. Neither depends on /commands.
   private String completedStatus(JSONObject data,String id){
@@ -184,7 +472,7 @@ public final class AlfredDirectPackage implements ReactPackage {
   private void recordReceipt(JSONObject data,String id,String status) throws Exception {
    String previous=completedStatus(data,id);
    if(previous!=null&&!previous.isEmpty()&&!previous.equals(status))throw new UserFailure("Résultat local déjà enregistré. Vérifie Alfred.");
-   JSONArray pending=data.optJSONArray("receipt_outbox"),outbox=new JSONArray();
+   JSONArray pending=receiptOutbox(data),outbox=new JSONArray();
    boolean queued=false;
    if(pending!=null)for(int i=0;i<pending.length();i++){JSONObject r=pending.getJSONObject(i);if(id.equals(r.optString("id"))){if(!status.equals(r.optString("status")))throw new IllegalStateException();queued=true;}outbox.put(r);}
    if(!queued){if(outbox.length()>=32)throw new UserFailure("Des accusés restent à transmettre. Vérifie les demandes ChatGPT.");outbox.put(new JSONObject().put("id",id).put("status",status));}
@@ -197,11 +485,11 @@ public final class AlfredDirectPackage implements ReactPackage {
    data.put("command_audit",audit);saveAssociation(data);
   }
   private void flushReceipts(JSONObject data) throws Exception {
-   JSONArray outbox=data.optJSONArray("receipt_outbox");
+   JSONArray outbox=receiptOutbox(data);
    while(outbox!=null&&outbox.length()>0){
     JSONObject r=outbox.getJSONObject(0);
     // Idempotent receipt endpoint; only pop after a confirmed remote response.
-    try{request("receipt",new JSONObject().put("pair",data.getString("pair")).put("id",r.getString("id")).put("status",r.getString("status")),data.getString("token"));}catch(Exception failure){throw new UserFailure("Accusé de réception distant non confirmé. Vérifie les demandes et l’association avant de poursuivre.");}
+    try{request(data,"receipt",new JSONObject().put("pair",data.getString("pair")).put("id",r.getString("id")).put("status",r.getString("status")),data.getString("token"));}catch(Exception failure){throw new UserFailure("Accusé de réception distant non confirmé. Vérifie les demandes et l’association avant de poursuivre.");}
     JSONArray next=new JSONArray();for(int i=1;i<outbox.length();i++)next.put(outbox.get(i));
     data.put("receipt_outbox",next);saveAssociation(data);outbox=next;
    }
@@ -212,15 +500,17 @@ public final class AlfredDirectPackage implements ReactPackage {
    if(data.has("applying_command"))throw new UserFailure("Une demande précédente a été interrompue. Vérifie les demandes ChatGPT et le budget avant de republier.");
    flushReceipts(data);
   }
-  @ReactMethod public void readCommand(Promise promise){perform(promise,()->{
-   JSONObject data=stored();if(data==null||data.optLong("pair_expiry")<=System.currentTimeMillis())throw new IllegalStateException();
+  @ReactMethod public void readCommand(String expected,Promise promise){perform(promise,()->{
+   DirectTransport target=requireSelected(expected);if(accessRevoked(target))throw new UserFailure("Accès révoqué. Vérifie le résultat local conservé.");
+   JSONObject data=stored(target);if(data==null)throw new IllegalStateException();
    if(data.has("applying_command")){
     String id=data.getString("applying_command");recordReceipt(data,id,"unknown");
     try{flushReceipts(data);}catch(Exception ignored){/* durable outbox preserves the receipt */}
     throw new UserFailure("Une demande précédente a été interrompue ; son résultat local est incertain. Vérifie Alfred avant de republier.");
    }
    flushReceipts(data);
-   String pair=data.getString("pair");JSONObject response=request("commands",new JSONObject().put("pair",pair),data.getString("token"));
+   if(data.optLong("pair_expiry")<=System.currentTimeMillis())throw new UserFailure("Association expirée ; aucun nouvel ordre ne peut être lu.");
+   String pair=data.getString("pair");JSONObject response=request(data,"commands",new JSONObject().put("pair",pair),data.getString("token"));
    JSONObject c=response.optJSONObject("command");if(c==null){promise.resolve(null);return;}
    String id=c.getString("id");long base=c.getLong("base"),expires=c.getLong("expires");
    // Compatibility: a 0.15.0 result may predate the durable outbox.
@@ -235,12 +525,14 @@ public final class AlfredDirectPackage implements ReactPackage {
     promise.resolve(new JSONObject().put("command",cmd).put("scope",data.getJSONObject("rich_scope")).toString());
    }finally{Arrays.fill(key,(byte)0);if(raw!=null)Arrays.fill(raw,(byte)0);}
   });}
-  @ReactMethod public void validateCommand(String id,double generation,String document,String proof,boolean commit,Promise promise){perform(promise,()->{
-   JSONObject data=stored();if(data==null||data.has("applying_command")||completedStatus(data,id)!=null||generation!=data.optLong("rich_generation")||!hashProjection(document,proof).equals(data.optString("rich_digest"))){promise.resolve(false);return;}
+  @ReactMethod public void validateCommand(String id,double generation,String document,String proof,boolean commit,String expected,Promise promise){perform(promise,()->{
+   DirectTransport target=requireSelected(expected);if(accessRevoked(target)){promise.resolve(false);return;}
+   JSONObject data=stored(target);if(data==null||data.has("applying_command")||completedStatus(data,id)!=null||generation!=data.optLong("rich_generation")||!hashProjection(document,proof).equals(data.optString("rich_digest"))){promise.resolve(false);return;}
+   requireActiveOwnerAssociation(selected());
    String budgetDay=new JSONObject(document).optString("jour_budget");
    if(!day().equals(budgetDay)){promise.resolve(false);return;}
    flushReceipts(data);
-   JSONObject response=request("commands",new JSONObject().put("pair",data.getString("pair")),data.getString("token"));
+   JSONObject response=request(data,"commands",new JSONObject().put("pair",data.getString("pair")),data.getString("token"));
    JSONObject c=response.optJSONObject("command");
    // Re-check the Paris day and expiry after network IO, before persisting the
    // irreversible local applying marker. Local commit follows immediately.
@@ -248,23 +540,48 @@ public final class AlfredDirectPackage implements ReactPackage {
    if(allowed&&commit){data.put("applying_command",id);saveAssociation(data);}
    promise.resolve(allowed);
   });}
-  @ReactMethod public void commandReceipt(String id,String status,Promise promise){perform(promise,()->{
+  @ReactMethod public void commandReceipt(String id,String status,String expected,Promise promise){perform(promise,()->{
    if(!idOk(id)||!Arrays.asList("applied","rejected","conflict").contains(status))throw new IllegalArgumentException();
-   JSONObject data=stored();if(data==null)throw new IllegalStateException();
+   JSONObject data=stored(requireSelected(expected));if(data==null)throw new IllegalStateException();
    // A local write failure after entering commit cannot prove rollback.
    String outcome=id.equals(data.optString("applying_command"))&&"conflict".equals(status)?"unknown":status;
    recordReceipt(data,id,outcome);
-   boolean sent=true;try{flushReceipts(data);}catch(Exception ignored){sent=false;}
+   boolean sent=!accessRevoked(selected());if(sent)try{flushReceipts(data);}catch(Exception ignored){sent=false;}
+   if(sent&&selected()==DirectTransport.MCP&&!prefs.edit().remove(autoRetryKey(selected())).commit())throw new IllegalStateException();
    promise.resolve(new JSONObject().put("status",outcome).put("sent",sent).toString());
   });}
-  @ReactMethod public void disconnect(Promise promise){perform(promise,()->{
-   JSONObject data=stored();if(data==null){promise.resolve(false);return;}
+  @ReactMethod public void disconnect(String expected,Promise promise){perform(promise,()->{
+   DirectTransport target=requireSelected(expected);if(target!=DirectTransport.LEGACY)throw new IllegalArgumentException();setSharingState(target,"off",true);
+   JSONObject data=stored(target);if(data==null){promise.resolve(false);return;}
+   readyToPublish(data);
    // A missing/invalid credential or 404 is not proof of remote revocation.
-   // The relay supports idempotent confirmation for the previously paired token.
-   request("disconnect",new JSONObject().put("pair",data.getString("pair")),data.getString("token"));
+   request(data,"disconnect",new JSONObject().put("pair",data.getString("pair")),data.getString("token"));
    clearAssociation();promise.resolve(true);
   });}
-  @ReactMethod public void forgetLocal(Promise promise){perform(promise,()->{clearAssociation();promise.resolve(true);});}
+  @ReactMethod public void disconnectMcp(String expected,Promise promise){perform(promise,()->{
+   DirectTransport target=requireSelected(expected);if(target!=DirectTransport.MCP)throw new IllegalArgumentException();
+   // Opt-out is durable even if the device is offline. The owner credential
+   // is independent of the encrypted association, so a failed receipt or a
+   // corrupted pair slot cannot deny the user's request to revoke ChatGPT.
+   setSharingState(target,"off",true);settleBeforeOwnerRevocation(target);
+   JSONObject response=deviceRequest(target,"DELETE","access",null,requireOwner());
+   if(!response.optBoolean("supprime")||!(response.opt("relais_revoque") instanceof Boolean))throw new UserFailure("Révocation non confirmée. Réessaye.");
+   boolean relayRevoked=response.getBoolean("relais_revoque");markAccessRevoked(relayRevoked);
+   JSONObject audit=retiredStatus(target);boolean retained=!relayRevoked||audit.getBoolean("pending");
+   if(!retained)clearAssociation();
+   promise.resolve(audit.put("accessRevoked",true).put("localRetained",retained).toString());
+  });}
+  @ReactMethod public void finishRevokedAssociation(String expected,Promise promise){perform(promise,()->{
+   DirectTransport target=requireSelected(expected);if(!accessRevoked(target)||!prefs.getBoolean(MCP_RELAY_REVOKED,false))throw new UserFailure("Le retrait du relais n’est pas confirmé.");
+   // Only the explicit separate local acknowledgement can remove a retired
+   // slot, including interrupted application or unconfirmed receipt state.
+   setSharingState(target,"off",true);clearAssociation();promise.resolve(true);
+  });}
+  @ReactMethod public void forgetLocal(String expected,Promise promise){perform(promise,()->{
+   DirectTransport target=requireSelected(expected);if(target!=DirectTransport.LEGACY)throw new IllegalArgumentException();
+   if(pending(stored(target)))throw new UserFailure("Des demandes ou accusés restent à vérifier. Aucun oubli local effectué.");
+   setSharingState(selected(),"off",true);clearAssociation();promise.resolve(true);
+  });}
   @Override public void invalidate(){queue.shutdown();super.invalidate();}
  }
 }

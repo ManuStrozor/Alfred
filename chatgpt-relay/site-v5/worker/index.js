@@ -112,7 +112,7 @@ async function relayCall(env,op,body){
  const d=await r.json();if(!d||d.ok!==true)throw Error("Relais indisponible.");return d;
 }
 const pairRow=(db,owner)=>db.prepare("SELECT pair_id,aead_key,claim_expiry_ms,pair_expiry_ms,watermark_ms FROM alfred_direct_pairs WHERE owner_id=?").bind(owner).first();
-async function decryptEnvelope(row,envlp,now){
+export async function decryptEnvelope(row,envlp,now){
  requireValid(exactKeys(envlp,["v","pair","generated","day","nonce","ciphertext"])&&[1,2].includes(envlp.v)&&envlp.pair===row.pair_id&&Number.isSafeInteger(envlp.generated)&&envlp.generated<=now+300000&&envlp.day===parisDay(envlp.generated)&&(envlp.v===2||envlp.day===parisDay(now))&&envlp.generated>=row.watermark_ms,"Instantané direct périmé.");
  const iv=unpack64(envlp.nonce),cipher=unpack64(envlp.ciphertext);
  requireValid(iv.length===12&&cipher.length>=17&&cipher.length<=(envlp.v===2?65536:MAX_EXPORT_BYTES)+16&&keyOK(row.aead_key),"Enveloppe chiffrée invalide.");
@@ -263,12 +263,19 @@ const toolDefinitions=[
   {name:"expliquer_donut",alias:"expliquer_donut_importe",description:"Explique la répartition du donut du dernier résumé Alfred publié ou importé. Les chiffres sont ceux de la publication. Si aucun résumé n’existe, demande une nouvelle publication.",inputSchema:noArguments},
 
 ];
-const tools=[...toolDefinitions.flatMap(({name,alias,description,inputSchema})=>[name,alias].map(n=>({name:n,description,inputSchema,annotations:readOnlyAnnotations}))),...richTools];
+export const tools=[...toolDefinitions.flatMap(({name,alias,description,inputSchema})=>[name,alias].map(n=>({name:n,description,inputSchema,annotations:readOnlyAnnotations}))),...richTools];
 const importedNames=new Map(toolDefinitions.flatMap(({name,alias})=>[[name,alias],[alias,alias]]));
 const version="2026-07-28";
 const json=(value,status=200)=>new Response(JSON.stringify(value),{status,headers:{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store"}});
 const rpc=(id,result)=>json({jsonrpc:"2.0",id,result});
 const rpcError=(id,code,message)=>json({jsonrpc:"2.0",id:id??null,error:{code,message}});
+// Shared by the private Site and the independent authenticated MCP Worker.
+export async function encryptProposal(row,base,args,now){
+  const id=random64(16),expires=Math.min(now+15*60000,row.pair_expiry_ms),iv=crypto.getRandomValues(new Uint8Array(12));
+  const {publication,...change}=args,command={id,base,expires,...change},key=await crypto.subtle.importKey("raw",unpack64(row.aead_key),"AES-GCM",false,["encrypt"]);
+  const ciphertext=await crypto.subtle.encrypt({name:"AES-GCM",iv,additionalData:new TextEncoder().encode("ALFRED-CMD2|"+row.pair_id+"|"+id+"|"+base+"|"+expires),tagLength:128},key,new TextEncoder().encode(JSON.stringify(command)));
+  return {id,base,expires,nonce:base64url(iv),ciphertext:base64url(new Uint8Array(ciphertext))};
+}
 async function toolCall(params,request,env) {
   const name=params?.name,args=params?.arguments??{};
   try {
@@ -283,10 +290,8 @@ async function toolCall(params,request,env) {
        const record=await loadEffective(env,owner,now);
        if(!record?.direct||record.payload.schema_version!==2||record.payload.jour_budget!==parisDay(now)||Date.parse(record.payload.genere_le)!==status.last)throw Error("Republie l’instantané complet aujourd’hui avant de proposer une modification.");
        validateProposal(args,record.payload);
-       const id=random64(16),base=status.last,expires=Math.min(now+15*60000,row.pair_expiry_ms),iv=crypto.getRandomValues(new Uint8Array(12));
-       const {publication,...change}=args,command={id,base,expires,...change},key=await crypto.subtle.importKey("raw",unpack64(row.aead_key),"AES-GCM",false,["encrypt"]);
-       const ciphertext=await crypto.subtle.encrypt({name:"AES-GCM",iv,additionalData:new TextEncoder().encode("ALFRED-CMD2|"+row.pair_id+"|"+id+"|"+base+"|"+expires),tagLength:128},key,new TextEncoder().encode(JSON.stringify(command)));
-       await relayCall(env,"propose",{pair:row.pair_id,command:{id,base,expires,nonce:base64url(iv),ciphertext:base64url(new Uint8Array(ciphertext))}});
+       const command=await encryptProposal(row,status.last,args,now),{id,expires}=command;
+       await relayCall(env,"propose",{pair:row.pair_id,command});
        data={id,statut:"à confirmer dans Alfred",expire_le:new Date(expires).toISOString(),message:"Aucune modification appliquée. Dans Alfred Android, ouvre Connexion ChatGPT puis Vérifier les demandes ChatGPT."};
       }
     }else{

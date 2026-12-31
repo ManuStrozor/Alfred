@@ -130,7 +130,11 @@ export class EncryptedRelay{
   if(prior||!p.command||p.command.id!==b.id)return fail(409);
   p.receipt=terminal(p,b.id,b.status,now);delete p.command;await this.s.put(key,p);await this.schedule();return json({ok:true});
  }
- if(op!=="publish"||!exact(b,["pair","envelope"])||!envelopeOK(b.envelope,now)||b.envelope.pair!==b.pair)return fail(400);
+ const automatic=exact(b,["pair","envelope","automatic"])&&b.automatic===true&&b.envelope?.v===2;
+ if(op!=="publish"||(!exact(b,["pair","envelope"])&&!automatic)||!envelopeOK(b.envelope,now)||b.envelope.pair!==b.pair)return fail(400);
+ // Automatic sharing cannot overwrite the base of a live proposal. Both proposal
+ // creation and publication execute in this same serialised DO critical section.
+ if(automatic&&p.command&&p.command.expires>now)return fail(423);
  const e=b.envelope;
  // Older or equal generation cannot overwrite a newer publication, even if a different nonce.
  if(e.generated<=p.last||(p.nonces??[]).includes(e.nonce))return fail(409);

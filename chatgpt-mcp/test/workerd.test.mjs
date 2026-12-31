@@ -1,0 +1,213 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
+import { build } from 'esbuild';
+import { readFile } from 'node:fs/promises';
+import { deviceRequest } from '../device-auth.mjs';
+import { richSnapshot, previewChange } from '../../mobile/src/data/chatGptRich.ts';
+import { budgetPrefs } from '../../mobile/src/data/dailyBudget.ts';
+import { parisBudgetDay } from '../../mobile/src/data/localRefresh.ts';
+const root=new URL('../',import.meta.url);
+const base='https://alfred-mcp.manustrozor.workers.dev',resource=base+'/mcp',relay='https://alfred-mcp-relay.manustrozor.workers.dev';
+const cb='https://chatgpt.com/connector_platform_oauth_redirect',serviceSecret='S'.repeat(43),kek='K'.repeat(43);
+const random=()=>Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64url');
+const digest=async v=>Buffer.from(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(v)));
+const challenge=async v=>(await digest(v)).toString('base64url');
+const rich=at=>{
+ const now=new Date(at),day=parisBudgetDay(now);
+ const snapshot={day,prefs:budgetPrefs(null),data:{accounts:[{id:'synthetic-account',name:'Compte fictif',type:'checking',currency:'EUR',openingBalanceCents:123456,openingDate:day,savingsRules:[]}],pockets:[],allocations:[],transfers:[],recurring:[],transactions:[]}};
+ return richSnapshot(snapshot,{historique:0,libelles:false,epargne:true},now);
+};
+async function envelope(p,pair,key){
+ const iv=crypto.getRandomValues(new Uint8Array(12)),generated=Date.parse(p.genere_le),k=await crypto.subtle.importKey('raw',Buffer.from(key,'base64url'),'AES-GCM',false,['encrypt']);
+ const ciphertext=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:new TextEncoder().encode('ALFRED2|'+pair+'|'+generated+'|'+p.jour_budget)},k,new TextEncoder().encode(JSON.stringify(p)));
+ return {v:2,pair,generated,day:p.jour_budget,nonce:Buffer.from(iv).toString('base64url'),ciphertext:Buffer.from(ciphertext).toString('base64url')};
+}
+function cookieMap(){const m=new Map();return {
+ receive(r){for(const raw of r.headers.getSetCookie()){const [item]=raw.split(';');const i=item.indexOf('=');const k=item.slice(0,i),v=item.slice(i+1);if(v)m.set(k,v);else m.delete(k);}},
+ get header(){return [...m].map(([k,v])=>k+'='+v).join('; ');}
+};}
+test('real Workerd OAuth + Alfred phone approval + MCP + independent relay, synthetic only',{timeout:120000},async()=>{
+ const bundle=(await build({entryPoints:[new URL('worker.mjs',root).pathname],bundle:true,format:'esm',platform:'browser',external:['cloudflare:workers'],write:false})).outputFiles[0].text;
+ const relayCode=await readFile(new URL('../../chatgpt-relay/worker.mjs',root),'utf8').catch(()=>readFile(new URL('../chatgpt-relay/worker.mjs',root),'utf8'));
+ const enrollmentCode=random(),enrollmentHash=(await digest(enrollmentCode)).toString('hex');
+ const closedBindings={PAIR_KEK:kek,ALFRED_RELAY_SECRET:serviceSecret,CHATGPT_REDIRECT_URI:cb};
+ let mf;
+ mf=new Miniflare(convertV4MiniflareOptions({workers:[
+  {name:'mcp',routes:['alfred-mcp.manustrozor.workers.dev/*','evil.example/*'],modules:[{type:'ESModule',path:'worker.mjs',contents:bundle}],compatibilityDate:'2026-12-30',kvNamespaces:['OAUTH_KV'],d1Databases:['DB'],serviceBindings:{MCP_RELAY:'relay'},bindings:{...closedBindings,DEVICE_ENROLLMENT_HASH:enrollmentHash,DEVICE_ENROLLMENT_EXPIRES_AT:new Date(Date.now()+20*60000).toISOString()},outboundService:async()=>{throw Error('External identity provider forbidden');}},
+  {name:'closed',modules:[{type:'ESModule',path:'worker.mjs',contents:bundle}],compatibilityDate:'2026-12-30',kvNamespaces:['OAUTH_KV'],d1Databases:['DB'],serviceBindings:{MCP_RELAY:'relay'},bindings:closedBindings},
+  {name:'relay',routes:['alfred-mcp-relay.manustrozor.workers.dev/*'],modules:[{type:'ESModule',path:'relay.mjs',contents:relayCode}],compatibilityDate:'2026-12-30',bindings:{SITE_SECRET:serviceSecret},durableObjects:{RELAY:{className:'EncryptedRelay',useSQLite:true}}}
+ ]}));
+ try{
+  const db=await mf.getD1Database('DB','mcp');
+  for(const migration of ['0001_mcp.sql','0002_device_auth.sql']){const sql=await readFile(new URL('migrations/'+migration,root),'utf8');for(const stmt of sql.replace(/^--.*$/gm,'').split(';').map(s=>s.trim()).filter(Boolean))await db.prepare(stmt).run();}
+  const worker=await mf.getWorker('mcp'),relayWorker=await mf.getWorker('relay');
+  const fetch=(path,opt={})=>worker.fetch(base+path,{redirect:'manual',...opt});
+  const relayCall=(op,data,token)=>relayWorker.fetch(relay+'/v1/'+op,{method:'POST',headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:JSON.stringify(data)});
+  const form=(path,values,cookies)=>fetch(path,{method:'POST',headers:{Origin:base,'Content-Type':'application/x-www-form-urlencoded',...(cookies?{Cookie:cookies.header}:{})},body:new URLSearchParams(values)});
+  const rpc=(method,params={},token)=>fetch('/mcp',{method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json, text/event-stream',...(token?{Authorization:'Bearer '+token}:{})},body:JSON.stringify({jsonrpc:'2.0',id:1,method,params})});
+  const tool=async(name,args,token)=>(await(await rpc('tools/call',{name,arguments:args},token)).json()).result;
+  const closed=await mf.getWorker('closed');assert.equal((await closed.fetch(base+'/mcp')).status,503);
+  assert.equal((await closed.fetch(base+'/.well-known/oauth-authorization-server')).status,503);
+  assert.equal((await worker.fetch('https://evil.example/mcp')).status,400);
+  const unauth=await rpc('tools/list');assert.equal(unauth.status,401);const metadataURL=/resource_metadata="([^"]+)"/.exec(unauth.headers.get('WWW-Authenticate'))[1];
+  assert.equal(metadataURL,base+'/.well-known/oauth-protected-resource/mcp');
+  const meta=await(await fetch(new URL(metadataURL).pathname)).json();assert.equal(meta.resource,resource);
+  const asm=await(await fetch('/.well-known/oauth-authorization-server')).json();assert.equal(asm.issuer,base);assert.equal(asm.registration_endpoint,base+'/register');assert.ok(asm.code_challenge_methods_supported.includes('S256'));
+  // Match the exact portable plugin contract with the running OAuth/MCP discovery; never a live external endpoint.
+  const manifest=JSON.parse(await readFile(new URL('../alfred-mcp-package/mcp.json',root),'utf8')).mcpServers['alfred-mcp'];
+  const auth=manifest.extensions['com.openai'].auth;
+  assert.equal(manifest.url,meta.resource);assert.equal(manifest.type,'streamable-http');assert.equal(auth.type,'oauth');assert.equal(auth.client.mode,'dcr');
+  assert.deepEqual([...asm.scopes_supported].sort(),[...auth.defaultScopes].sort());assert.deepEqual(auth.baseScopes,['alfred:read']);
+  const transport=await readFile(new URL('../mobile/native/direct/DirectTransport.java',root),'utf8');
+  assert.ok(transport.includes('MCP("mcp","ALFRED2","'+relay+'/v1/"'));
+  // Old Site identity header cannot be used to enroll or reach the new management API.
+  assert.equal((await fetch('/api/direct',{headers:{'oai-authenticated-user-id':'fake'}})).status,404);
+  const deviceCall=(path,method,body,deviceToken,headers={})=>fetch('/api/device/'+path,{method,headers:{'Content-Type':'application/json',...(deviceToken?{Authorization:'Bearer '+deviceToken}:{}),...headers},...(body!==undefined?{body:JSON.stringify(body)}:{})});
+  assert.equal((await deviceCall('status','GET',undefined)).status,401);
+  assert.equal((await deviceCall('enroll','POST',{enrollmentCode:random()})).status,403);
+  assert.equal((await deviceCall('enroll','POST',{enrollmentCode},undefined,{Origin:base})).status,403);
+  const two=await Promise.all([deviceCall('enroll','POST',{enrollmentCode}),deviceCall('enroll','POST',{enrollmentCode})]);
+  assert.deepEqual(two.map(r=>r.status).sort(),[201,409]);const ownerDevice=(await two.find(r=>r.status===201).json()).deviceToken;
+  assert.ok(/^[A-Za-z0-9_-]{43}$/.test(ownerDevice));
+  const rowDevice=await db.prepare('SELECT * FROM device_owner').first();
+  assert.equal(rowDevice.token_hash,(await digest(ownerDevice)).toString('hex'));
+  assert.ok(!JSON.stringify(rowDevice).includes(ownerDevice));
+  assert.equal((await db.prepare('SELECT * FROM device_enrollments').first()).code_hash,enrollmentHash);
+  assert.equal((await deviceCall('enroll','POST',{enrollmentCode})).status,409);
+  assert.equal((await deviceCall('pair','POST',{},ownerDevice)).status,403);
+  assert.deepEqual(await(await deviceCall('status','GET',undefined,ownerDevice)).json(),{association:'absente',authorized:false});
+  const register=redirect_uris=>fetch('/register',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({client_name:'Synthetic test client',redirect_uris,token_endpoint_auth_method:'none',grant_types:['authorization_code','refresh_token'],response_types:['code']})});
+  assert.equal((await register(['https://evil.example/return'])).status,400);
+  const registration=await register([cb]); assert.equal(registration.status,201,await registration.clone().text());const client=(await registration.json()).client_id;
+  async function begin(scope='alfred:read',options={}){
+   const jar=cookieMap(),verifier=random(),q=new URLSearchParams({response_type:'code',client_id:client,redirect_uri:cb,resource,scope,state:'test-state',code_challenge:await challenge(verifier),code_challenge_method:'S256',...options});
+   const r=await fetch('/authorize?'+q);if(r.status!==200)return {r};jar.receive(r);
+   const html=await r.text(),handle=/name="handle" value="([^"]+)"/.exec(html)[1],code=/name="phone_code" value="([^"]+)"/.exec(html)[1];
+   assert.ok(/^[A-Za-z0-9_-]{22}$/.test(code));
+   const params={handle,phone_code:code,decision:'continue'};
+   return {r,params,code,jar,verifier};
+  }
+  async function approve(a,allowProposals=false,extra={}){
+   const inspect=await deviceCall('authorization/inspect','POST',{code:a.code},ownerDevice);assert.equal(inspect.status,200,await inspect.clone().text());
+   const info=await inspect.json();assert.equal(info.code,a.code);assert.equal(info.redirectUri,cb);assert.equal(info.clientName,'Synthetic test client');
+   assert.ok(Date.parse(info.expiresAt)>Date.now());
+   const approved=await deviceCall('authorization/approve','POST',{code:a.code,allowProposals},ownerDevice,extra);
+   assert.equal(approved.status,200,await approved.clone().text());
+   assert.equal((await deviceCall('authorization/approve','POST',{code:a.code,allowProposals},ownerDevice)).status,409);
+  }
+  async function exchange(a,{wrongVerifier=false,replay=false}={}){
+   const callback=await form('/authorize',a.params,a.jar);
+   assert.equal(callback.status,302,await callback.clone().text());
+   const back=new URL(callback.headers.get('Location'));assert.equal(back.origin,'https://chatgpt.com');assert.equal(back.searchParams.get('state'),'test-state');
+   const code=back.searchParams.get('code');assert.ok(code,back.href);
+   const exchange=(verifierArg,resourceArg=resource)=>form('/token',{grant_type:'authorization_code',code,code_verifier:verifierArg,redirect_uri:cb,client_id:client,resource:resourceArg});
+   assert.equal((await exchange(a.verifier,'https://evil.example/mcp')).status,400);
+   if(wrongVerifier){assert.equal((await exchange(random())).status,400);return null;}
+   const tok=await exchange(a.verifier);assert.equal(tok.status,200,await tok.clone().text());const result=await tok.json();assert.ok(result.access_token);
+   if(replay)assert.equal((await exchange(a.verifier)).status,400);
+   assert.notEqual((await form('/authorize',a.params,a.jar)).status,302);
+   return result.access_token;
+  }
+  async function grant(scope,opts={}){
+   const a=await begin(scope);assert.equal(a.r.status,200);
+   await approve(a,scope.includes('alfred:propose')&&!opts.narrow);
+   return exchange(a,opts);
+  }
+  // Wrong host, resource and PKCE method cannot begin usable approval.
+  for(const options of [{redirect_uri:'https://evil.example/return'},{resource:'https://evil.example/mcp'},{code_challenge_method:'plain'}])assert.notEqual((await begin('alfred:read',options)).r.status,200);
+  const pending=await begin();assert.equal((await form('/authorize',pending.params,pending.jar)).status,200);
+  assert.equal((await deviceCall('authorization/approve','POST',{code:pending.code,allowProposals:false},random())).status,401);
+  assert.equal((await deviceCall('authorization/inspect','POST',{code:pending.code},ownerDevice,{Origin:'https://evil.example'})).status,403);
+  assert.equal((await deviceCall('authorization/approve','POST',{code:pending.code,allowProposals:true},ownerDevice)).status,409);
+  await approve(pending);
+  assert.equal((await deviceCall('pair','POST',{},ownerDevice)).status,403);
+  // A copied code/handle is insufficient in a different browser.
+  assert.notEqual((await form('/authorize',pending.params,cookieMap())).status,302);
+  await exchange(pending);
+  const refused=await begin();assert.equal((await deviceCall('authorization/deny','POST',{code:refused.code},ownerDevice)).status,200);
+  const denial=await form('/authorize',refused.params,refused.jar);assert.equal(denial.status,302);assert.equal(new URL(denial.headers.get('Location')).searchParams.get('error'),'access_denied');
+  const stale=await begin();await db.prepare('UPDATE device_authorizations SET expires=? WHERE code_hash=?').bind(Date.now()-1,(await digest(stale.code)).toString('hex')).run();
+  assert.equal((await deviceCall('authorization/inspect','POST',{code:stale.code},ownerDevice)).status,409);
+  assert.equal((await deviceCall('authorization/approve','POST',{code:stale.code,allowProposals:false},ownerDevice)).status,409);
+  assert.notEqual((await form('/authorize',stale.params,stale.jar)).status,302);
+  await grant('alfred:read',{wrongVerifier:true});
+  const replayed=await grant('alfred:read',{replay:true});assert.equal((await rpc('tools/list',{},replayed)).status,401);
+  const token=await grant('alfred:read alfred:propose');
+  assert.equal((await rpc('initialize',{protocolVersion:'2025-11-25',capabilities:{},clientInfo:{name:'Synthetic',version:'1'}},token)).status,200);
+  const listed=await rpc('tools/list',{},token);assert.equal(listed.status,200,await listed.clone().text());assert.ok((await listed.json()).result.tools.some(t=>t.name==='consulter_budget'));
+  assert.equal((await tool('consulter_budget',{},token)).isError,true);
+  assert.equal((await rpc('tools/list',{},'bad-token')).status,401);
+  assert.equal((await deviceCall('status','GET',undefined,ownerDevice)).status,200);
+  const created=await deviceCall('pair','POST',{},ownerDevice);assert.equal(created.status,201,await created.clone().text());const {code}=await created.json(),[prefix,pair,claim,key,sum]=code.split('.');
+  assert.equal((await deviceCall('pair','POST',{},ownerDevice)).status,409);
+  assert.equal(prefix,'ALFRED2');assert.equal(sum,Buffer.from(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(code.slice(0,code.lastIndexOf('.'))))).subarray(0,16).toString('base64url'));
+  const row=await db.prepare('SELECT * FROM pairs').first();assert.notEqual(row.wrapped_key,key);assert.ok(!row.wrapped_key.includes(key));
+  const claimed=await relayCall('claim',{pair,claim});assert.equal(claimed.status,200,await claimed.clone().text());const device=(await claimed.json()).token;
+  assert.equal((await relayCall('claim',{pair,claim})).status,401);
+  const projection=rich(Date.now()),p=projection.payload,e=await envelope(p,pair,key);
+  assert.equal((await relayCall('publish',{pair,envelope:e},device)).status,201);
+  const read=await tool('consulter_budget',{},token);assert.equal(read.structuredContent.comptes[0].solde_centimes,123456);
+  const args={action:'creer_pochette',target:'C1',publication:p.genere_le,name:'Test fictif',cents:10000,rule:'Besoins'};
+  assert.equal((await tool('proposer_modification',{...args,publication:'stale'},token)).isError,true);
+  const prop=await tool('proposer_modification',args,token);assert.equal(prop.isError,false,JSON.stringify(prop));
+  const command=(await(await relayCall('commands',{pair},device)).json()).command;assert.equal(command.id,prop.structuredContent.id);
+  // An automatic refresh cannot supersede a live proposal or move its base/watermark.
+  const newer=await envelope(rich(Date.now()+2).payload,pair,key);
+  assert.equal((await relayCall('publish',{pair,envelope:newer,automatic:true},device)).status,423);
+  assert.equal((await(await relayCall('commands',{pair},device)).json()).command.id,command.id);
+  assert.equal((await tool('consulter_budget',{},token)).structuredContent.comptes[0].solde_centimes,123456);
+  // The actual server proposal must be accepted by Android's production preview validator without applying it.
+  const aes=await crypto.subtle.importKey('raw',Buffer.from(key,'base64url'),'AES-GCM',false,['decrypt']);
+  const raw=await crypto.subtle.decrypt({name:'AES-GCM',iv:Buffer.from(command.nonce,'base64url'),additionalData:new TextEncoder().encode('ALFRED-CMD2|'+pair+'|'+command.id+'|'+command.base+'|'+command.expires)},aes,Buffer.from(command.ciphertext,'base64url'));
+  const decoded=JSON.parse(new TextDecoder().decode(raw));
+  assert.equal(previewChange(projection,decoded).title,'Créer une pochette mensuelle');
+  assert.equal(projection.pockets.length,0); // preview never mutates data
+  assert.throws(()=>previewChange(projection,{...decoded,base:decoded.base-1}));
+  assert.equal((await relayCall('receipt',{pair,id:command.id,status:'applied'},serviceSecret)).status,401);
+  assert.equal((await relayCall('receipt',{pair,id:command.id,status:'applied'},device)).status,200);
+  assert.equal((await relayCall('receipt',{pair,id:command.id,status:'applied'},device)).status,200);
+  assert.equal((await tool('etat_modification',{},token)).structuredContent.dernier_resultat.status,'applied');
+  await new Promise(resolve=>setTimeout(resolve,1100));
+  const resumed=await envelope(rich(Date.now()).payload,pair,key);
+  assert.equal((await relayCall('publish',{pair,envelope:resumed,automatic:true},device)).status,201);
+  const readToken=await grant('alfred:read alfred:propose',{narrow:true});
+  assert.equal((await rpc('tools/call',{name:'proposer_modification',arguments:args},readToken)).status,403);
+  assert.equal((await tool('consulter_budget',{},readToken)).structuredContent.comptes[0].solde_centimes,123456);
+  const oldApproval=await begin();await approve(oldApproval);
+  const access=await deviceCall('access','DELETE',undefined,ownerDevice);assert.equal(access.status,200,await access.clone().text());assert.deepEqual(await access.json(),{supprime:true,relais_revoque:true});
+  assert.equal(await db.prepare('SELECT * FROM pairs').first(),null);
+  assert.equal((await rpc('tools/list',{},readToken)).status,401);
+  assert.equal((await relayCall('commands',{pair},device)).status,401);
+  assert.notEqual((await form('/authorize',oldApproval.params,oldApproval.jar)).status,302);
+  assert.deepEqual(await(await deviceCall('status','GET',undefined,ownerDevice)).json(),{association:'absente',authorized:false});
+  assert.deepEqual(await(await deviceCall('access','DELETE',undefined,ownerDevice)).json(),{supprime:true,relais_revoque:true});
+  assert.equal((await deviceCall('pair','POST',{},ownerDevice)).status,403);
+  const fresh=await grant('alfred:read');
+  assert.equal((await rpc('tools/list',{},fresh)).status,200);
+  assert.equal((await tool('consulter_budget',{},fresh)).isError,true);
+  // Recovery is explicitly an admin re-provision of the hashed one-time secret, not a public reset.
+  const second=await deviceCall('pair','POST',{},ownerDevice);assert.equal(second.status,201);
+  const oldPair=(await second.json()).code.split('.');
+  const oldRelayToken=(await(await relayCall('claim',{pair:oldPair[1],claim:oldPair[2]})).json()).token;
+  const oldPending=await begin();await approve(oldPending);
+  const replacement=random(),replacementHash=(await digest(replacement)).toString('hex');
+  const recoveredEnv={...closedBindings,DB:db,DEVICE_ENROLLMENT_HASH:replacementHash,DEVICE_ENROLLMENT_EXPIRES_AT:new Date(Date.now()+20*60000).toISOString(),MCP_RELAY:{fetch:r=>relayWorker.fetch(r)}};
+  const oauthStub={listUserGrants:async()=>({items:[]}),revokeGrant:async()=>{}};
+  const nativeEnroll=env=>deviceRequest(new Request(base+'/api/device/enroll',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({enrollmentCode:replacement})}),env,oauthStub);
+  assert.equal((await nativeEnroll({...recoveredEnv,DEVICE_ENROLLMENT_EXPIRES_AT:new Date(Date.now()-1000).toISOString()})).status,403);
+  assert.equal((await nativeEnroll({...recoveredEnv,DEVICE_ENROLLMENT_EXPIRES_AT:new Date(Date.now()+86400000).toISOString()})).status,403);
+  const recovery=await nativeEnroll(recoveredEnv);assert.equal(recovery.status,201,await recovery.clone().text());const newDevice=(await recovery.json()).deviceToken;
+  assert.notEqual(newDevice,ownerDevice);
+  assert.equal((await deviceCall('status','GET',undefined,ownerDevice)).status,401);
+  assert.equal((await rpc('tools/list',{},fresh)).status,401);
+  assert.notEqual((await form('/authorize',oldPending.params,oldPending.jar)).status,302);
+  assert.deepEqual(await(await deviceCall('status','GET',undefined,newDevice)).json(),{association:'absente',authorized:false});
+  assert.equal((await nativeEnroll(recoveredEnv)).status,409);
+  assert.equal((await relayCall('commands',{pair:oldPair[1]},oldRelayToken)).status,401);
+  assert.equal(await db.prepare('SELECT * FROM pairs').first(),null);
+  // Request limits operate independent of client ID; a fresh route/IP is not needed to reject spam.
+  const limited=await Promise.all(Array.from({length:10},()=>deviceCall('enroll','POST',{enrollmentCode:random()})));
+  assert.ok(limited.some(r=>r.status===429));
+ }finally{await mf.dispose();}
+});

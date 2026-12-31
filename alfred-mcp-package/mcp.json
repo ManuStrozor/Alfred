@@ -1,0 +1,19 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "mcpServers": {
+    "alfred-mcp": {
+      "type": "streamable-http",
+      "url": "https://alfred-mcp.manustrozor.workers.dev/mcp",
+      "extensions": {
+        "com.openai": {
+          "auth": {
+            "type": "oauth",
+            "client": {"mode": "dcr"},
+            "baseScopes": ["alfred:read"],
+            "defaultScopes": ["alfred:read", "alfred:propose"]
+          }
+        }
+      }
+    }
+  }
+}

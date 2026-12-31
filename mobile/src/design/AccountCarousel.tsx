@@ -3,6 +3,7 @@ import {Animated,Easing,ScrollView,useWindowDimensions,type NativeSyntheticEvent
 import {View,Text,Pressable,usePresentation} from './nativeTheme';
 import {pageIndex,carouselIndex,carouselHeight,alignedPage,PAGINATION_DOT,PAGINATION_STEP,paginationWidth,paginationRange,carouselPages} from './carouselGeometry';
 import {frameAt,framePosition,type CarouselSync} from './carouselSync';
+import {usePageContentReady} from './PageTransition';
 type Scope={id:string;name:string};
 export function AccountCarousel({scopes,initialId,onPick,renderPage,motionOffset,onViewport,onActive,sync,pageNoun='Compte'}:{scopes:Scope[];initialId?:string|null;onPick?:(id:string)=>void;renderPage:(id:string)=>ReactNode;motionOffset?:Animated.Value;onViewport?:(width:number)=>void;onActive?:(id:string|undefined)=>void;sync?:CarouselSync;pageNoun?:'Compte'|'Cycle'}){
  const {reduceMotion}=usePresentation(),{fontScale}=useWindowDimensions(),headerHeight=Math.max(44,Math.ceil(46*fontScale)),ids=scopes.map(s=>s.id),identity=JSON.stringify(ids);
@@ -14,6 +15,9 @@ export function AccountCarousel({scopes,initialId,onPick,renderPage,motionOffset
  const scroll=useRef<ScrollView>(null),offsetKey=useRef(''),latest=useRef(chosen),height=useRef(new Animated.Value(0)).current;
  const busy=useRef(false),dragging=useRef(false),target=useRef<number|null>(null),position=useRef(0),timer=useRef<ReturnType<typeof setTimeout>|null>(null),sized=useRef(false);
  const page=carouselIndex(ids,chosen??initialId),actual=scopes[page]?.id,maxHeight=carouselHeight(ids,heights,actual,true),activeHeight=carouselHeight(ids,heights,actual,false);
+ // The viewport initially renders no slides; wait for the real selected body,
+ // not another slide's fallback height, before revealing the route.
+ usePageContentReady(!scopes.length||(width>0&&actual!==undefined&&(heights[actual]??0)>0));
  const dotRange=paginationRange(width,ids.length),dotPosition=!reduceMotion&&dotRange?scrollX.interpolate({...dotRange,extrapolate:'clamp'}):page*PAGINATION_STEP;
  useEffect(()=>{onActive?.(actual);},[actual,onActive]);
  const options=useRef({ids,width,heights,reduceMotion,onPick,maxHeight});options.current={ids,width,heights,reduceMotion,onPick,maxHeight};

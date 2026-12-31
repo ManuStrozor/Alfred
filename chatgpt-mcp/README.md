@@ -1,0 +1,76 @@
+# Alfred MCP indépendant — candidat 0.16.0
+
+Nouvelle connexion privée, indépendante du Site actuel : **pas de Google, pas de compte tiers et pas d’accès bancaire en écriture**. Le serveur et le relais dédiés de test ont été provisionnés fermés ; cette source et sa nouvelle migration ne sont pas déployées. Le Site, son plugin, le relais historique et le Worker bancaire restent inchangés.
+
+## Topologie et contrat
+
+```
+ChatGPT (plugin privé packagé)
+  -> OAuth 2.1 / PKCE S256 (DCR, approbation par Alfred Android)
+  -> https://alfred-mcp.manustrozor.workers.dev/mcp
+       D1 dédiée : téléphone propriétaire, autorisations, clé AEAD enveloppée
+       KV dédiée : autorisations OAuth (bibliothèque Cloudflare)
+       binding privé MCP_RELAY
+          -> alfred-mcp-relay.manustrozor.workers.dev/v1/
+             DO dédié : chiffré, watermark, commandes, reçus
+Android -> MCP HTTPS fixe (approbation propriétaire) et relais HTTPS fixe (ALFRED2)
+```
+
+Le relais est une seconde instance du **même code** de [relais](../chatgpt-relay/worker.mjs) avec namespace DO, secret de service et configuration distincts, sans accès à Enable Banking. Ne jamais donner au nouveau MCP le secret actuel du relais historique. Les définitions des outils, chiffrement et validation partagent les sources du Site, sans reproduire son authentification. Le Worker indépendant ne lit et ne fait jamais confiance à `oai-authenticated-user-id`, à un nom d'utilisateur fourni par un outil ou à un jeton bancaire.
+
+Publication v2 uniquement (AES-GCM, AAD ALFRED2, 64 KiB, dernière publication consentie, pas de copie en clair en D1). Avec les noms masqués, les catégories personnalisées sont des alias bornés `Catégorie personnalisée N` (1–512), valables dans la publication ; toute autre catégorie personnalisée est masquée côté lecture. Une proposition visant un alias absent/invalide est refusée ; le Site historique garde son filtrage antérieur. `ALFRED2.<pair>.<claim>.<key>.<checksum>` est un code de 10 min à usage unique ; checksum = 16 premiers octets SHA256 du code sans checksum, en base64url. Le téléphone le reçoit par une API propriétaire fixe, puis le revendique au relais ; aucune URL libre. `ALFRED1` reste exclusivement historique. Les pairs expirent à 90 jours, commandes à 15 min maximum ; aucun paiement ni virement. Les outils annoncent leur date/âge indépendamment de la fréquence de publication choisie. Le téléphone peut partager automatiquement après consentement explicite ; le relais refuse **423** la publication automatique v2 tant qu'une proposition active attend une décision, dans la même section sérialisée que la création de proposition. La publication manuelle conserve son comportement antérieur.
+
+Le relais ne possède que le chiffré et les métadonnées ; le MCP déchiffre en mémoire pour répondre, donc ce système **ne protège pas** du serveur MCP ou d'un administrateur Cloudflare compromis. Limiter les droits IAM à chaque service, activer MFA administrateur, maintenir clés distinctes, désactiver logs/observabilité de payloads et sauvegardes inutiles. Le code wrappe la clé AEAD en D1 avec AES-GCM sous une KEK séparée, AAD liée à l'identité et au pair ; une fuite D1 seule ne livre pas la clé. Cet enveloppement n'est pas une garantie d'effacement physique dans les sauvegardes techniques. Les secrets ne figurent ni dans le dépôt, ni le package, ni les réponses d'outil.
+
+## Authentification par Alfred
+
+1. **Inscription initiale propriétaire (une seule fois)** : 32 octets aléatoires encodés en base64url (43 caractères, sans padding), générés côté propriétaire. Seul leur SHA-256 hexadécimal (calculé sur le texte ASCII, 64 caractères minuscules) est configuré dans `DEVICE_ENROLLMENT_HASH` et leur échéance UTC dans `DEVICE_ENROLLMENT_EXPIRES_AT` (maximum 60 min dans le futur ; 20 min suggérées). Aucune inscription anonyme avec identité choisie ; administrateur Cloudflare seul peut configurer ce hachage. Le code brut ne doit jamais passer par chat, GitHub, log ou console partagée, ni être stocké en clair par le serveur. Le téléphone contacte `POST /api/device/enroll` par HTTPS ; D1 consomme le hachage une seule fois dans une transaction qui invalide toute ancienne autorisation et association. Le jeton opaque de 32 octets retourné est un credential **téléphone**, non un jeton MCP, à garder seulement dans le stockage natif protégé par Keystore. Il expire après 365 jours. Le serveur ne stocke que son hash.
+2. **Connexion ChatGPT** : l'URL OAuth `/authorize` affiche un code aléatoire de 16 octets (22 caractères base64url, 10 min) pour le propriétaire. Ouvrir Alfred Android, saisir ce code, vérifier scopes et adresse de retour, approuver ou refuser explicitement. Dans le navigateur OAuth d'origine, cliquer ensuite « Continuer après approbation ». Le code visible dans le navigateur ne suffit pas pour autoriser un tiers, ne vaut pas inscription, et un navigateur différent ne peut pas terminer. La confirmation est liée à la session de ce navigateur par le cookie de la bibliothèque OAuth, à l'epoch du propriétaire et à la demande exacte, consommée une fois par D1. Le nom du client est une **déclaration DCR**, non une preuve d'identité ; la destination HTTPS exacte est validée séparément.
+3. **Association** : seulement après la fin de l'autorisation OAuth, Alfred Android peut créer et revendiquer ALFRED2 ; aucune publication avant autorisation et consentement au partage. Le bouton Déconnecter retire la clé et invalide tous les grants ChatGPT via D1. Le jeton téléphone reste utilisable pour approuver une nouvelle demande. Une demande de révocation échouée côté relais ne doit pas être présentée comme confirmée ; seul l'identifiant opaque du pair retiré (sans clé) est gardé jusqu'à confirmation distante ou expiration, avec reprise au prochain clic ou au cron.
+4. **Perte/réinstallation/changement du téléphone** : nouvelle inscription par un **nouveau** code fort et admin Cloudflare. Ancien hash déjà utilisé ne peut jamais être réutilisé. Génération changée atomiquement, ancien jeton téléphone, demandes en attente, ancien accès ChatGPT et clé de pair deviennent invalides. Échec/perte de la réponse d'inscription après consommation : reprovisionner un nouveau hash et une nouvelle échéance, ne jamais réessayer l'ancien code ni activer un mode de récupération public.
+
+## API propriétaire Android (HTTPS fixe)
+
+Aucun CORS, aucune mutation par navigateur ou paramètre d'URL. Requêtes POST JSON exactes ; toutes les routes sauf inscription exigent `Authorization: Bearer <deviceToken>` (pas le jeton du relais ni le jeton OAuth). Le jeton est distinct de la clé et du jeton de publication relayés ; ne pas exposer ces secrets à JavaScript.
+
+| Méthode et route | Corps | Retour |
+|---|---|---|
+| POST `/api/device/enroll` | `{enrollmentCode}` | 201 `{deviceToken}` |
+| POST `/api/device/authorization/inspect` | `{code}` | `{code,expiresAt,scope,clientName,redirectUri}` |
+| POST `/api/device/authorization/approve` | `{code,allowProposals:boolean}` | `{approved:true}` |
+| POST `/api/device/authorization/deny` | `{code}` | `{denied:true}` |
+| GET `/api/device/status` | aucun | `{association,authorized}` |
+| POST `/api/device/pair` | `{}` | 201 `{code,expire_le}` ALFRED2 |
+| DELETE `/api/device/pair` | aucun | `{supprime:true,relais_revoque:boolean}` |
+| DELETE `/api/device/access` | aucun | `{supprime:true,relais_revoque:boolean}` |
+
+Association ∈ absente/active/expirée/à terminer. `authorized` indique une autorisation OAuth complétée dans la génération courante, **pas** la validité instantanée du jeton ChatGPT ou la présence d'un instantané. Une paire existante donne 409 ; une création non revendiquée doit être retirée avant réessai. Après approbation/refus du code, nouvelle décision impossible. Un échec est un statut non-2xx avec message générique sans secret. Limite de débit 429 / Retry-After (D1, fenêtre minute, globale et par ingress IP hachée, purge TTL) sur les routes d'authentification ; le code téléphone et le code d'inscription sont cryptographiquement aléatoires. Ajouter une limite de débit Cloudflare en amont et surveiller les coûts avant déploiement.
+
+## OAuth et séparation des droits
+
+- Flux géré par `@cloudflare/workers-oauth-provider` 1.5.0 (DCR strict, pas CIMD, pas de token statique/compte de service). PKCE S256, un seul redirect URI exact autorisé, `resource` canonique, tokens 15 min et grants 30 jours. En l'absence de resource dans une requête OAuth, la bibliothèque sélectionne son unique resource ; une resource différente est rejetée.
+- URL d'autorisation `/authorize`, token `/token`, inscription `/register`, metadata `/.well-known/oauth-authorization-server`, resource metadata `/.well-known/oauth-protected-resource/mcp`. Le serveur ne contacte aucun fournisseur d'identité externe. La page `/` explique la connexion ; aucune session web de gestion, aucune opération ni clé de pair dans le navigateur.
+- Scopes `alfred:read` et `alfred:propose`. Le premier ne permet aucune proposition ; le second **ne permet jamais** d'appliquer une modification. Impossible d'approuver une proposition non demandée. Vérification du scope, du propriétaire pseudonymisé D1, de la génération d'autorisation, de l'audience et de l'expiration à chaque appel et échange/rafraîchissement. Cookie de transaction OAuth, origine exacte du POST, CSP anti-framing, no-store. Les props OAuth ne contiennent ni credential téléphone ni donnée personnelle.
+- Retrait d'association et révocation : clé retirée et epoch invalidé en D1 avant tentative de révocation distante ; les anciens grants sont inutilisables immédiatement même avant propagation KV, puis nettoyage KV best effort limité aux générations retirées. Les anciennes réponses dans les conversations ne sont pas effacées. Cron purge transitions et compteurs expirés, associations expirées et tombstones après révocation/expiry ; le relais possède son propre alarm/TTL. Une réassociation crée de nouvelles clés, sans relire ni importer le stockage du Site.
+
+Sources primaires : [OAuth OpenAI](https://developers.openai.com/plugins/build/auth), [MCP HTTP Cloudflare](https://developers.cloudflare.com/agents/model-context-protocol/protocol/transport/), [autorisation Cloudflare](https://developers.cloudflare.com/agents/model-context-protocol/protocol/authorization/).
+
+## Recette locale (sans données réelles)
+
+Depuis ce dossier, Node 22.19+ (Node 24 recommandé) :
+
+```sh
+npm ci
+npm test
+# non-régression du Site depuis la racine du dépôt
+ALFRED_RELAY_MODULE=file://$PWD/chatgpt-relay/worker.mjs node --test chatgpt-relay/site-v5/worker/*.test.js
+node --test chatgpt-relay/*.test.mjs
+```
+
+La recette Workerd vérifie aussi le manifeste OAuth du paquet, le snapshot produit par `richSnapshot` mobile et la proposition déchiffrée acceptée par `previewChange` sans mutation. Elle utilise un vrai MCP SDK HTTP, OAuthProvider, D1, KV et Durable Object éphémères, aucun appel d'identité externe ni vraie identité. Refus de la falsification d'identité Site, mauvais code/credential, inscription concurrente et rejouée, origine/redirect/resource/PKCE invalides, copie du handle dans un autre navigateur, décision expirée/refusée/rejouée, scope non demandé, rate-limit, réinscription et réveil de l'ancienne session refusés ; contrôle appairage ALFRED2, clé enveloppée, lecture synthétique, proposition seulement, garde-fou automatique 423 + reprise après reçu, reçu contrôlé/idempotent. Test cœur supplémentaire : snapshot ancien daté, refus proposition ancienne, rejeu, clé inter-propriétaire, KEK incorrecte, suppression locale si relais indisponible, reprise de révocation et purge.
+
+## Préparation de déploiement — autorisation séparée
+
+La [procédure d'évolution des services de test existants](UPGRADE-STAGING.md) prévoit l'application additive de la migration D1 **0002_device_auth**, le déploiement des seuls deux Workers dédiés, la configuration par hash du téléphone propriétaire et le test réel ChatGPT avec le paquet privé Alfred. Le provisionnement initial du 31/12 est un historique d'installation fermée, **ne pas le relancer**.
+
+Le code, le ZIP, une recette locale et un logo ne démontrent ni la compatibilité OAuth réelle de ChatGPT Web/Android/Dot, ni le fonctionnement du téléphone physique, ni les droits d'administration Cloudflare. Ces points restent à valider sur données fictives, après autorisations distinctes, avant toute bascule réelle. Conserver l'association historique jusqu'au test complet.

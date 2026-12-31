@@ -10,9 +10,13 @@ Un comptable personnel supervisé : Alfred possède les données locales et prod
 
 Les consolidations et corrections 0.15.x sont livrées ou candidates selon [l'état vérifié](etat-actuel.md). Maintenir une intégration responsable, tests synthétiques et contre-vérification selon les [critères qualité](livraison.md#critères-avant-livraison). Corriger les défauts sur preuves, préserver les données, séparer développement, déploiement et signature.
 
-## 0.16 — automatisations proposées (non Go)
+## 0.16.0 — connecteur privé indépendant (candidat)
 
-- Publication automatique d'instantané **opt-in** après une synchronisation réussie, avec portée, fraîcheur et révocation explicites ; étudier faisabilité Android en arrière-plan, quotas et expirations sans promettre de temps réel.
+Voir [état vérifié](etat-actuel.md) et [préparation/recette](../chatgpt-mcp/README.md). Authentification via Alfred sans Google, partage persistant et actualisation optionnelle au premier plan sont dans le candidat. La mise à niveau des services, la signature, la recette fictive dans ChatGPT web et Android/Dot et la bascule personnelle restent distinctes.
+
+## Après 0.16.0 — automatisations proposées (non Go)
+
+- Étudier la publication sur événement Android en arrière-plan au-delà des événements au premier plan du candidat 0.16.0 ; quotas, autorisation opt-in et visibilité des échecs, sans promettre de temps réel.
 - Propositions de modification et de classement regroupées en une liste sélectionnable, validation locale du lot et rejet des cas ambigus ; identités précises, gestion des conflits, transaction locale, tests d'atomicité et de reprise.
 - Alertes utiles : écart de tarif, prélèvement inattendu, dérive du budget ou mauvais classement. Pas de notification répétitive.
 - Aucun simulateur MCP supplémentaire, aucune écriture bancaire. Les services bancaires restent en lecture, et Alfred conserve les calculs financiers déterministes.

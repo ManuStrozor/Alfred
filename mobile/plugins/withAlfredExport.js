@@ -16,6 +16,7 @@ module.exports=function withAlfredExport(config){
    await fs.copyFile(path.join(c.modRequest.projectRoot,'native/export/AlfredExportPackage.java'),path.join(root,'AlfredExportPackage.java'));
    await fs.copyFile(path.join(c.modRequest.projectRoot,'native/direct/AlfredDirectPackage.java'),path.join(root,'AlfredDirectPackage.java'));
    await fs.copyFile(path.join(c.modRequest.projectRoot,'native/direct/DirectCipher.java'),path.join(root,'DirectCipher.java'));
+   await fs.copyFile(path.join(c.modRequest.projectRoot,'native/direct/DirectTransport.java'),path.join(root,'DirectTransport.java'));
    return c;
  }]);
 };

@@ -57,11 +57,21 @@ export const richTools=[
 // versions: custom categories were free text even with names disabled.
 const publicCategories=new Set(['Loyer','Énergie','Eau','Assurance','Entretien','Courses','Hygiène','Maison','Vêtements','Carburant','Voiture','Parking','Transports publics','Pharmacie','Consultations','Mutuelle','Restaurants','Sorties','Vacances','Abonnements','Jeux','Enfants','Scolarité','Cadeaux','Pension','Épargne','Placements','Crédits','Impôts','Frais bancaires','Salaire','Allocations','Remboursements','Autres revenus','Dons','Dépenses diverses','Non classé']);
 const redactAccount=a=>({...a,nom:a.nom.replace(/(?:\s*[·•#:-]\s*|\s+)\d{2,4}$/,'').trim()});
-const redactCategory=(r,scope)=>scope.libelles||!Object.hasOwn(r,'categorie')||publicCategories.has(r.categorie)?r:{...r,categorie:null};
-export function richRead(name,args,p,meta){
+// New independent MCP only: deterministic per-publication aliases contain no raw custom label.
+export function maskedCategoryAlias(value){
+ if(typeof value!=='string')return false;
+ const match=/^Catégorie personnalisée ([1-9][0-9]{0,2})$/.exec(value);
+ return !!match&&Number(match[1])<=512;
+}
+export function validateMaskedAliasProposal(args,p){
+ if(!p.scope.libelles&&typeof args.category==='string'&&args.category.startsWith('Catégorie personnalisée '))
+  demand(maskedCategoryAlias(args.category)&&[...p.operations,...p.regles].some(row=>row.categorie===args.category),'Catégorie masquée absente de la publication.');
+}
+const redactCategory=(r,scope,maskedAliases)=>scope.libelles||!Object.hasOwn(r,'categorie')||publicCategories.has(r.categorie)||maskedAliases&&maskedCategoryAlias(r.categorie)?r:{...r,categorie:null};
+export function richRead(name,args,p,meta,{maskedAliases=false}={}){
  if(name==='consulter_budget_importe'&&exact(args,[]))return {...meta,comptes:p.comptes.map(redactAccount),paie:p.paie,scope:p.scope,historique:p.historique};
  if(name==='expliquer_donut_importe'&&exact(args,[]))return {...meta,comptes:p.comptes.map(a=>({ref:a.ref,nom:redactAccount(a).nom,budget:a.budget})),message:'Répartition calculée dans Alfred à la publication, pas une estimation du jour.'};
  demand(readTools.includes(name)&&Object.keys(args).every(k=>['offset','compte'].includes(k))&&(args.offset===undefined||Number.isInteger(args.offset)&&args.offset>=0)&&(args.compte===undefined||p.comptes.some(a=>a.ref===args.compte)),'Outil ou arguments non reconnus.');
  const key={consulter_operations:'operations',consulter_deplacements:'deplacements',consulter_pochettes:'pochettes',consulter_previsions:'previsions',consulter_regles:'regles',consulter_cycles:'cycles'}[name],rows=p[key].filter(r=>args.compte===undefined||(r.compte===args.compte||key==='deplacements'&&(r.source===args.compte||r.destination===args.compte))),offset=args.offset??0;
- return {...meta,section:key,total:rows.length,offset,suivant:offset+25<rows.length?offset+25:null,donnees:rows.slice(offset,offset+25).map(r=>redactCategory(r,p.scope)),...(key==='operations'?{historique:p.historique}:{})};
+ return {...meta,section:key,total:rows.length,offset,suivant:offset+25<rows.length?offset+25:null,donnees:rows.slice(offset,offset+25).map(r=>redactCategory(r,p.scope,maskedAliases)),...(key==='operations'?{historique:p.historique}:{})};
 }

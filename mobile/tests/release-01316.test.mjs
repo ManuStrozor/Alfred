@@ -97,6 +97,8 @@ test('surface native entière et sortie sans reset intermédiaire ; accueil fixe
  assert.match(src,/operationData\(data,day\)/);assert.match(src,/linkedForecastTransactions\(data,f.id\)/);assert.match(src,/effectiveReal=\{active.view.effectiveReal\}/);
  assert.doesNotMatch(src,/profile\.blocks|profile\.density|MarkMovementButton|hiddenReferences|section==='analysis'/);
  assert.equal((src.match(/<BudgetDonut /g)||[]).length,1);assert.equal(existsSync(new URL('../app/taches.tsx',import.meta.url)),false);
- const pkg=JSON.parse(read('package.json'));for(const dep of ['expo-router','expo-blur','@react-navigation/bottom-tabs','react-native-screens','react-dom'])assert.equal(pkg.dependencies[dep],undefined);
+ const pkg=JSON.parse(read('package.json'));for(const dep of ['expo-router','@react-navigation/bottom-tabs','react-native-screens','react-dom'])assert.equal(pkg.dependencies[dep],undefined);
+ // A formerly unused dependency is now intentionally used by the title backdrop.
+ assert.ok(pkg.dependencies['expo-blur']);assert.match(read('src/design/PageTopBar.tsx'),/import \{BlurView\} from 'expo-blur'/);
  assert.equal(JSON.parse(read('app.json')).expo.android.package,'fr.manu.alfred.banque');
 });

@@ -1,0 +1,21 @@
+name = "alfred-mcp"
+main = "worker.mjs"
+compatibility_date = "2026-12-30"
+workers_dev = true
+preview_urls = false
+[observability]
+enabled = false
+[[services]]
+binding = "MCP_RELAY"
+service = "alfred-mcp-relay"
+# Supply distinct, newly provisioned IDs before any deployment.
+[[d1_databases]]
+binding = "DB"
+database_name = "alfred-mcp-private"
+database_id = "00000000-0000-0000-0000-000000000000"
+migrations_dir = "migrations"
+[[kv_namespaces]]
+binding = "OAUTH_KV"
+id = "00000000000000000000000000000000"
+[triggers]
+crons = ["17 3 * * *"]

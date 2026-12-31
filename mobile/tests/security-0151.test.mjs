@@ -23,9 +23,9 @@ test('0.15.1: native receipt outbox and applying guard are connected to the JS c
  const java=readFileSync(new URL('../native/direct/AlfredDirectPackage.java',import.meta.url),'utf8');
  const connector=readFileSync(new URL('../src/design/ChatGptConnector.tsx',import.meta.url),'utf8');
  const read=java.slice(java.indexOf('@ReactMethod public void readCommand'),java.indexOf('@ReactMethod public void validateCommand'));
- assert.ok(read.indexOf('flushReceipts(data)')<read.indexOf('request("commands"'));
+ assert.ok(read.indexOf('flushReceipts(data)')<read.indexOf('request(data,"commands"'));
  assert.match(read,/data.has\("applying_command"\)[\s\S]*recordReceipt\(data,id,"unknown"\)/);
- assert.match(java,/receipt_outbox[\s\S]*request\("receipt"[\s\S]*put\("receipt_outbox",next\)/);
+ assert.match(java,/receipt_outbox[\s\S]*request\(data,"receipt"[\s\S]*put\("receipt_outbox",next\)/);
  assert.match(java,/applying_command"\)\)&&"conflict"\.equals\(status\)\?"unknown":status/);
  assert.match(connector,/snapshot.day!==parisBudgetDay\(\)\|\|cmd.expires<=Date.now\(\)/);
  assert.match(connector,/receipt.status==='unknown'/);

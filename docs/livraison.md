@@ -26,6 +26,8 @@ Branche Android cumulative : `android/alfred-build`. Ne pas pousser main ni modi
 | `npx --yes --package workerd@1.20261223.1 workerd test chatgpt-relay/tests/workerd-compat.capnp` | Durable Object SQLite du relais, reprise, expiration et reçus tardifs |
 | `ALFRED_RELAY_MODULE=file://$PWD/chatgpt-relay/worker.mjs node --test chatgpt-relay/site-v5/worker/*.test.js` | Contrats intégrés Site privé/relais v2 avec fixtures |
 | `cd mobile && javac -d /tmp/alfred-pull-test native/pull/PullGesture.java native/pull/PullGestureTest.java && java -cp /tmp/alfred-pull-test fr.manu.alfred.banque.PullGestureTest` | Automate natif et géométrie de traction, sans émulateur (CI ajoute SheetGestureTest et vecteurs natifs) |
+| `cd chatgpt-mcp && npm ci && npm test` | Recette OAuth/MCP/relai indépendant en Workerd fictif ; manifeste et moteur mobile vérifiés |
+| `python3 alfred-mcp-package/test_package.py` | Contrat et identité du ZIP MCP privé, hors ligne |
 | root `npm test` | GAS historique (Jest), si périmètre GAS touché seulement |
 
 Source d'autorité pour la liste exacte : [mobile/package.json](../mobile/package.json) et [enable-banking-cloudflare.yml](../.github/workflows/enable-banking-cloudflare.yml). Les tests Node n'émulent pas l'APK ni la banque réelle ; le workflow exécute aussi wrangler dry-run, runtime et serveur HTTPS local avec faux jeton. L'émulateur Android peut être exécuté par une recette distincte, isolée, sans donnée réelle. Ne pas répéter des CI coûteuses si le blocage est uniquement une fixture : corriger/tester la fixture, sans changer l'application.

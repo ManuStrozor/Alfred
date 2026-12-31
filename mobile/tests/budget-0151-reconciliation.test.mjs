@@ -81,7 +81,7 @@ test('proof includes nonshared bank balance and calendar state; masking custom c
  await r.importStatement(statement([],0,[booked]));
  const s=await snap(r),t={...s.data.transactions[0],categoryId:'Catégorie personnelle 123'};
  const data={...s.data,transactions:[t]};
- const p=richSnapshot({...s,data},defaultRichScope,now);assert.equal(p.payload.operations[0].categorie,null);
+ const p=richSnapshot({...s,data},defaultRichScope,now);assert.equal(p.payload.operations[0].categorie,'Catégorie personnalisée 1');assert.doesNotMatch(p.json,/Catégorie personnelle 123/);
  const labels=richSnapshot({...s,data},{...defaultRichScope,libelles:true},now);assert.doesNotMatch(labels.payload.comptes[0].nom,/1234/);
  const scope={...defaultRichScope,historique:0},initial=richSnapshot({...s,data},scope,now);
  const changed={...data,bankBalanceReferences:{...data.bankBalanceReferences,[accountId]:{...data.bankBalanceReferences[accountId],amountCents:95001}}};
