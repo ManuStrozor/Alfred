@@ -4,7 +4,7 @@ import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/
 import { ListToolsRequestSchema, CallToolRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { tools } from '../chatgpt-relay/site-v5/worker/index.js';
 import { bodyJSON, json, callTool, purgeData, keyOK } from './core.mjs';
-import { READ, PROPOSE, ORIGIN, RESOURCE, activeOwner, ownerPropsValid, validAuthRequest, createPhoneAuthorization, browserAuthorization, consumePhoneAuthorization, markAuthorized, deviceConfigOK, deviceRequest, withinRateLimit, purgeDeviceAuth } from './device-auth.mjs';
+import { READ, PROPOSE, ORIGIN, RESOURCE, activeOwner, ownerPropsValid, validRedirectUri, validAuthRequest, createPhoneAuthorization, browserAuthorization, consumePhoneAuthorization, markAuthorized, deviceConfigOK, deviceRequest, withinRateLimit, purgeDeviceAuth } from './device-auth.mjs';
 
 const escape=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const exactOrigin=req=>req.headers.get('Origin')===ORIGIN;
@@ -113,7 +113,7 @@ function provider(env){
   },
   accessTokenTTL:900,refreshTokenTTL:30*86400,clientRegistrationTTL:90*86400,
   clientRegistrationCallback:({clientMetadata:c})=>{
-   if(!Array.isArray(c.redirect_uris)||c.redirect_uris.length!==1||c.redirect_uris[0]!==env.CHATGPT_REDIRECT_URI)return {description:'URI de retour non autorisée.'};
+   if(!Array.isArray(c.redirect_uris)||c.redirect_uris.length!==1||!validRedirectUri(c.redirect_uris[0],env))return {description:'URI de retour non autorisée.'};
   }
  });
 }

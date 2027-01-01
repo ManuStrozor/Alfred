@@ -1,6 +1,6 @@
 # Sécurité, permissions et confidentialité
 
-> [Connexion ChatGPT](chatgpt.md) : instantané v2 enrichi publié volontairement, scope choisi, noms/libellés optionnels, chiffré via un relais séparé ; propositions typées soumises à confirmation locale. Aucun identifiant bancaire ni secret transmis. Le masquage interdit émission et approbation ; il ne révoque pas les publications déjà effectuées. Voir le contrat du connecteur pour sa rétention, sa révocation et les limites des demandes.
+> [Connexion ChatGPT](chatgpt.md) : instantané v2 enrichi publié volontairement, scope choisi, noms/libellés optionnels, chiffré via le relais dédié `alfred-mcp-relay`, distinct du Worker bancaire ; propositions typées soumises à confirmation locale. Aucun identifiant bancaire ni secret bancaire transmis ; la passerelle Sites conserve seulement les grants OAuth chiffrés, pas les instantanés ; le MCP déchiffre en mémoire sous consentement. Le masquage interdit émission et approbation ; il ne révoque pas les publications déjà effectuées. Voir le contrat du connecteur pour sa rétention, sa révocation et les limites des demandes.
 
 **Sources :** [worker.mjs](../bank-worker/worker.mjs), [privateBank.ts](../mobile/src/data/privateBank.ts), [bankReturn.ts](../mobile/src/data/bankReturn.ts), [app.json](../mobile/app.json), [wrangler.toml](../bank-worker/wrangler.toml), [bank-worker/README.md](../bank-worker/README.md).
 

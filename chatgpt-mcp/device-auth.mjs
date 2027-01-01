@@ -2,6 +2,9 @@ import {random,hash,hex,keyOK,exact,bodyJSON,json,createPair,revokePair,retirePa
 
 export const READ='alfred:read', PROPOSE='alfred:propose';
 export const ORIGIN='https://alfred-mcp.manustrozor.workers.dev', RESOURCE=ORIGIN+'/mcp';
+// Opt-in exact callback for the owner-private Sites test bridge, never a wildcard.
+export const SITES_REDIRECT_URI='https://alfred-passerelle-test.levelstrawberry4.chatgpt.site/alfred/return';
+export const validRedirectUri=(uri,env)=>typeof uri==='string'&&(uri===env.CHATGPT_REDIRECT_URI||(env.ALFRED_SITES_REDIRECT_URI===SITES_REDIRECT_URI&&uri===SITES_REDIRECT_URI));
 const DAY=86400000, AUTH_TTL=10*60000, DEVICE_TTL=365*DAY;
 const digest=async value=>hex(await hash(value));
 function sameHash(a,b){if(typeof a!=='string'||typeof b!=='string'||a.length!==b.length)return false;let diff=0;for(let i=0;i<a.length;i++)diff|=a.charCodeAt(i)^b.charCodeAt(i);return diff===0;}
@@ -28,7 +31,7 @@ function exactCode(body){return exact(body,['code'])&&codeOK(body.code);}
 const deviceError=(message,status)=>json({message},status);
 const sameScope=(row,request)=>request.redirectUri===row.redirect_uri&&request.clientId===row.client_id&&request.scope.includes(READ)&&request.scope.every(s=>[READ,PROPOSE].includes(s))&&Number(request.scope.includes(PROPOSE))===row.requested_propose&&request.codeChallengeMethod==='S256'&&!!request.codeChallenge&&request.resource===RESOURCE;
 export function validAuthRequest(request,env){
- return request.redirectUri===env.CHATGPT_REDIRECT_URI&&request.responseType==='code'&&request.codeChallengeMethod==='S256'&&typeof request.codeChallenge==='string'&&/^[A-Za-z0-9_-]{43}$/.test(request.codeChallenge)&&request.resource===RESOURCE&&request.scope.includes(READ)&&request.scope.every(s=>[READ,PROPOSE].includes(s));
+ return validRedirectUri(request.redirectUri,env)&&request.responseType==='code'&&request.codeChallengeMethod==='S256'&&typeof request.codeChallenge==='string'&&/^[A-Za-z0-9_-]{43}$/.test(request.codeChallenge)&&request.resource===RESOURCE&&request.scope.includes(READ)&&request.scope.every(s=>[READ,PROPOSE].includes(s));
 }
 export async function createPhoneAuthorization(env,owner,handle,request,clientName,now=Date.now()){
  const code=random(16), expires=now+AUTH_TTL;

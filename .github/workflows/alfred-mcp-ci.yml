@@ -5,7 +5,6 @@ on:
     paths:
       - 'chatgpt-mcp/**'
       - 'chatgpt-relay/**'
-      - 'alfred-mcp-package/**'
       - 'mobile/src/data/**'
       - 'mobile/src/domain/**'
       - 'mobile/src/design/ChatGptConnector.tsx'
@@ -19,11 +18,11 @@ on:
   push:
     branches:
       - 'work/alfred-0160-*'
+      - 'work/alfred-0161-*'
       - 'android/alfred-build'
     paths:
       - 'chatgpt-mcp/**'
       - 'chatgpt-relay/**'
-      - 'alfred-mcp-package/**'
       - 'mobile/src/data/**'
       - 'mobile/src/domain/**'
       - 'mobile/src/design/ChatGptConnector.tsx'
@@ -54,4 +53,3 @@ jobs:
       - run: ALFRED_RELAY_MODULE=file://$PWD/chatgpt-relay/worker.mjs node --test chatgpt-relay/site-v5/worker/*.test.js
       - run: node --test chatgpt-relay/*.test.mjs
       - run: node --test mobile/tests/sharing-0160.test.mjs mobile/tests/mcp-0160-client.test.mjs
-      - run: python3 alfred-mcp-package/test_package.py

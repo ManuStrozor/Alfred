@@ -24,10 +24,9 @@ Branche Android cumulative : `android/alfred-build`. Ne pas pousser main ni modi
 | `cd bank-worker && npx --yes --package workerd@1.20261223.1 workerd test tests/workerd-compat.capnp` | Régression runtime Cloudflare (versions épinglées à vérifier dans workflow) |
 | `node --test chatgpt-relay/*.test.mjs` | Contrats du relais et stockage simulé |
 | `npx --yes --package workerd@1.20261223.1 workerd test chatgpt-relay/tests/workerd-compat.capnp` | Durable Object SQLite du relais, reprise, expiration et reçus tardifs |
-| `ALFRED_RELAY_MODULE=file://$PWD/chatgpt-relay/worker.mjs node --test chatgpt-relay/site-v5/worker/*.test.js` | Contrats intégrés Site privé/relais v2 avec fixtures |
+| `ALFRED_RELAY_MODULE=file://$PWD/chatgpt-relay/worker.mjs node --test chatgpt-relay/site-v5/worker/*.test.js` | Régressions des contrats historiques partagés et du relais v2, avec fixtures |
 | `cd mobile && javac -d /tmp/alfred-pull-test native/pull/PullGesture.java native/pull/PullGestureTest.java && java -cp /tmp/alfred-pull-test fr.manu.alfred.banque.PullGestureTest` | Automate natif et géométrie de traction, sans émulateur (CI ajoute SheetGestureTest et vecteurs natifs) |
-| `cd chatgpt-mcp && npm ci && npm test` | Recette OAuth/MCP/relai indépendant en Workerd fictif ; manifeste et moteur mobile vérifiés |
-| `python3 alfred-mcp-package/test_package.py` | Contrat et identité du ZIP MCP privé, hors ligne |
+| `cd chatgpt-mcp && npm ci && npm test` | Recette OAuth/MCP/relais/passerelle définitive en Workerd fictif ; découverte OAuth et moteur mobile vérifiés |
 | root `npm test` | GAS historique (Jest), si périmètre GAS touché seulement |
 
 Source d'autorité pour la liste exacte : [mobile/package.json](../mobile/package.json) et [enable-banking-cloudflare.yml](../.github/workflows/enable-banking-cloudflare.yml). Les tests Node n'émulent pas l'APK ni la banque réelle ; le workflow exécute aussi wrangler dry-run, runtime et serveur HTTPS local avec faux jeton. L'émulateur Android peut être exécuté par une recette distincte, isolée, sans donnée réelle. Ne pas répéter des CI coûteuses si le blocage est uniquement une fixture : corriger/tester la fixture, sans changer l'application.
@@ -49,7 +48,7 @@ Source d'autorité pour la liste exacte : [mobile/package.json](../mobile/packag
 
 ## Services de production distincts
 
-Une compilation Android ne déploie ni le Worker bancaire ni le relais ChatGPT/Site. Demander accord explicite pour version et code exacts. Contrôler hash source, compatibilité protocole, liaison/stockage et secrets existants (noms seulement), absence de donnée bancaire dans réponse publique, version active. Si retour App Links modifié, vérifier association package/certificat publique ; aucun essai avec consentement ou appel réel. Ne pas revenir à Worker antérieur 0.8 en présence de connexions supplémentaires. Voir [Banques](banques.md) et [Connexion ChatGPT](chatgpt.md#déploiement-distinct-procédure-pour-une-évolution-ultérieure). 
+Une compilation Android ne déploie ni le Worker bancaire ni le relais ChatGPT/Site. Demander accord explicite pour version et code exacts. Contrôler hash source, compatibilité protocole, liaison/stockage et secrets existants (noms seulement), absence de donnée bancaire dans réponse publique, version active. Si retour App Links modifié, vérifier association package/certificat publique ; aucun essai avec consentement ou appel réel. Ne pas revenir à Worker antérieur 0.8 en présence de connexions supplémentaires. Voir [Banques](banques.md) et [Connexion ChatGPT](chatgpt.md#déploiements-et-maintenance). 
 
 ## Reprise après interruption
 

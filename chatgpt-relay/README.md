@@ -1,8 +1,8 @@
-# Relais de publication directe Alfred
-Voir [documentation sectorisée](../docs/chatgpt.md). Le Worker dédié et le patch Site v4 sont des candidats isolés, sans déploiement automatique. Le build Android ne déploie ni ce relais ni le Worker bancaire.
+# Relais chiffré Alfred — module partagé
 
-- `node --test worker.test.mjs` : contrats (faux stockage DO).
-- `wrangler deploy --dry-run` : bundle + binding SQLite.
-- Runtime local : `wrangler dev --local --ip 127.0.0.1 --port 8790 --var SITE_SECRET:SSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSS` puis, autre terminal, `node runtime-check.mjs`. Secret fictif **uniquement local**, ne jamais utiliser en production. Le test ne cible que loopback.
-- `site-v4.patch` à appliquer au commit du Site v3 `fdef376adc260535ee80f7e610427657d5169382`. Exécuter `node --test worker/*.test.js && npm run build && npm run validate` dans le checkout du Site. Le patch contient les changements backend, interface et tests isolés.
-- Déploiement distinct avec l'autorisation du propriétaire, secret généré en mémoire et transmis uniquement aux interfaces sécurisées de Cloudflare et Sites. Ni token bancaire, ni accès au Worker bancaire, ni données en clair dans le relais.
+Le seul déploiement de ce module est `alfred-mcp-relay`, déclaré dans [`chatgpt-mcp/relay.wrangler.toml`](../chatgpt-mcp/relay.wrangler.toml). L’ancien Worker `alfred-chatgpt-relay` et son Durable Object ont été supprimés ; ne pas les recréer. Le relais n’a ni clé de déchiffrement des instantanés ni accès bancaire. Le Worker `alfred` bancaire est distinct.
+
+- Depuis la racine : `node --test chatgpt-relay/*.test.mjs` (contrats, faux stockage DO).
+- Depuis `chatgpt-relay` : `wrangler deploy --config ../chatgpt-mcp/relay.wrangler.toml --dry-run` (compilation uniquement) ; `wrangler dev --config ../chatgpt-mcp/relay.wrangler.toml --local --ip 127.0.0.1 --port 8790 --var SITE_SECRET:SSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSS`, puis `node runtime-check.mjs` dans un autre terminal. Secret fictif strictement local, aucun appel de production.
+- `site-v5/worker` contient les contrats de validation et de chiffrement réutilisés par le MCP ; les tests historiques démontrent la non-régression de ces modules. Aucun script de construction de l'ancien Site n'est maintenu.
+- Pour le contrat courant de la seule intégration : [MCP Alfred](../chatgpt-mcp/README.md) et [passerelle](../chatgpt-mcp/sites-bridge/README.md). Toute évolution de production exige son propre accord explicite et les liaisons/secrets actuels préservés.
