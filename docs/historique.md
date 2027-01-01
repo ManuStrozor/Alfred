@@ -4,6 +4,8 @@ Les anciennes décisions, spécifications, tests, deltas et parcours restent tra
 
 | Archive | Périmètre |
 |---|---|
+| [État vérifié et recette de la 0.16.0 avant retrait historique](https://github.com/ManuStrozor/Alfred/blob/966fb5366136b576bf44227fb8ed88bb453b1c44/docs/etat-actuel.md) | Déploiements, essais, résolution OAuth, APK signée, preuves et versions antérieures 0.15.x. Les anciens services ne sont plus actifs. |
+| [Contrat de transition 0.16.0](https://github.com/ManuStrozor/Alfred/blob/966fb5366136b576bf44227fb8ed88bb453b1c44/docs/chatgpt.md) | Anciennes compatibilités et double connexion, désormais retirées côté service. |
 | [État vérifié après livraison 0.15.6](https://github.com/ManuStrozor/Alfred/blob/60de14b783e0f00e87d5525164c4fdf88a0be0c0/docs/etat-actuel.md) | Preuves de livraison 0.15.6, avant candidature 0.15.7 |
 | [État vérifié après livraison 0.15.5](https://github.com/ManuStrozor/Alfred/blob/bb49f3fdbcf38824cb88da8d327cd0660b64aec1/docs/etat-actuel.md) | Preuves de livraison et validation sur téléphone, avant candidature 0.15.6 |
 | [État vérifié après livraison 0.15.4](https://github.com/ManuStrozor/Alfred/blob/f32cd5ab47d2727f99d1e0e27e4d1a797f24d770/docs/etat-actuel.md) | Preuves de livraison 0.15.4, avant candidature 0.15.5 |
