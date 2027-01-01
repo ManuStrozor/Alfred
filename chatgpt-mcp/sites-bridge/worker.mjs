@@ -1,4 +1,5 @@
 import { tools } from '../../chatgpt-relay/site-v5/worker/index.js';
+import { batchTool, proposalToolName, MAX_MCP_BODY } from '../../chatgpt-relay/site-v5/worker/rich.js';
 
 export const SITE='https://alfred-passerelle-test.levelstrawberry4.chatgpt.site';
 export const UPSTREAM='https://alfred-mcp.manustrozor.workers.dev';
@@ -76,7 +77,7 @@ async function cleanup(env,own,now){
  // Short-lived pending/exchange and refresh leases are never retried after uncertain exchange.
  await env.DB.prepare("DELETE FROM alfred_bridge WHERE owner_hash=? AND (expires_at<=? OR (stage='refreshing' AND lease_until<=?))").bind(own,now,now).run();
 }
-const canonical=tools.filter(t=>!t.name.endsWith('_importe'));
+const canonical=[...tools,batchTool].filter(t=>!t.name.endsWith('_importe'));
 const expose=Object.freeze(canonical.map(t=>({...t})));
 const available=[{name:'tester_connexion_alfred',description:'Teste l’autorisation de la passerelle privée contre Cloudflare sans lire d’instantané.',inputSchema:{type:'object',properties:{},additionalProperties:false},annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false}},...expose];
 // Accept cached pre-promotion clients without advertising duplicate tools or changing privileges.
@@ -140,23 +141,23 @@ export function createBridge(fetcher=fetch,clock=()=>Date.now()){
   const creds=await session(env,own,now);if(!creds)return toolError(connectMessage);
   const check=name==='tester_connexion_alfred',upstream=routes.get(name);
   if(!check&&!upstream)return toolError('Outil inconnu.');
-  if(upstream==='proposer_modification'&&!creds.scope.includes(PROPOSE))return toolError('Permission de proposition refusée dans Alfred.');
+  if(proposalToolName(upstream)&&!creds.scope.includes(PROPOSE))return toolError('Permission de proposition refusée dans Alfred.');
   if(!exact(args,check?[]:Object.keys(canonical.find(t=>t.name===upstream)?.inputSchema?.properties||{})))return toolError('Arguments invalides.');
   // Never forward browser, Sites, cookie or client-provided headers. Fixed resource and allowlisted tool only.
   const id=random(),body=JSON.stringify({jsonrpc:'2.0',id,method:check?'tools/list':'tools/call',params:check?{}:{name:upstream,arguments:args}});
-  if(encoder.encode(body).length>16384)return toolError('Arguments trop volumineux.');
+  if(encoder.encode(body).length>MAX_MCP_BODY)return toolError('Arguments trop volumineux.');
   let response;
   try{response=await callUpstream('/mcp',{method:'POST',headers:{'content-type':'application/json',accept:'application/json, text/event-stream',authorization:'Bearer '+creds.access},body});
    if(response.status===401){await drop(env,own,creds.generation);return toolError(connectMessage)}
-   if(response.status!==200)return toolError(upstream==='proposer_modification'?'Demande refusée ou résultat incertain : vérifie Alfred, ne répète pas la proposition.':'Alfred a refusé la demande ou est indisponible.');
+   if(response.status!==200)return toolError(proposalToolName(upstream)?'Demande refusée ou résultat incertain : vérifie Alfred, ne répète pas la proposition.':'Alfred a refusé la demande ou est indisponible.');
    const v=await boundedJSON(response);
    if(v.jsonrpc!=='2.0'||v.id!==id||!v.result||v.error)throw Error('rpc response');
-   const current=await row(env,own);if(!current||current.generation!==creds.generation||current.stage!=='active'||current.expires_at<=clock())return toolError(upstream==='proposer_modification'?'Résultat incertain : vérifie les propositions dans Alfred avant toute répétition.':connectMessage);
+   const current=await row(env,own);if(!current||current.generation!==creds.generation||current.stage!=='active'||current.expires_at<=clock())return toolError(proposalToolName(upstream)?'Résultat incertain : vérifie les propositions dans Alfred avant toute répétition.':connectMessage);
    if(check){if(!Array.isArray(v.result.tools)||!v.result.tools.some(t=>t.name==='consulter_budget'))throw Error('tools');return {content:[{type:'text',text:JSON.stringify({mode:'connexion_privee',autorisation:true,propositions:creds.scope.includes(PROPOSE),instantaneLu:false})}],isError:false}}
    if(!Array.isArray(v.result.content)||v.result.content.length>4||!v.result.content.every(c=>c.type==='text'&&typeof c.text==='string'))throw Error('tool result');
    // The real MCP remains authoritative on freshness, scope, classification and validation.
    return {content:v.result.content.map(c=>({type:'text',text:c.text})),...(v.result.structuredContent?{structuredContent:v.result.structuredContent}:{}),isError:v.result.isError===true};
-  }catch{return toolError(upstream==='proposer_modification'?'Résultat incertain : vérifie Alfred avant toute répétition.':'Alfred est indisponible. Aucune opération n’a été répétée.')}
+  }catch{return toolError(proposalToolName(upstream)?'Résultat incertain : vérifie Alfred avant toute répétition.':'Alfred est indisponible. Aucune opération n’a été répétée.')}
  }
  return {async fetch(req,env){
   const url=new URL(req.url),path=url.pathname,now=clock();
@@ -166,7 +167,7 @@ export function createBridge(fetcher=fetch,clock=()=>Date.now()){
   if(!pathAllowed.includes(path))return json({error:'not_found'},404);
   try{
    if(path==='/mcp'&&req.method==='POST'){
-    const q=await boundedJSON(req,16384);
+    const q=await boundedJSON(req,MAX_MCP_BODY);
     if(!q||q.jsonrpc!=='2.0'||typeof q.method!=='string')return rpcError(q?.id??null,-32600,'Requête invalide.');
     if(q.method==='server/discover')return rpc(q.id,{supportedVersions:['2026-07-28'],capabilities:{tools:{}}});
     if(q.method==='initialize')return rpc(q.id,{protocolVersion:'2026-07-28',capabilities:{tools:{}},serverInfo:{name:'alfred-sites-bridge',version:'1.0.0'}});

@@ -73,7 +73,7 @@ test('owner/OAuth state, issuer, browser binding, one-use exchange, sealed stora
 test('read-only approval enforced; refresh encrypted; phone revocation 401 erases the bridge token',async()=>{
  const f=fixture();try{
  f.setScope('alfred:read');await f.link();
- const before=f.remote.length;assert.equal((await f.tool('test_proposer_modification',{})).isError,true);assert.equal(f.remote.length,before);
+ const before=f.remote.length;assert.equal((await f.tool('test_proposer_modification',{})).isError,true);assert.equal((await f.tool('proposer_modifications',{})).isError,true);assert.equal(f.remote.length,before);
  f.advance(850000);const result=await f.tool('test_consulter_budget');assert.equal(result.isError,false);assert.equal(f.issued.length,2);
  const refresh=f.remote.find(r=>r.url.endsWith('/token')&&r.init.body.get('grant_type')==='refresh_token');assert.equal(refresh.init.body.get('refresh_token'),f.issued[0].refresh_token);assert.equal(refresh.init.body.get('scope'),'alfred:read');
  const stored=f.sql.prepare('SELECT * FROM alfred_bridge').get();assert.ok(!JSON.stringify(stored).includes(f.issued[1].refresh_token));
@@ -141,8 +141,8 @@ test('definitive Site advertises canonical tools only, keeps authorized legacy a
  const before=await f.bridge.fetch(f.req('/'),f.env);
  const html=await before.text();assert.match(html,/Alfred · connexion privée/);assert.doesNotMatch(html,/passerelle de test|données réelles pour la recette/);
  const list=async(bridge)=>bridge.fetch(f.req('/mcp','POST','owner-a',{'content-type':'application/json'},JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/list',params:{}})),f.env).then(r=>r.json()).then(r=>r.result.tools);
- const tools=await list(f.bridge);const names=tools.map(t=>t.name);assert.equal(new Set(names).size,names.length);assert.equal(names.length,11);
- for(const name of ['consulter_budget','consulter_operations','proposer_modification','etat_modification','tester_connexion_alfred'])assert.ok(names.includes(name));
+ const tools=await list(f.bridge);const names=tools.map(t=>t.name);assert.equal(new Set(names).size,names.length);assert.equal(names.length,12);
+ for(const name of ['consulter_budget','consulter_operations','proposer_modification','proposer_modifications','etat_modification','tester_connexion_alfred'])assert.ok(names.includes(name));
  assert.ok(tools.every(t=>!t.name.startsWith('test_')&&!t.description.includes('RECETTE ALFRED')));
  await f.link();const row=f.sql.prepare('SELECT * FROM alfred_bridge').get();assert.ok(row.encrypted);assert.equal(row.stage,'active');
  const count=f.remote.length;const live=await f.tool('consulter_budget');assert.equal(live.isError,false);assert.equal(live.structuredContent.synthetic,true);
@@ -150,5 +150,22 @@ test('definitive Site advertises canonical tools only, keeps authorized legacy a
  assert.equal(f.remote.length,count+2);assert.equal(f.sql.prepare('SELECT * FROM alfred_bridge').get().generation,row.generation);
  assert.equal(JSON.parse((await f.tool('tester_connexion_alfred')).content[0].text).mode,'connexion_privee');
  assert.equal((await f.tool('consulter_budget',{},'owner-b')).isError,true);
+ }finally{f.sql.close()}
+});
+
+test('batch forwarding is bounded, proposal scope protected, never automatically repeated',async()=>{
+ const f=fixture();try{
+ await f.link();
+ const batch={publication:new Date().toISOString(),items:Array.from({length:100},(_,i)=>({action:'classer_operation',target:'O'+(i+1),rule:'Besoins',category:'雪'.repeat(100)}))};
+ assert.ok(Buffer.byteLength(JSON.stringify(batch))>16384);
+ const before=f.remote.length;
+ const result=await f.tool('proposer_modifications',batch);
+ assert.equal(result.isError,false);
+ assert.equal(f.remote.length,before+1);
+ assert.deepEqual(JSON.parse(f.remote.at(-1).init.body).params,{name:'proposer_modifications',arguments:batch});
+ assert.ok(!JSON.stringify(f.sql.prepare('SELECT * FROM alfred_bridge').get()).includes('雪'));
+ const tooLarge={...batch,items:batch.items.map(x=>({...x,category:'x'.repeat(1000)}))};
+ const prior=f.remote.length;assert.equal((await f.tool('proposer_modifications',tooLarge)).code,-32000);assert.equal(f.remote.length,prior);
+ f.setFail('mcp401');assert.equal((await f.tool('proposer_modifications',batch)).isError,true);assert.equal(f.remote.length,prior+1);
  }finally{f.sql.close()}
 });

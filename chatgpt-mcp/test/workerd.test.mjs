@@ -4,7 +4,7 @@ import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 import { build } from 'esbuild';
 import { readFile } from 'node:fs/promises';
 import { deviceRequest } from '../device-auth.mjs';
-import { richSnapshot, previewChange } from '../../mobile/src/data/chatGptRich.ts';
+import { richSnapshot, previewChange, previewBatch } from '../../mobile/src/data/chatGptRich.ts';
 import { budgetPrefs } from '../../mobile/src/data/dailyBudget.ts';
 import { parisBudgetDay } from '../../mobile/src/data/localRefresh.ts';
 const root=new URL('../',import.meta.url);
@@ -17,7 +17,17 @@ const challenge=async v=>(await digest(v)).toString('base64url');
 const rich=at=>{
  const now=new Date(at),day=parisBudgetDay(now);
  const snapshot={day,prefs:budgetPrefs(null),data:{accounts:[{id:'synthetic-account',name:'Compte fictif',type:'checking',currency:'EUR',openingBalanceCents:123456,openingDate:day,savingsRules:[]}],pockets:[],allocations:[],transfers:[],recurring:[],transactions:[]}};
- return richSnapshot(snapshot,{historique:0,libelles:false,epargne:true},now);
+ return richSnapshot(snapshot,{historique:0,libelles:false,epargne:true},now,false);
+};
+const richBatch=at=>{
+ const now=new Date(at),day=parisBudgetDay(now),accountId='synthetic-account';
+ const transaction=(i)=>({id:'synthetic-op-'+String(i).padStart(3,'0'),accountId,date:day,amountCents:-100-i,label:'Commerce fictif '+i,source:'manual',status:'booked',pocketAssignments:[]});
+ const snapshot={day,prefs:budgetPrefs(null),data:{
+  accounts:[{id:accountId,name:'Compte fictif',type:'checking',currency:'EUR',openingBalanceCents:123456,openingDate:day,savingsRules:[]}],
+  pockets:[],allocations:[],transfers:[],recurring:[],transactions:Array.from({length:100},(_,i)=>transaction(i)),
+  bankInternalMovements:[{...transaction(100),source:'bank',label:'Déplacement fictif ignoré'}]
+ }};
+ return richSnapshot(snapshot,{historique:90,libelles:true,epargne:true},now);
 };
 async function envelope(p,pair,key){
  const iv=crypto.getRandomValues(new Uint8Array(12)),generated=Date.parse(p.genere_le),k=await crypto.subtle.importKey('raw',Buffer.from(key,'base64url'),'AES-GCM',false,['encrypt']);
@@ -141,7 +151,7 @@ test('real Workerd OAuth + Alfred phone approval + MCP + independent relay, synt
   const replayed=await grant('alfred:read',{replay:true});assert.equal((await rpc('tools/list',{},replayed)).status,401);
   const token=await grant('alfred:read alfred:propose');
   assert.equal((await rpc('initialize',{protocolVersion:'2025-11-25',capabilities:{},clientInfo:{name:'Synthetic',version:'1'}},token)).status,200);
-  const listed=await rpc('tools/list',{},token);assert.equal(listed.status,200,await listed.clone().text());assert.ok((await listed.json()).result.tools.some(t=>t.name==='consulter_budget'));
+  const listed=await rpc('tools/list',{},token);assert.equal(listed.status,200,await listed.clone().text());const toolList=(await listed.json()).result.tools;assert.ok(toolList.some(t=>t.name==='consulter_budget'));const batchDefinition=toolList.find(t=>t.name==='proposer_modifications');assert.ok(batchDefinition);assert.ok(batchDefinition.securitySchemes[0].scopes.includes('alfred:propose'));
   assert.equal((await tool('consulter_budget',{},token)).isError,true);
   assert.equal((await rpc('tools/list',{},'bad-token')).status,401);
   assert.equal((await deviceCall('status','GET',undefined,ownerDevice)).status,200);
@@ -156,6 +166,9 @@ test('real Workerd OAuth + Alfred phone approval + MCP + independent relay, synt
   const read=await tool('consulter_budget',{},token);assert.equal(read.structuredContent.comptes[0].solde_centimes,123456);
   const args={action:'creer_pochette',target:'C1',publication:p.genere_le,name:'Test fictif',cents:10000,rule:'Besoins'};
   assert.equal((await tool('proposer_modification',{...args,publication:'stale'},token)).isError,true);
+  const oldClient=await tool('proposer_modifications',{publication:p.genere_le,items:[{action:'classer_operation',target:'O1',rule:'Besoins',category:null},{action:'classer_operation',target:'O2',rule:'Besoins',category:null}]},token);
+  assert.equal(oldClient.isError,true);assert.match(oldClient.content[0].text,/compatible/);
+  assert.equal((await(await relayCall('commands',{pair},device)).json()).command,null);
   const prop=await tool('proposer_modification',args,token);assert.equal(prop.isError,false,JSON.stringify(prop));
   const command=(await(await relayCall('commands',{pair},device)).json()).command;assert.equal(command.id,prop.structuredContent.id);
   // An automatic refresh cannot supersede a live proposal or move its base/watermark.
@@ -179,6 +192,7 @@ test('real Workerd OAuth + Alfred phone approval + MCP + independent relay, synt
   assert.equal((await relayCall('publish',{pair,envelope:resumed,automatic:true},device)).status,201);
   const readToken=await grant('alfred:read alfred:propose',{narrow:true});
   assert.equal((await rpc('tools/call',{name:'proposer_modification',arguments:args},readToken)).status,403);
+  assert.equal((await rpc('tools/call',{name:'proposer_modifications',arguments:{}},readToken)).status,403);
   assert.equal((await tool('consulter_budget',{},readToken)).structuredContent.comptes[0].solde_centimes,123456);
   // The actual Sites adapter runs in a separate Workerd worker with a separate D1.
   // No mock OAuth token and no actual finance data: the approved grant reads the synthetic relay fixture above.
@@ -205,6 +219,7 @@ test('real Workerd OAuth + Alfred phone approval + MCP + independent relay, synt
   await linkSite(false);
   const fromSite=await siteTool('consulter_budget');assert.equal(fromSite.structuredContent.comptes[0].solde_centimes,123456);
   assert.equal((await siteTool('test_proposer_modification',args)).isError,true);
+  assert.equal((await siteTool('proposer_modifications',{})).isError,true);
   assert.equal((await siteTool('test_consulter_budget',{},'other-site-owner')).isError,true);
   const bridgeStored=await bridgeDb.prepare('SELECT * FROM alfred_bridge').first();assert.equal(bridgeStored.stage,'active');assert.ok(!JSON.stringify(bridgeStored).includes('123456'));assert.equal(bridgeStored.state_hash,null);
   // Force the adapter clock near expiry, not the authorization server clock, to exercise real refresh.
@@ -219,6 +234,45 @@ test('real Workerd OAuth + Alfred phone approval + MCP + independent relay, synt
   assert.equal(bridgeCommand.id,proposed.structuredContent.id);
   assert.equal(projection.pockets.length,0);
   assert.equal((await relayCall('receipt',{pair,id:bridgeCommand.id,status:'rejected'},device)).status,200);
+  // Publish a synthetic batch-capable phone snapshot and exercise the real
+  // MCP via Sites, including >16KiB UTF-8 request and encrypted relay response.
+  await new Promise(resolve=>setTimeout(resolve,1100));
+  const phone=richBatch(Date.now()),bp=phone.payload;
+  assert.equal(bp.operations.length,101);assert.equal(bp.operations.at(-1).ref,'O101');assert.equal(bp.operations.at(-1).ignoree,true);
+  assert.equal(bp.operations.slice(0,100).some(x=>x.ignoree),false);
+  assert.equal((await relayCall('publish',{pair,envelope:await envelope(bp,pair,key),automatic:true},device)).status,201);
+  const batchRead=await siteTool('consulter_operations');
+  assert.deepEqual(batchRead.structuredContent.capabilities,['batch_classification_v1']);
+  const items=bp.operations.slice(0,100).map(o=>({action:'classer_operation',target:o.ref,rule:'Besoins',category:'雪'.repeat(100)}));
+  const batchArgs={publication:bp.genere_le,items};
+  assert.ok(Buffer.byteLength(JSON.stringify(batchArgs))>16384);
+  for(const bad of [{...batchArgs,publication:p.genere_le},{...batchArgs,items:[items[0],items[0]]},{...batchArgs,items:[items[0],{...items[1],target:'O101'}]},{...batchArgs,items:[items[0],{...items[1],target:'C1'}]},{...batchArgs,items:[items[0],{...items[1],action:'creer_regle'}]},{...batchArgs,items:[...items,items[0]]}]){
+   assert.equal((await siteTool('proposer_modifications',bad)).isError,true);
+   assert.equal((await(await relayCall('commands',{pair},device)).json()).command,null);
+  }
+  const big=await siteTool('proposer_modifications',{...batchArgs,items:items.slice(0,80).map(x=>({...x,category:'\ud800'.repeat(100)}))});
+  assert.equal(big.isError,true);assert.match(big.content[0].text,/volumineux/);
+  const batch=await siteTool('proposer_modifications',batchArgs);
+  assert.equal(batch.isError,false,JSON.stringify(batch));assert.equal(batch.structuredContent.count,100);
+  const bc=(await(await relayCall('commands',{pair},device)).json()).command;
+  assert.equal(bc.count,100);assert.ok(bc.ciphertext.length>16384&&bc.ciphertext.length<60000);assert.equal(bc.base,Date.parse(bp.genere_le));
+  const clear=JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:Buffer.from(bc.nonce,'base64url'),additionalData:new TextEncoder().encode('ALFRED-CMD2|'+pair+'|'+bc.id+'|'+bc.base+'|'+bc.expires)},aes,Buffer.from(bc.ciphertext,'base64url'))));
+  assert.deepEqual(clear,{id:bc.id,base:bc.base,expires:bc.expires,action:'classer_operations',items});
+  // Validate the actual authenticated payload using Android's production
+  // preview path and exact same richSnapshot projection. Preview is read only.
+  const before=JSON.stringify(phone),review=previewBatch(phone,clear);
+  assert.equal(review.rows.length,100);assert.equal(review.rows[0].target,'O1');
+  assert.match(review.rows[0].before,/Commerce fictif/);assert.match(review.rows[0].after,/雪/);
+  assert.equal(JSON.stringify(phone),before);
+  assert.throws(()=>previewBatch(phone,{...clear,base:clear.base-1}));
+  assert.equal((await siteTool('proposer_modifications',{...batchArgs,items:items.slice(0,99)})).isError,true);
+  assert.equal((await relayCall('publish',{pair,envelope:await envelope(rich(Date.now()+1).payload,pair,key),automatic:true},device)).status,423);
+  assert.equal((await relayCall('receipt',{pair,id:bc.id,status:'applied',count:100,applied:32},device)).status,200);
+  const result=await siteTool('etat_modification');assert.equal(result.structuredContent.dernier_resultat.applied,32);assert.equal(result.structuredContent.dernier_resultat.count,100);
+  const batch99=await siteTool('proposer_modifications',{...batchArgs,items:items.slice(0,99)});
+  assert.equal(batch99.isError,false);assert.equal(batch99.structuredContent.count,99);
+  assert.equal((await relayCall('receipt',{pair,id:batch99.structuredContent.id,status:'rejected',count:99,applied:0},device)).status,200);
+
   const oldApproval=await begin();await approve(oldApproval);
   const access=await deviceCall('access','DELETE',undefined,ownerDevice);assert.equal(access.status,200,await access.clone().text());assert.deepEqual(await access.json(),{supprime:true,relais_revoque:true});
   assert.equal(await db.prepare('SELECT * FROM pairs').first(),null);

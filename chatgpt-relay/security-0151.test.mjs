@@ -44,3 +44,34 @@ test('0.15.1: receipt from a 0.15.0 record is retained when a new order is propo
  assert.equal((await(await f.req('commands',{},f.token)).json()).command.id,b.id);
  const read=await(await f.req('read',{},secret)).json();assert.equal(read.receipts[0].status,'applied');
 });
+
+test('0.16.2: selective batch counts, unknown and late receipts preserve identity',async()=>{
+ const f=await fixture(),a={...f.commands('Q'),count:100,ciphertext:'X'.repeat(60000)},b={...f.commands('R'),count:99};
+ for(const c of [{...a,count:1},{...a,count:101},{...a,count:2.5},{...a,ciphertext:'X'.repeat(60001)},{...a,items:[]}])
+  assert.equal((await f.req('propose',{command:c},secret)).status,400);
+ assert.equal((await f.req('propose',{command:a},f.token)).status,401);
+ assert.equal((await f.req('propose',{command:a},secret)).status,201);
+ assert.equal((await f.req('propose',{command:b},secret)).status,409);
+ const pending=await(await f.req('read',{},secret)).json();assert.deepEqual(pending.command,{id:a.id,expires:a.expires,count:100});
+ for(const r of [{id:a.id,status:'applied'},{id:a.id,status:'applied',count:99,applied:32},{id:a.id,status:'unknown',count:100,applied:0},{id:a.id,status:'rejected',count:100,applied:1},{id:a.id,status:'applied',count:100,applied:101}])
+  assert.ok([400,409].includes((await f.req('receipt',r,f.token)).status));
+ const r={id:a.id,status:'applied',count:100,applied:32};
+ assert.equal((await f.req('receipt',r,secret)).status,401);
+ assert.equal((await f.req('receipt',r,f.token)).status,200);
+ assert.equal((await f.req('receipt',r,f.token)).status,200);
+ assert.equal((await f.req('receipt',{...r,applied:31},f.token)).status,409);
+ assert.equal((await f.req('propose',{command:b},secret)).status,201);
+ f.map.get('p:'+pair).command.expires=Date.now()-1;
+ const expired=(await(await f.req('read',{},secret)).json()).receipt;
+ assert.equal(expired.status,'expired');assert.equal(expired.count,99);assert.equal(expired.applied,null);
+ const c=f.commands('T');assert.equal((await f.req('propose',{command:c},secret)).status,201);
+ assert.equal((await f.req('receipt',{id:b.id,status:'unknown',count:99,applied:null},f.token)).status,200);
+ const read=await(await f.req('read',{},secret)).json();
+ assert.equal(read.command.id,c.id);assert.equal(read.receipt,null);
+ assert.equal(read.receipts.find(x=>x.id===b.id).late,true);
+ assert.equal(read.receipts.find(x=>x.id===b.id).applied,null);
+ assert.equal(read.receipts.find(x=>x.id===a.id).applied,32);
+ assert.equal((await f.req('receipt',{id:c.id,status:'rejected'},f.token)).status,200);
+ assert.equal((await f.req('propose',{command:a},secret)).status,409);
+ assert.ok(!Object.hasOwn((await(await f.req('read',{},secret)).json()).receipt,'count'));
+});

@@ -11,7 +11,7 @@ import {validateObservations,validateObservationGap,planBankReconciliation,candi
 import {validatePendingRead,nextPendingSnapshot,pendingDisplay,pendingTransaction,pendingDirection,effectivePending,operationData,pendingClassification,validPendingForecast,pendingEditForBooked,withoutPendingEdit,setPendingEdit,type PendingRead,type PendingSnapshot,type PendingDisplay,type PendingClassification,type PendingEdit} from './bankPending.ts';
 import { reservationView,isSavingsAccount } from './reservation.ts';
 import {envelopeFigures} from './monthly.ts';
-import {budgetPrefs,saveBudgetPrefs,budgetRules,paydayExpenseBoundary,paydayExpensePeriodUpdate,type PaydayPeriodChoice,type BudgetRule} from './dailyBudget.ts';
+import {budgetPrefs,saveBudgetPrefs,budgetRules,salaryCreditIds,paydayExpenseBoundary,paydayExpensePeriodUpdate,type PaydayPeriodChoice,type BudgetRule} from './dailyBudget.ts';
 import {automaticMatcher,classifyMatched,isMatchable,validMatcher,matcherApplicable,matchingCandidates,matcherFrom,validCategory,type OperationMatcher} from './operationMatching.ts';
 import type { AlfredData,BankBalanceReference } from './repositories.ts';
 import type { Transaction,Transfer } from '../domain/types.ts';
@@ -43,6 +43,7 @@ export function checkStatement(x:Statement){
  if(x.pendingRead!==undefined)validatePendingRead(x.pendingRead);
  const seen=new Set<string>();for(const t of x.entries){assertCivilDate(t.date);assertCents(t.cents);if(!keyRE.test(t.id)||seen.has(t.id)||t.date<x.from||t.date>x.asOf||typeof t.label!=='string'||t.label.length>130)throw Error('Opération incompatible.');seen.add(t.id);}
 }
+export type BatchClassification={id:string;accountId:string;status:'booked'|'pending';rule:BudgetRule|null;category:string|null};
 export class LiveRepository extends SqliteAlfredRepository{
  private io:SqliteDb;
  constructor(io:SqliteDb){super(io);this.io=io;}
@@ -169,8 +170,10 @@ export class LiveRepository extends SqliteAlfredRepository{
  }
  /** Provisional edits are part of the pending snapshot, never a posting. */
  async editPendingOperation(expected:PendingDisplay,patch:{classification?:PendingClassification;decision?:'exclude'|'include';forecast?:PendingEdit['forecast']}){
-  await this.io.withTransactionAsync(async()=>{
-   const d=await this.loadAll(),row=pendingDisplay(d).find(t=>t.id===expected.id&&t.accountId===expected.accountId),account=d.accounts.find(a=>a.id===expected.accountId&&!a.archivedAt);
+  await this.io.withTransactionAsync(async()=>this.editPendingInside(await this.loadAll(),expected,patch));
+ }
+ private async editPendingInside(d:AlfredData,expected:PendingDisplay,patch:{classification?:PendingClassification;decision?:'exclude'|'include';forecast?:PendingEdit['forecast']}){
+   const row=pendingDisplay(d).find(t=>t.id===expected.id&&t.accountId===expected.accountId),account=d.accounts.find(a=>a.id===expected.accountId&&!a.archivedAt);
    if(!row||!account||pendingDirection(row.cents)!==pendingDirection(expected.cents)||!row.reference&&(row.date!==expected.date||row.label!==expected.label||row.cents!==expected.cents))throw Error('Opération en attente modifiée par la banque. Vérifie le nouvel état.');
    if(patch.decision&&!isBankMovementCandidate(d,pendingTransaction(row),true))throw Error('Opération bancaire non disponible.');
    const input=patch.classification,current=pendingTransaction(row);
@@ -195,9 +198,10 @@ export class LiveRepository extends SqliteAlfredRepository{
    if(v?.cycle){const b=paydayExpenseBoundary(d,pendingTransaction(row),row.budgetDate??'');if(!b||b.day!==v.cycle.day||b.event.month!==v.cycle.month||typeof v.cycle.inCurrent!=='boolean')throw Error('La période de paie a changé.');}
    if(patch.forecast){const candidate=pendingTransaction(row);if(row.ignored||row.stale||row.uncertain||!validPendingForecast(d,candidate,{...row.edit,direction:pendingDirection(row.cents),seenAt:'',forecast:patch.forecast})||pendingDisplay(d).some(p=>p.id!==row.id&&!p.ignored&&pendingTransaction(p).forecastOccurrenceId===patch.forecast?.id))throw Error('Rapprochement incompatible.');}
    const snapshot=d.bankPending?.[row.accountId];if(!snapshot)throw Error('Opération en attente indisponible.');
-   await this.writePendingSnapshot(row.accountId,setPendingEdit(snapshot,row,patch));
+   const updated=setPendingEdit(snapshot,row,patch);
+   await this.writePendingSnapshot(row.accountId,updated);
+   d.bankPending={...d.bankPending,[row.accountId]:updated};
    if(v?.category){const prefs=budgetPrefs(await this.getPreferencesJson());if(!prefs.operationCategories?.includes(v.category))await saveBudgetPrefs(this,{operationCategories:[...(prefs.operationCategories??[]),v.category]});}
-  });
  }
  async markCustomMovement(id:string,excluded:boolean){
    await this.io.withTransactionAsync(async()=>{
@@ -302,8 +306,10 @@ export class LiveRepository extends SqliteAlfredRepository{
   await this.writeClassification(d,t,next,result.rule.budgetRule);return next;
  }
  async saveOperationClassification(id:string,accountId:string,day:string,pocketId:string|null|undefined,budgetRule:BudgetRule|null|undefined,category:string|null|undefined,confirmGoalTransfer=false,cycle?:PaydayPeriodChoice){
-  await this.io.withTransactionAsync(async()=>{
-   const d=await this.loadAll(),t=d.transactions.find(t=>t.id===id&&t.accountId===accountId&&t.status==='booked'),a=d.accounts.find(x=>x.id===accountId&&!x.archivedAt);
+  await this.io.withTransactionAsync(async()=>this.classifyOperationInside(await this.loadAll(),id,accountId,day,pocketId,budgetRule,category,confirmGoalTransfer,cycle));
+ }
+ private async classifyOperationInside(d:AlfredData,id:string,accountId:string,day:string,pocketId:string|null|undefined,budgetRule:BudgetRule|null|undefined,category:string|null|undefined,confirmGoalTransfer=false,cycle?:PaydayPeriodChoice){
+   const t=d.transactions.find(t=>t.id===id&&t.accountId===accountId&&t.status==='booked'),a=d.accounts.find(x=>x.id===accountId&&!x.archivedAt);
    if(!t||!a||t.date>day||budgetRule!=null&&!budgetRules.includes(budgetRule)||category!=null&&!validCategory(category))throw Error('Classement incompatible.');
    const period=cycle?paydayExpensePeriodUpdate(d,id,accountId,cycle.day,cycle.month,day,cycle.inCurrent):null;
    let next={...t};
@@ -319,6 +325,29 @@ export class LiveRepository extends SqliteAlfredRepository{
    await this.writeClassification(d,t,next,budgetRule);
    if(period)await this.insertPeriod(period);
    this.consumePendingEdit(d,t);await this.persistPending(accountId,d,undefined);
+ }
+ /** A reviewed selection is one local transaction, not N independent commands.
+  * The same internal classification procedures preserve pocket, cycle and pending metadata.
+  * Any failure rolls back every selected change, including preferences. */
+ async saveMcpClassificationBatch(items:BatchClassification[],day:string){
+  if(!Array.isArray(items)||items.length<1||items.length>100||new Set(items.map(x=>x.id)).size!==items.length)throw Error('Sélection de classement invalide.');
+  const currentDay=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Paris'}).format(new Date());
+  await this.io.withTransactionAsync(async()=>{
+   const d=await this.loadAll(),prefs=budgetPrefs(await this.getPreferencesJson()),salary=salaryCreditIds(d,prefs.paydaySchedule);
+   if(currentDay()!==day)throw Error('La journée a changé.');
+   for(const x of items){
+    if(!['booked','pending'].includes(x.status)||salary.has(x.id)||d.bankHistoryOnlyIds?.includes(x.id)||x.rule!==null&&!budgetRules.includes(x.rule)||x.category!==null&&!validCategory(x.category))throw Error('Classement incompatible.');
+    if(x.status==='pending'){
+     const row=effectivePending(d,day).find(p=>p.id===x.id&&p.accountId===x.accountId&&!p.ignored);
+     if(!row||row.cents===0||pendingTransaction(row).pocketAssignments.some(p=>p.goalTransfer)&&x.rule!=='Épargne')throw Error('Opération provisoire indisponible.');
+     await this.editPendingInside(d,row,{classification:{budgetRule:x.rule,category:x.category}});
+    }else{
+     const t=d.transactions.find(t=>t.id===x.id&&t.accountId===x.accountId&&t.status==='booked');
+     if(!t||t.amountCents===0||t.pocketAssignments.some(p=>p.goalTransfer)&&x.rule!=='Épargne')throw Error('Opération indisponible.');
+     await this.classifyOperationInside(d,x.id,x.accountId,day,undefined,x.rule,x.category);
+    }
+   }
+   if(currentDay()!==day)throw Error('La journée a changé.');
   });
  }
  async saveOperationMatcher(rule:OperationMatcher,day:string,applyExample=false){

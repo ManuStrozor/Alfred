@@ -12,7 +12,7 @@ const code=ts.transpileModule(raw,{compilerOptions:{jsx:ts.JsxEmit.React,module:
 
 // Execute the actual screen's handlers and state transitions with an in-memory
 // React hook seam and mocked native bridge; no UI runtime/network/phone data.
-function screen({association='active',masked=false,saving=false,failRevocation=false,receiptSent=true,pending=false,failFlush=false,initialMcp=true,applying=false,corrupt=false,relayFailure=false,legacyJournal=false,oldNative=false}={}){
+function screen({association='active',masked=false,saving=false,failRevocation=false,receiptSent=true,pending=false,failFlush=false,initialMcp=true,applying=false,corrupt=false,relayFailure=false,legacyJournal=false,oldNative=false,batch=false,unknownReceipt=false}={}){
  const state=[],effects=[],calls=[],modules={exports:{}};let i=0,tree,service=oldNative?'legacy':'mcp',command=null,registered=initialMcp,authorized=initialMcp,approved=false,relayRevoked=false,revocations=0;
  const config={mcp:structuredClone(sharing.initialShareConfiguration)};
  const slots={mcp:initialMcp?(corrupt?'indisponible':association):'absente'},receiptPending={mcp:initialMcp&&(pending||applying||corrupt)};
@@ -39,9 +39,11 @@ function screen({association='active',masked=false,saving=false,failRevocation=f
   pairOwner:async(expected)=>{expectService(expected);assert.ok(authorized);calls.push(['pairOwner']);slots.mcp='active';return true},
   resetOwnerPair:async(expected)=>{expectService(expected);slots.mcp='absente';calls.push(['resetOwner']);return true},
   connectionStatus:async()=>JSON.stringify({service,association:slots.mcp,pending:receiptPending.mcp,legacyJournal,...(slots[service]==='révoquée'?{retired:audit()}: {})}),
-  readCommand:async(expected)=>{expectService(expected);calls.push(['read']);if(receiptPending[service]&&failFlush)throw Error('Accusé en attente');receiptPending[service]=false;return command?JSON.stringify(command):null},
+  readCommand:async(expected)=>{expectService(expected);calls.push(['read']);if(receiptPending[service]&&failFlush)throw Error('Accusé en attente');receiptPending[service]=false;return command?JSON.stringify({batchCapable:batch,...command}):null},
   validateCommand:async(...a)=>{expectService(a.at(-1));calls.push(['proof',a.at(-2)]);return true},
-  commandReceipt:async(id,status,expected)=>{expectService(expected);calls.push(['receipt',id,status]);return JSON.stringify({status,sent:receiptSent})},
+  validateBatchCommand:async(id,generation,json,proof,count,selected,commit,expected)=>{expectService(expected);calls.push(['batch-proof',count,selected,commit]);return true},
+  commandBatchReceipt:async(id,status,count,applied,expected)=>{expectService(expected);calls.push(['batch-receipt',id,status,count,applied]);return JSON.stringify({status:unknownReceipt?'unknown':status,count,applied:unknownReceipt?null:applied,sent:receiptSent})},
+  commandReceipt:async(id,status,expected)=>{expectService(expected);calls.push(['receipt',id,status]);return JSON.stringify({status:unknownReceipt?'unknown':status,sent:receiptSent})},
   disconnectMcp:async(expected)=>{expectService(expected);assert.equal(service,'mcp');calls.push(['disconnect','mcp']);config.mcp.automatic=false;
    if(failRevocation)throw Error('offline');authorized=false;approved=false;relayRevoked=!relayFailure||++revocations>1;
    const localRetained=!relayRevoked||receiptPending.mcp;slots.mcp=localRetained?'révoquée':'absente';return JSON.stringify({...audit(),accessRevoked:true,localRetained})},
@@ -49,22 +51,22 @@ function screen({association='active',masked=false,saving=false,failRevocation=f
  };
  const deps={
   react:React,'react-native':{Platform:{OS:'android'},NativeModules:{AlfredDirectPublish:native}},
-  '../data/localRefresh':refresh,'../data/chatGptRich':rich,'../data/chatGptSharing':sharing,'./uiProfile':ui,'./AlertPanel':{BottomSheet:'BottomSheet'},'./components':{Card:'Card',Button:'Button',Link:'Link'},'./Selectors':{Selector:'Selector'},'./nativeTheme':{Text:'Text',TextInput:'TextInput'}
+  '../data/localRefresh':refresh,'../data/chatGptRich':rich,'../data/chatGptSharing':sharing,'./uiProfile':ui,'./AlertPanel':{BottomSheet:'BottomSheet'},'./components':{Card:'Card',Button:'Button',Link:'Link',Toggle:'Toggle'},'./Selectors':{Selector:'Selector'},'./nativeTheme':{Text:'Text',TextInput:'TextInput'}
  };
  new Function('require','exports','module',code)(id=>{assert.ok(id in deps,id);return deps[id]},modules.exports,modules);
  const now=new Date(),day=refresh.parisBudgetDay(now),snapshot={
   day,prefs:{...budgetPrefs(null),hideAmounts:masked},data:{
    accounts:[{id:'fixture-account',name:'Compte fictif',type:'checking',currency:'EUR',openingBalanceCents:100000,openingDate:day,savingsRules:[]}],
-   pockets:[],allocations:[],transfers:[],recurring:[],transactions:[],
+   pockets:[],allocations:[],transfers:[],recurring:[],transactions:batch?[1,2,3].map(i=>({id:'op'+i,accountId:'fixture-account',date:day,label:'Marchand '+i,amountCents:-100,source:'manual',status:'booked',pocketAssignments:[]})):[],
   }
  };
- const props={snapshot,saving,shareRevision:0,afterReceipt:()=>calls.push(['afterReceipt']),publishRich:async(scope,expected,accounts,automatic)=>{expectService(expected);assert.equal(accounts,JSON.stringify(['fixture-account']));calls.push(['publish',{...scope},automatic]);config[service]={...config[service],publishedScope:{...scope},lastPublished:Date.now(),automatic,status:automatic?'ready':'off'};return Date.now()+86400000},applyChange:async(scope,cmd,expected)=>{expectService(expected);calls.push(['apply',scope,cmd.id]);return true}};
+ const props={snapshot,saving,shareRevision:0,afterReceipt:()=>calls.push(['afterReceipt']),publishRich:async(scope,expected,accounts,automatic)=>{expectService(expected);assert.equal(accounts,JSON.stringify(['fixture-account']));calls.push(['publish',{...scope},automatic]);config[service]={...config[service],publishedScope:{...scope},lastPublished:Date.now(),automatic,status:automatic?'ready':'off'};return Date.now()+86400000},applyChange:async(scope,cmd,expected,batchCapable,selection)=>{expectService(expected);calls.push(['apply',scope,cmd.id,...(cmd.action==='classer_operations'?[selection]:[])]);return true}};
  function render(){i=0;tree=modules.exports.ChatGptConnector(props);while(effects.length)effects.shift()();return tree}
  function flatten(n){if(Array.isArray(n))return n.flatMap(flatten);if(!n||typeof n!=='object')return [];return [n,...flatten(n.children)]}
  const find=(type,label)=>flatten(tree).find(n=>n.type===type&&(label===undefined||n.props.label===label||n.props.title===label||n.props.accessibilityLabel===label));
  const hasText=(text)=>flatten(tree).some(n=>n.type==='Text'&&n.children.join('').includes(text));
  const flush=async()=>{await new Promise(r=>setImmediate(r));render();await new Promise(r=>setImmediate(r));render()};
- const press=async(label)=>{const n=find('Button',label)??find('Link',label);assert.ok(n,label);assert.ok(!n.props.disabled,'disabled: '+label);(n.props.onPress??n.props.run)();await flush()};
+ const press=async(label)=>{const n=find('Button',label)??find('Link',label)??find('Toggle',label);assert.ok(n,label);assert.ok(!n.props.disabled,'disabled: '+label);(n.props.onPress??n.props.run)();await flush()};
  const set=async(type,label,value)=>{const n=find(type,label);assert.ok(n,label);(n.props.set??n.props.onChangeText)(value);render();await flush()};
  const close=()=>{const n=find('BottomSheet');assert.ok(n);n.props.close();render()};
  render();
@@ -168,4 +170,27 @@ test('MCP distinguishes authoritative access revoke from failed relay removal an
  assert.equal(s.slots.mcp,'révoquée');assert.ok(s.hasText('Retrait du relais non confirmé'));assert.ok(!s.find('Button','Vérifier et terminer le retrait local'));
  await s.press('Réessayer le retrait du relais');await s.press('Retirer l’association');assert.equal(s.slots.mcp,'absente');assert.ok(s.hasText('Accès ChatGPT et partage révoqués'));
  assert.deepEqual(s.calls,[['disconnect','mcp'],['disconnect','mcp']]);
+});
+
+
+test('batch screen starts deselected, accepts only the selected refs and reports count, can approve all or refuse all',async()=>{
+ const s=screen({batch:true});await s.flush();
+ const id='B'.repeat(22),items=[1,2,3].map(i=>({action:'classer_operation',target:'O'+i,rule:'Besoins',category:'Parking'}));
+ s.setCommand({scope:rich.defaultRichScope,command:{id,base:s.generation,expires:Date.now()+600000,action:'classer_operations',items}});
+ await s.press('Demandes à valider');assert.ok(s.hasText('0 / 3 sélectionnés'));assert.equal(s.count('Toggle'),3);assert.ok(s.find('Button','Appliquer 0 classement(s)').props.disabled);
+ s.close();assert.ok(!s.calls.some(c=>c[0]==='batch-receipt'||c[0]==='apply'));
+ await s.press('Demandes à valider');await s.press('Tout sélectionner');assert.ok(s.hasText('3 / 3 sélectionnés'));
+ const first=s.find('Toggle');await s.press(first.props.label);assert.ok(s.hasText('2 / 3 sélectionnés'));
+ await s.press('Appliquer 2 classement(s)');assert.deepEqual(s.calls.filter(c=>c[0]==='apply').at(-1).at(-1),['O2','O3']);assert.deepEqual(s.calls.filter(c=>c[0]==='batch-receipt').at(-1),['batch-receipt',id,'applied',3,2]);assert.ok(s.hasText('2 / 3 classements enregistrés'));assert.ok(s.calls.some(c=>c[0]==='afterReceipt'));
+ await s.press('Demandes à valider');await s.press('Tout refuser');assert.equal(s.calls.filter(c=>c[0]==='apply').length,1);assert.deepEqual(s.calls.filter(c=>c[0]==='batch-receipt').at(-1),['batch-receipt',id,'rejected',3,0]);
+ await s.press('Demandes à valider');await s.press('Tout sélectionner');await s.press('Appliquer 3 classement(s)');assert.deepEqual(s.calls.filter(c=>c[0]==='apply').at(-1).at(-1),['O1','O2','O3']);
+});
+
+
+test('an acknowledged uncertain batch must not trigger automatic republishing',async()=>{
+ const s=screen({batch:true,unknownReceipt:true});await s.flush();
+ const id='B'.repeat(22),items=[1,2].map(i=>({action:'classer_operation',target:'O'+i,rule:'Besoins',category:'Parking'}));
+ s.setCommand({scope:rich.defaultRichScope,command:{id,base:s.generation,expires:Date.now()+600000,action:'classer_operations',items}});
+ await s.press('Demandes à valider');await s.press('Tout sélectionner');await s.press('Appliquer 2 classement(s)');
+ assert.ok(s.hasText('Résultat local incertain'));assert.ok(!s.calls.some(c=>c[0]==='afterReceipt'));
 });

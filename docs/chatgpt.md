@@ -32,6 +32,14 @@ Une seule demande, durée 15 minutes ; référence et `publication` (genere_le e
 
 Sur le téléphone « Demandes à valider » → Avant/Après → confirmer ou refuser. La preuve locale hachée et gardée dans Keystore porte sur l’intégralité de la projection financière, préférences et périmètre, pas seulement la publication tronquée. Modification ou journée ultérieure, association retirée, demande expirée/différente : application bloquée. Les commandes utilisent les services métier, transaction locale sérialisée et recalcul habituel. Les créations utilisent un identifiant déterministe par commande. Le reçu `applied` signifie une sauvegarde locale, pas une nouvelle lecture du budget. Nouvelle publication distincte (automatique si approuvée, sinon volontaire).
 
+### Candidat 0.16.2 — classement groupé (pas encore déployé)
+
+Le nouvel outil `proposer_modifications` accepte de 2 à 100 actions `classer_operation` distinctes liées à une seule publication. Il ne modifie que la catégorie et la règle budgétaire ; les montants, affectations aux pochettes et données bancaires restent inchangés. Les autres actions restent disponibles individuellement. La capacité `batch_classification_v1` doit être annoncée par un instantané de la nouvelle application ; les clients antérieurs restent compatibles avec les propositions unitaires. Les limites de taille des commandes sont bornées et les actions invalides ou ambiguës sont rejetées.
+
+La demande expire après quinze minutes ; une seule demande active. L’utilisateur examine les avant/après (compte et référence de chaque opération), choisit les lignes ou tout le lot, puis confirme ou refuse. L’application sélectionnée est atomique : une erreur annule la transaction locale. Les lignes non sélectionnées sont refusées. Le reçu indique le nombre demandé et appliqué, ou un résultat incertain (nombre appliqué inconnu) si interruption après le marqueur ; aucun détail financier dans le reçu. Après reçu confirmé, le partage automatique peut republier sans modifier le consentement. Un résultat incertain désactive durablement l’automatique jusqu’à vérification et consentement explicite. Tests sur fixtures uniquement.
+
+Déployer dans l’ordre relais compatible, MCP, passerelle privée existante, puis installer l’APK signée après accords distincts. Aucune réinscription ou nouveau plugin nécessaire. La production 0.16.1 ne dispose pas encore du lot.
+
 ## Sécurité et révocation
 
 AES-GCM et AAD distincts pour commandes et données ALFRED2. Le relais ne reçoit que métadonnées et chiffré ; le téléphone ne lit pas le snapshot via le jeton. Accusés sans détail financier, journal local chiffré des 20 derniers résultats, marqueur d’application avant mutation. Interruption après marqueur : résultat incertain, jamais de rejeu ; un résultat inconnu nécessite de vérifier dans Alfred. Une publication ultérieure invalide la demande ancienne. Les catégories Épargne des objectifs et la paie associée sont protégées.

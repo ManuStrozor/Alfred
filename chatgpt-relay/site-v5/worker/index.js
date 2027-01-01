@@ -1,4 +1,4 @@
-import {validateRich,validateProposal,richTools,richRead,readTools} from "./rich.js";
+import {validateRich,validateProposal,richTools,richRead,readTools,MAX_BATCH_CIPHERTEXT,BatchProposalError} from "./rich.js";
 /** The bridge accepts one explicitly exported aggregate. No names, identifiers,
  * transaction or pocket-level records, account balances, credentials, or writes. */
 const SITE_ORIGIN="https://alfred-demo-budget-mcp.levelstrawberry4.chatgpt.site";
@@ -274,7 +274,9 @@ export async function encryptProposal(row,base,args,now){
   const id=random64(16),expires=Math.min(now+15*60000,row.pair_expiry_ms),iv=crypto.getRandomValues(new Uint8Array(12));
   const {publication,...change}=args,command={id,base,expires,...change},key=await crypto.subtle.importKey("raw",unpack64(row.aead_key),"AES-GCM",false,["encrypt"]);
   const ciphertext=await crypto.subtle.encrypt({name:"AES-GCM",iv,additionalData:new TextEncoder().encode("ALFRED-CMD2|"+row.pair_id+"|"+id+"|"+base+"|"+expires),tagLength:128},key,new TextEncoder().encode(JSON.stringify(command)));
-  return {id,base,expires,nonce:base64url(iv),ciphertext:base64url(new Uint8Array(ciphertext))};
+  const encoded=base64url(new Uint8Array(ciphertext)),batch=change.action==='classer_operations';
+  if(batch&&encoded.length>MAX_BATCH_CIPHERTEXT)throw new BatchProposalError('Lot trop volumineux. Réduis le nombre d’opérations.');
+  return {id,base,expires,nonce:base64url(iv),ciphertext:encoded,...(batch?{count:change.items.length}:{})};
 }
 async function toolCall(params,request,env) {
   const name=params?.name,args=params?.arguments??{};

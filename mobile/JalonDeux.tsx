@@ -4,7 +4,7 @@ import {AlertPanel,AlfredMessageHost,AlfredSheets,BottomSheet,showAlfredMessage}
 import {ChartRing,ForecastChart,Progress,RingLegendTransition} from './src/design/Charts';
 import {donutColors} from './src/design/donutPalette';
 import {publishDonutWidget,invalidateDonutWidget,readWidgetAccount} from './src/design/WidgetBridge';
-import {ChatGptConnector,publishChatGptRich,autoShareChatGpt,validateChatGptCommand,type DirectService} from './src/design/ChatGptConnector';
+import {ChatGptConnector,publishChatGptRich,autoShareChatGpt,validateChatGptCommand,validateChatGptBatch,type DirectService} from './src/design/ChatGptConnector';
 import {PaginatedCard} from './src/design/PaginatedCard';
 import {createCarouselSync,type CarouselSync} from './src/design/carouselSync';
 import {AccountCarousel} from './src/design/AccountCarousel';
@@ -29,7 +29,7 @@ import {accountScope,pocketSubtitle,toastTimeout,importantAlert} from './src/des
 import {Icon,type IconName} from './src/design/PocketIcons';
 import {pocketPalette,pocketSymbol,pocketColor,symbols,groupedPocketIcons,validColor,type PocketSymbol} from './src/design/pocketAppearance';
 import {budgetMonthLabel} from './src/data/dailyBudget';
-import type {RichScope,RequestedChange} from './src/data/chatGptRich';
+import {isBatch,type RichScope,type RequestedCommand} from './src/data/chatGptRich';
 import {LocalBudgetLifecycle,displayedMonth,parisBudgetDay,type LocalSnapshot} from './src/data/localRefresh';
 import {linkedPlanRule} from './src/data/plannedReservations';
 import {budgetDistribution} from './src/data/budgetDistribution';
@@ -1062,10 +1062,10 @@ function Screen() {
    if(!lifecycle.current||busy.current||pullInFlight.current||autoFlight.current||bankWorking)throw Error('Actualisation en cours.');
    beginLocal();closeFeedback();try{return await publishChatGptRich(await lifecycle.current.refresh(),scope,service,accounts,automatic);}catch(e){if(isNativeDatabaseFailure(e)){lastStorageIssue(e,'refresh');throw Error(OPEN_STORAGE_MESSAGE);}throw e;}finally{endLocal();}
   };
-  const applyRichChange=async(scope:RichScope,cmd:RequestedChange,service:DirectService)=>saveLocal(async r=>{
+  const applyRichChange=async(scope:RichScope,cmd:RequestedCommand,service:DirectService,batchCapable:boolean,selection:readonly string[]=[])=>saveLocal(async r=>{
    const fresh={data:await r.loadAll(),prefs:budgetPrefs(await r.getPreferencesJson()),day:parisBudgetDay()};
-   const action=await validateChatGptCommand(fresh,scope,cmd,true,service);
-   await action.run(r);
+   if(isBatch(cmd)){if(!batchCapable)throw Error('Lot incompatible.');const action=await validateChatGptBatch(fresh,scope,cmd,true,service,selection);await action.run(r,selection);}
+   else{const action=await validateChatGptCommand(fresh,scope,cmd,true,service,batchCapable);await action.run(r);}
   },'Modification ChatGPT enregistrée. Aucun mouvement bancaire.',false,false);
   const shared=active&&data&&projection?{row:active,data,day,save,saving,projection}:null;
   const monthLabel=useMemo(()=>data&&projection?budgetHeaderMonth(data,day,prefs.paydaySchedule,projection):budgetMonthLabel(day,null),[data,day,prefs.paydaySchedule,projection]);

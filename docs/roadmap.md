@@ -10,14 +10,18 @@ Un comptable personnel supervisé : Alfred possède les données locales et prod
 
 Les consolidations et corrections 0.15.x sont livrées ou candidates selon [l'état vérifié](etat-actuel.md). Maintenir une intégration responsable, tests synthétiques et contre-vérification selon les [critères qualité](livraison.md#critères-avant-livraison). Corriger les défauts sur preuves, préserver les données, séparer développement, déploiement et signature.
 
-## 0.16.0 — connecteur privé indépendant (candidat)
+## 0.16.1 — connecteur privé définitif
 
-Voir [état vérifié](etat-actuel.md) et [préparation/recette](../chatgpt-mcp/README.md). Authentification via Alfred sans Google, partage persistant et actualisation optionnelle au premier plan sont dans le candidat. La mise à niveau des services, la signature, la recette fictive dans ChatGPT web et Android/Dot et la bascule personnelle restent distinctes.
+Voir [état vérifié](etat-actuel.md) et [contrat](chatgpt.md).
 
-## Après 0.16.0 — automatisations proposées (non Go)
+## 0.16.2 — classement en lot (Go du 01/01/2027)
+
+Demande groupée de 2 à 100 classements sur un instantané, sélection globale ou individuelle sur Android, transaction locale atomique et reçu compté. Le plugin reste unique et les autres modifications restent unitaires. Les services et la signature sont soumis à une autorisation distincte.
+
+## Automatisations ultérieures (non Go)
 
 - Étudier la publication sur événement Android en arrière-plan au-delà des événements au premier plan du candidat 0.16.0 ; quotas, autorisation opt-in et visibilité des échecs, sans promettre de temps réel.
-- Propositions de modification et de classement regroupées en une liste sélectionnable, validation locale du lot et rejet des cas ambigus ; identités précises, gestion des conflits, transaction locale, tests d'atomicité et de reprise.
+- Étendre éventuellement les lots à d’autres types de modifications, après validation du classement en lot et étude des dépendances entre actions.
 - Alertes utiles : écart de tarif, prélèvement inattendu, dérive du budget ou mauvais classement. Pas de notification répétitive.
 - Aucun simulateur MCP supplémentaire, aucune écriture bancaire. Les services bancaires restent en lecture, et Alfred conserve les calculs financiers déterministes.
 
