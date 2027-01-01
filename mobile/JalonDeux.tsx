@@ -4,6 +4,9 @@ import {AlertPanel,AlfredMessageHost,AlfredSheets,BottomSheet,showAlfredMessage}
 import {ChartRing,ForecastChart,Progress,RingLegendTransition} from './src/design/Charts';
 import {donutColors} from './src/design/donutPalette';
 import {publishDonutWidget,invalidateDonutWidget,readWidgetAccount} from './src/design/WidgetBridge';
+import {publishPocketReminders,invalidatePocketReminders,readReminderTarget,configureReminders} from './src/design/ReminderBridge';
+import {reminderTargetExists,type ReminderTarget,type ReminderLead} from './src/design/pocketReminders';
+import {ReminderSettingsPanel} from './src/design/ReminderSettingsPanel';
 import {ChatGptConnector,publishChatGptRich,autoShareChatGpt,validateChatGptCommand,validateChatGptBatch,type DirectService} from './src/design/ChatGptConnector';
 import {PaginatedCard} from './src/design/PaginatedCard';
 import {createCarouselSync,type CarouselSync} from './src/design/carouselSync';
@@ -37,6 +40,7 @@ import {createBudgetProjection,pendingDisplay,pendingTransaction,effectivePendin
 import {candidateMatches,observationGapLabel,type ReconcileSlot} from './src/data/bankReconcile';
 import {PullSurface} from './src/design/PullSurface';
 import {PullLoader} from './src/design/PullLoader';
+import {CentralRefreshLoader} from './src/design/CentralRefreshLoader';
 import {extras,saveCashflow,setCashflowBudgetRule,eraseCashflow,stopCashflow,linkedFlow,linkedForecastTransactions,matchingCashflowCredits,linkCashflow,recordManualCredit,eraseManualCredit,editManualOperation,cycleOutlook,monthlyAnalysis} from './src/data/parity';
 import {generateOccurrences} from './src/domain/forecast';
 import * as NavigationBar from 'expo-navigation-bar';
@@ -74,7 +78,9 @@ import { monthKeyOf, addMonths, monthEnd,addDays,dateInMonth } from './src/domai
 import { annualRule, nextBoundary, frenchDate, ruleLabel, weekNames, validRule } from './src/domain/calendar';
 import { formatEUR } from './src/domain/money';
 
-import {stableUi,accentColor,pocketSortChoices,type UiProfile} from './src/design/uiProfile';
+import {stableUi,accentColor,pocketSortChoices,pocketOrderFor,type UiProfile} from './src/design/uiProfile';
+import {PocketOrderPanel} from './src/design/PocketOrderPanel';
+import {savePocketOrder} from './src/design/pocketOrder';
 import {pocketListRow,orderPocketRows} from './src/design/pocketListPresentation';
 import {maskMoneyText} from './src/design/privacy';
 import {Text,TextInput,View,Pressable,ThemeProvider} from './src/design/nativeTheme';
@@ -227,8 +233,8 @@ function PocketEditor({pocket,close,remove,startConfirm=false,...props}:{pocket?
    {confirm&&remove&&<><Text>Les opérations réelles resteront.</Text><Button label="Confirmer la suppression" disabled={props.saving} onPress={()=>{void remove()}}/></>}
  </FormPanel>;
 }
-function PocketList(props:Shared&{prefs:BudgetPrefs;allAccounts?:boolean}){
-  const [editor,setEditor]=useState<string|null>(null),[deleting,setDeleting]=useState(false);
+function PocketList(props:Shared&{prefs:BudgetPrefs;allAccounts?:boolean;savePresentation?:Save}){
+  const [editor,setEditor]=useState<string|null>(null),[deleting,setDeleting]=useState(false),[reorganizing,setReorganizing]=useState(false);
   const {row,data,day,saving,projection}=props;
   const configured=props.prefs.paydaySchedule?.accountId===row.account.id?props.prefs.paydaySchedule:undefined;
   const projectedPay=configured?estimatedPayday(data,row.account.id,day,configured)?.date:undefined;
@@ -237,14 +243,18 @@ function PocketList(props:Shared&{prefs:BudgetPrefs;allAccounts?:boolean}){
   const open=(id:string)=>{setEditor(id);setDeleting(false)};
   const close=()=>{setEditor(null);setDeleting(false)};
   const deleteSelected=async()=>{if(selected&&await props.save(r=>r.removeCreated('pocket',row.account.id,selected.id),'Pochette supprimée, opérations conservées.'))close()};
-  const sort=stableUi(props.prefs).pocketSort??'completed-last';
-  const entries=orderPocketRows(row.view.pockets.map(p=>pocketListRow(data,p,day,projectedPay,configured?.dayOfMonth,projection)),sort);
+  const ui=stableUi(props.prefs),sort=ui.pocketSort??'completed-last';
+  const canonical=orderPocketRows(row.view.pockets.map(p=>pocketListRow(data,p,day,projectedPay,configured?.dayOfMonth,projection)),'original',pocketOrderFor(ui.pocketOrder,row.account.id));
+  const entries=orderPocketRows(canonical,sort);
+  const renderContent=({p,subtitle,amount,total}:typeof canonical[number])=><><PocketBadge p={p}/><View style={{flex:1,minWidth:0}}><Text style={s.heading}>{p.name}</Text><Text style={s.muted}>{subtitle}</Text><Progress amount={amount} total={total}/></View></>;
   return <List>{props.allAccounts&&<CardTitle>{row.account.name}</CardTitle>}
     {!row.view.pockets.length&&<EmptyState>Aucune pochette.</EmptyState>}
     {row.view.pockets.length>0&&<Selector label="Tri des pochettes" value={sort} choices={pocketSortChoices} disabled={saving} set={value=>{if(value!==sort)void props.save(async r=>{const current=stableUi(budgetPrefs(await r.getPreferencesJson()));await saveBudgetPrefs(r,{uiProfile:{...current,pocketSort:value}})},'Ordre des pochettes enregistré.')}}/>}
-    {entries.map(({p,subtitle,amount,total})=><View key={p.id}>
-        <ListRow accessibilityRole="button" accessibilityLabel={'Détails et modification de '+p.name} onPress={()=>open(p.id)} disabled={saving}><PocketBadge p={p}/><View style={{flex:1}}><Text style={s.heading}>{p.name}</Text><Text style={s.muted}>{subtitle}</Text><Progress amount={amount} total={total}/></View></ListRow>
-      </View>)}
+    {canonical.length>1&&<Link label="Réorganiser" disabled={saving} run={()=>setReorganizing(true)}/>}
+    {entries.map(entry=>{const {p}=entry;return <View key={p.id}>
+        <ListRow accessibilityRole="button" accessibilityLabel={'Détails et modification de '+p.name} onPress={()=>open(p.id)} disabled={saving}>{renderContent(entry)}</ListRow>
+      </View>})}
+    {reorganizing&&<PocketOrderPanel key={row.account.id} accountName={row.account.name} rows={canonical} grouped={sort!=='original'} saving={saving} close={()=>setReorganizing(false)} renderContent={renderContent} persist={(before,next)=>(props.savePresentation??props.save)(r=>savePocketOrder(r,row.account.id,before,next),'')}/>}
     <Button label="＋ Ajouter" disabled={saving} onPress={()=>open('new')}/>
     {editor&&(selected||editor==='new')&&<PocketEditor key={editor} {...props} pocket={selected} close={close} startConfirm={deleting} remove={selected?deleteSelected:undefined}/>}
   </List>;
@@ -570,13 +580,13 @@ function ExpenseEstimator({data,rows,day,accountId,saving,goal,schedule,unit,thr
     </View>}
   </List>;
 }
-type DrillNode={id:string;label:string;amount:number;color:string;caption:string;children:DrillNode[]};
+type DrillNode={id:string;label:string;amount:number;color:string;caption:string;cyclePercent?:number;children:DrillNode[]};
 function BudgetDonutPage({prefs,weather,v}:{prefs:BudgetPrefs;weather?:React.ReactNode;v:ReturnType<typeof budgetDistribution>}){
  const [rule,setRule]=useState<string|null>(null),[detail,setDetail]=useState<string|null>(null);
  const colors=donutColors(!!prefs.lightTheme),track=prefs.lightTheme?'#cbd5e1':'#343447';
  const children:DrillNode[]=v.slices.map(x=>{
   const used=new Set<string>();
-  return {id:x.label,label:x.label,amount:x.amount,color:colors[x.label],caption:x.label==='Reste'?'Reste de ce compte':'Réserve '+formatEUR(x.reserved)+' · Dépensé '+formatEUR(x.spent),children:(v.ruleDetails[x.label]??[]).map((d,i)=>{
+  return {id:x.label,label:x.label,amount:x.amount,color:colors[x.label],cyclePercent:v.total>0&&x.percent!==null&&budgetRules.some(r=>r===x.label)?x.percent:undefined,caption:x.label==='Reste'?'Reste de ce compte':'Réserve '+formatEUR(x.reserved)+' · Dépensé '+formatEUR(x.spent),children:(v.ruleDetails[x.label]??[]).map((d,i)=>{
    const color=validColor(d.color)&&!used.has(d.color)?d.color:pocketPalette.find(c=>!used.has(c))??pocketPalette[i%pocketPalette.length]!;used.add(color);
    return {id:d.id,label:d.label,amount:d.amount,color,caption:d.kind==='pocket'?'Pochette':d.kind==='plan'?'Dépense prévue':'Catégorie · hors pochettes',children:d.parts.map((part,j)=>({id:part.id,label:part.label,amount:part.amount,color:part.kind==='reserve'?colors.Reste:pocketPalette[j%pocketPalette.length]!,caption:part.kind==='reserve'?'Provision restante':'Dépense comptabilisée',children:[]}))};
   })};
@@ -588,9 +598,10 @@ function BudgetDonutPage({prefs,weather,v}:{prefs:BudgetPrefs;weather?:React.Rea
  const total=level?Math.max(0,level.amount):v.total,transitionKey=level?'rule:'+level.id:'root',reduceMotion=stableUi(prefs).reduceMotion;
  return <View style={{gap:8}}>
  {weather}
- <ChartRing slices={segments} transitionKey={transitionKey} reduceMotion={reduceMotion} total={total} amount={level?.amount??v.remaining} label={level?.label??"Reste disponible"} caption={level?.caption??(v.remaining<0?'Sur ce compte · déficit':v.total>0?'Sur ce compte · '+(v.slices.find(x=>x.label==='Reste')?.percent??0)+' %':'Données indisponibles')} background={track} onSlice={pick} onBack={back}/>
+ <ChartRing slices={segments} transitionKey={transitionKey} reduceMotion={reduceMotion} total={total} amount={level?.amount??v.remaining} label={level?.label??"Reste disponible"} caption={level?.cyclePercent!==undefined?level.cyclePercent+' % du cycle':level?.caption??(v.remaining<0?'Sur ce compte · déficit':v.total>0?'Sur ce compte · '+(v.slices.find(x=>x.label==='Reste')?.percent??0)+' %':'Données indisponibles')} background={track} onSlice={pick} onBack={back}/>
+ {level?.cyclePercent!==undefined&&<Text style={[s.muted,{textAlign:'center'}]}>{level.caption}</Text>}
  {!!level&&<View style={s.row}><Text style={s.muted}>Reste de ce compte</Text><Text style={s.amount}>{formatEUR(v.remaining)}</Text></View>}
- <RingLegendTransition transitionKey={transitionKey} reduceMotion={reduceMotion}><View style={s.ruleLegend}>{visible.map(x=><ListRow key={x.id} accessibilityRole="button" accessibilityLabel={x.label+' · '+formatEUR(x.amount)} onPress={()=>pick(x.id)}><View style={{width:12,height:12,borderRadius:6,backgroundColor:x.color}}/><View style={{flex:1,minWidth:0}}><Text style={{fontWeight:x.label==='Reste'?'700':'400'}}>{x.label}</Text>{!!level&&<Text style={s.muted}>{x.caption}</Text>}</View><Text style={[s.amount,x.amount<0&&{color:'#f87171'}]}>{formatEUR(x.amount)}</Text><Text style={s.legendChevron}>›</Text></ListRow>)}</View></RingLegendTransition>
+ <RingLegendTransition transitionKey={transitionKey} reduceMotion={reduceMotion}><View style={s.ruleLegend}>{visible.map(x=><ListRow key={x.id} accessibilityRole="button" accessibilityLabel={x.label+' · '+formatEUR(x.amount)} accessibilityHint={!level&&x.cyclePercent!==undefined?x.cyclePercent+' % du cycle':undefined} onPress={()=>pick(x.id)}><View style={{width:12,height:12,borderRadius:6,backgroundColor:x.color}}/><View style={{flex:1,minWidth:0}}><Text style={{fontWeight:x.label==='Reste'?'700':'400'}}>{x.label}{!level&&x.cyclePercent!==undefined?' · '+x.cyclePercent+' %':''}</Text>{!!level&&<Text style={s.muted}>{x.caption}</Text>}</View><Text style={[s.amount,x.amount<0&&{color:'#f87171'}]}>{formatEUR(x.amount)}</Text><Text style={s.legendChevron}>›</Text></ListRow>)}</View></RingLegendTransition>
  {selectedDetail&&<BottomSheet title={selectedDetail.label} close={()=>setDetail(null)}><Text style={s.note}>{selectedDetail.caption}</Text><Text style={[s.heroAmount,{textAlign:'center'}]}>{formatEUR(selectedDetail.amount)}</Text>{selectedDetail.children.map(p=><ListRow key={p.id}><View style={{flex:1}}><Text>{p.label}</Text><Text style={s.muted}>{p.caption}</Text></View><Text style={s.amount}>{formatEUR(p.amount)}</Text></ListRow>)}{!selectedDetail.children.length&&<Text style={s.note}>{selectedDetail.id==='Reste'?'Disponible après les réserves de ce compte.':'Aucune opération ou réserve sur cette période.'}</Text>}</BottomSheet>}
  {v.remaining<0&&<Text style={s.warn}>Réserves supérieures au solde. Le déficit est exclu du cercle.</Text>}
  {!!v.uncategorized&&<Text style={s.muted}>Des montants restent à classer.</Text>}
@@ -905,9 +916,11 @@ function Screen() {
   const themeValue=useMemo(()=>({light:!!prefs.lightTheme,hideAmounts:!!prefs.hideAmounts,reduceMotion:profile.reduceMotion,cardShadows:profile.cardShadows}),[prefs.lightTheme,prefs.hideAmounts,profile.reduceMotion,profile.cardShadows]);
   const [widgetWarning,setWidgetWarning]=useState(false),widgetEpoch=useRef(0);
   const trackWidget=async(request:Promise<boolean>)=>{const epoch=++widgetEpoch.current;let ok=false;try{ok=await request}catch{}if(mountedScreen.current&&epoch===widgetEpoch.current)setWidgetWarning(!ok);return ok;};
+  const [reminderWarning,setReminderWarning]=useState(false),reminderEpoch=useRef(0);
+  const trackReminders=async(request:Promise<boolean>)=>{const epoch=++reminderEpoch.current;let ok=false;try{ok=await request}catch{}if(mountedScreen.current&&epoch===reminderEpoch.current)setReminderWarning(!ok);};
   const beginLocal=()=>{pendingLocal.current++;busy.current=true;setSaving(true)};
   const endLocal=()=>{pendingLocal.current=Math.max(0,pendingLocal.current-1);busy.current=pendingLocal.current>0;if(mountedScreen.current)setSaving(busy.current)};
-  const install=(instance:LiveRepository)=>{repo.current=instance;lifecycle.current=new LocalBudgetLifecycle(instance,today,s=>{if(!mountedScreen.current||repo.current!==instance)return;lastCalendarDay.current=s.day;latestShareSnapshot.current=s;setSnapshot(s);refreshNeeded.current=s.day!==today();void trackWidget(publishDonutWidget(s));});};
+  const install=(instance:LiveRepository)=>{repo.current=instance;lifecycle.current=new LocalBudgetLifecycle(instance,today,s=>{if(!mountedScreen.current||repo.current!==instance)return;lastCalendarDay.current=s.day;latestShareSnapshot.current=s;setSnapshot(s);refreshNeeded.current=s.day!==today();void trackWidget(publishDonutWidget(s));void trackReminders(publishPocketReminders(s));});};
   useEffect(()=>{if(snapshot)void trackWidget(publishDonutWidget(snapshot));},[systemScheme]);
   const [{loading:pullRefreshing,epoch:pullEpoch},setPullView]=useState({loading:false,epoch:0});
   // One render at the bank decision, never one render per touch sample.
@@ -941,6 +954,8 @@ function Screen() {
   const navigationVisibility=useNavigationVisibility(isPrimary&&!!profile.hideNavOnScroll,keyboardOpen||sheetOpen||pullRefreshing||saving||!data,section);
   const [widgetRoute,setWidgetRoute]=useState<{account:string|null}|null>(null);
   useEffect(()=>{let mounted=true;const open=(url:string|null)=>{if(!url||!/^alfred-prive:\/\/widget\/budget\/[1-9]\d{0,9}$/.test(url))return;void readWidgetAccount(url).then(account=>{if(mounted)setWidgetRoute({account});});};const link=Linking.addEventListener('url',e=>open(e.url));void Linking.getInitialURL().then(open).catch(()=>{});return()=>{mounted=false;link.remove();};},[]);
+  const [reminderRoute,setReminderRoute]=useState<ReminderTarget|null>(null),[reminderEditor,setReminderEditor]=useState<ReminderTarget|null>(null);
+  useEffect(()=>{let mounted=true;const open=(url:string|null)=>{void readReminderTarget(url).then(target=>{if(mounted&&target)setReminderRoute(target);});};const link=Linking.addEventListener('url',e=>open(e.url));void Linking.getInitialURL().then(open).catch(()=>{});return()=>{mounted=false;link.remove();};},[]);
   const pageSync=useMemo(()=>createCarouselSync(),[section]),titleBackdrop=useMemo(createPageTitleBackdrop,[]);
   
   const scroll=useRef<ScrollView>(null);
@@ -951,7 +966,7 @@ function Screen() {
   const showRoute=(action:RouteAction<NavSection>)=>{
     const change=routeChange(route.current,stack.current,action,primaryIds,'home','menu');
     stack.current=change.stack;route.current=change.current;
-    titleBackdrop.reset();navigationVisibility.reveal();setSection(change.current.section);setSelected(change.current.selected);setAccountSheetId(null);
+    titleBackdrop.reset();navigationVisibility.reveal();setSection(change.current.section);setSelected(change.current.selected);setAccountSheetId(null);setReminderEditor(null);
     if(change.direction)setPageMotion(previous=>({epoch:previous.epoch+1,direction:change.direction}));
     scroll.current?.scrollTo({y:0,animated:false});
   };
@@ -968,7 +983,7 @@ function Screen() {
     storageDiagnostic({phase,kind:databaseFailure(e)});
     if(isNativeDatabaseFailure(e)&&repo.current)discardLiveRepository(repo.current);
     repo.current=null;lifecycle.current=null;latestShareSnapshot.current=null;shareCandidate.current=null;refreshNeeded.current=false;
-    void trackWidget(invalidateDonutWidget());
+    void trackWidget(invalidateDonutWidget());void invalidatePocketReminders();
     if(mountedScreen.current){setSnapshot(null);setBootError(uncertain?UNCERTAIN_STORAGE_MESSAGE:OPEN_STORAGE_MESSAGE);setError('');}
   };
   const initialize=()=>{
@@ -1009,7 +1024,7 @@ function Screen() {
     }
     beginLocal();
     try{await lifecycle.current.refresh();setError('');triggerShare();}
-    catch(e){if(isNativeDatabaseFailure(e)){lastStorageIssue(e,'refresh');}else{refreshNeeded.current=true;void trackWidget(invalidateDonutWidget());storageDiagnostic({phase:'refresh',kind:databaseFailure(e)});setError('Impossible d’actualiser le stockage local. Réessaie dans un instant.');}}
+    catch(e){if(isNativeDatabaseFailure(e)){lastStorageIssue(e,'refresh');}else{refreshNeeded.current=true;void trackWidget(invalidateDonutWidget());void invalidatePocketReminders();storageDiagnostic({phase:'refresh',kind:databaseFailure(e)});setError('Impossible d’actualiser le stockage local. Réessaie dans un instant.');}}
     finally{endLocal();}
   };
   useEffect(()=>{
@@ -1033,6 +1048,7 @@ function Screen() {
   const metrics=section==='home'?metricsView?.()??new Map<string,ReturnType<typeof accountDailyBudget>>():new Map<string,ReturnType<typeof accountDailyBudget>>();
   const distribution=useMemo(()=>data&&projection?accountDistributions(data,day,prefs,projection):null,[data,day,prefs.pocketRules,prefs.operationRules,prefs.paydaySchedule,projection]);
   useEffect(()=>{if(!widgetRoute||!snapshot)return;const account=widgetRoute.account,allowed=budgetRows.some(r=>r.account.id===account&&!(prefs.hiddenAccountIds??[]).includes(r.account.id)&&(!r.account.id.startsWith('eb:')||Number.isFinite(Date.parse(snapshot.data.bankBalanceReferences?.[r.account.id]?.observedAt??''))));showRoute({kind:'widget',section:'home',scope:allowed?account:undefined});setWidgetRoute(null);},[snapshot,widgetRoute]);
+  useEffect(()=>{if(!reminderRoute||!snapshot||saving)return;const eligible=reminderTargetExists(snapshot,reminderRoute)&&checkingRows.some(r=>r.account.id===reminderRoute.accountId&&r.view.pockets.some(p=>p.id===reminderRoute.pocketId));if(eligible){showRoute({kind:'widget',section:'pockets',scope:reminderRoute.accountId});setReminderEditor(reminderRoute);}setReminderRoute(null);},[snapshot,reminderRoute,saving,checkingRows]);
   const recentView=useMemo(()=>projection?lazyPresentation(()=>recentPresentation(projection,budgetIds)):null,[projection,budgetIds]);
   const recent=section==='home'?recentView?.()??{pending:[],byAccount:new Map<string,Transaction[]>()}:{pending:[],byAccount:new Map<string,Transaction[]>()};
   const {pending:pendingRecent,byAccount:recentByAccount}=recent;
@@ -1043,15 +1059,22 @@ function Screen() {
   const scope=accountScope(rows.map(r=>r.account.id),preferred,selected);const estimateScope=accountScope(budgetRows.map(r=>r.account.id),preferred,scope);
   const active = selectable.find(row => row.account.id === (section==='estimate'?estimateScope:scope)) ?? selectable[0];
   const saveLocal=async(fn:(r:LiveRepository)=>Promise<void>,message:string,bank=false,share=true)=>{
-    if(!lifecycle.current||(!bank&&busy.current))return false;
+    const lane=lifecycle.current;if(!lane||(!bank&&busy.current))return false;
     beginLocal();closeFeedback();
     try {
       // Do not leave an old launcher snapshot visible across a committed
       // mutation whose local re-read might fail (notably hideAmounts).
       await trackWidget(invalidateDonutWidget());
-      const result=await lifecycle.current.mutate(fn,bank?undefined:day);
+      const result=await lane.mutate(async r=>{
+        if(lifecycle.current!==lane)throw Error('Stockage local à réactualiser.');
+        // Suspend within the mutation lane: a preceding action's publication
+        // must not re-enable a stale alarm during this queued mutation.
+        const suspended=await invalidatePocketReminders(false);
+        if(!suspended&&mountedScreen.current)setReminderWarning(true);
+        await fn(r);
+      },bank?undefined:day);
       if(isNativeDatabaseFailure(result.mutationError)||isNativeDatabaseFailure(result.refreshError)){lastStorageIssue(result.mutationError??result.refreshError,'mutation',true);return result.applied;}
-      if(result.refreshError){refreshNeeded.current=true;storageDiagnostic({phase:'refresh',kind:databaseFailure(result.refreshError)});setError(result.applied?'Enregistrement effectué. Actualisation locale en attente.':'Impossible d’actualiser les données locales.');return result.applied;}
+      if(result.refreshError){refreshNeeded.current=true;void invalidatePocketReminders();storageDiagnostic({phase:'refresh',kind:databaseFailure(result.refreshError)});setError(result.applied?'Enregistrement effectué. Actualisation locale en attente.':'Impossible d’actualiser les données locales.');return result.applied;}
       if(result.dayChanged){setNotice('Nouvelle journée : vérifie puis confirme à nouveau.');return false;}
       if(!result.applied){const e=result.mutationError;const raw=e instanceof Error?e.message:'';if(/NativeDatabase|NativeStatement|SQLiteErrorException|SQLITE_|database is locked/i.test(raw)){storageDiagnostic({phase:'mutation',kind:databaseFailure(e)});setError(UNCERTAIN_STORAGE_MESSAGE);}else setError(raw||'Échec de l’enregistrement.');return false;}
       if(!bank){setNotice(message);if(share)triggerShare();}return true;
@@ -1068,8 +1091,10 @@ function Screen() {
    else{const action=await validateChatGptCommand(fresh,scope,cmd,true,service,batchCapable);await action.run(r);}
   },'Modification ChatGPT enregistrée. Aucun mouvement bancaire.',false,false);
   const shared=active&&data&&projection?{row:active,data,day,save,saving,projection}:null;
+  const reminderRow=checkingRows.find(r=>r.account.id===reminderEditor?.accountId),reminderPocket=reminderRow?.view.pockets.find(p=>p.id===reminderEditor?.pocketId);
+  const configureReminderSettings=async(enabled:boolean,lead:ReminderLead)=>{const lane=lifecycle.current;if(!enabled){const result=await configureReminders(false,lead,null);if(!result.enabled) {reminderEpoch.current++;setReminderWarning(false);}return result;}if(!lane)throw Error('Attends la fin de l’actualisation, puis réessaie.');return lane.access(async()=>{if(lifecycle.current!==lane||busy.current||refreshNeeded.current||!latestShareSnapshot.current)throw Error('Actualise Alfred avant d’activer les rappels.');const result=await configureReminders(true,lead,latestShareSnapshot.current);if(result.healthy){reminderEpoch.current++;setReminderWarning(false);}return result;});};
   const monthLabel=useMemo(()=>data&&projection?budgetHeaderMonth(data,day,prefs.paydaySchedule,projection):budgetMonthLabel(day,null),[data,day,prefs.paydaySchedule,projection]);
-  const chooseScope=(id:string|null)=>{if(route.current.section!==section)return;route.current={...route.current,selected:id};setSelected(id);closeFeedback();};
+  const chooseScope=(id:string|null)=>{if(route.current.section!==section)return;route.current={...route.current,selected:id};setSelected(id);setReminderEditor(current=>current?.accountId===id?current:null);closeFeedback();};
   const homeScope=accountScope(visibleBudgetRows.map(r=>r.account.id),preferred,scope);
   const accountProps={rows,selected:scope,sync:pageSync,onPick:chooseScope};
   const currentTitle=tabs.find(x=>x.id===section)?.label??sections.find(x=>x.id===section)?.label??({menu:'Menu',estimate:'Estimer',plans:'Prévisions',settings:'Paramètres','budget-settings':'Réglages du budget',matching:'Classement automatique','weather-settings':'Rythme et confort',verification:'Règles et vérifications',identity:'Identité bancaire',movements:'Déplacements internes',connections:'Connexions bancaires','chatgpt-connection':'Connexion ChatGPT',} as Record<string,string>)[section]??'Budget';
@@ -1080,6 +1105,7 @@ function Screen() {
       accessibilityActions={[{name:"refresh",label:"Synchroniser les comptes bancaires"},...(isPrimary&&profile.hideNavOnScroll?[{name:"showNavigation",label:"Afficher la barre de navigation"}]:[])]} onAccessibilityAction={e=>{if(e.nativeEvent.actionName==="refresh"&&!saving)void refresh(true);else if(e.nativeEvent.actionName==="showNavigation")navigationVisibility.reveal();}}>
       {!data&&(bootError?<Card title="Stockage indisponible"><Text accessibilityRole="alert">{bootError}</Text><Button label="Réessayer" disabled={saving} onPress={()=>{void initialize()}}/></Card>:<Text>Ouverture…</Text>)}
       {!!data&&!complete&&<Card><Text style={s.warn} accessibilityRole="alert">Certains comptes ne peuvent pas être évalués à la date actuelle du téléphone. Les totaux et prévisions globaux sont masqués. Vérifie la date et l’heure de l’appareil ; aucune donnée bancaire n’est supprimée.</Text>{data.accounts.filter(a=>projection?.unavailableAccountIds.has(a.id)&&!(prefs.hiddenAccountIds??[]).includes(a.id)).map(a=><Text key={a.id}>{a.name} · indisponible</Text>)}</Card>}
+      {reminderWarning&&<Card><Text accessibilityRole="alert" style={s.warn}>Les rappels d’échéance n’ont pas pu être actualisés. Vérifie Menu → Paramètres → Notifications.</Text></Card>}
       {widgetWarning&&<Card><Text accessibilityRole="alert" style={s.warn}>Le widget Android n’a pas confirmé sa mise à jour. Vérifie son affichage sur le lanceur ; retire-le si des montants sensibles restent visibles.</Text></Card>}
       {section==='home'&&data&&portfolio&&projection&&distribution&&<><BudgetDonut data={data} day={day} prefs={prefs} save={save} saving={saving} portfolio={portfolio} visibleRows={visibleBudgetRows} projection={projection} metrics={metrics} distribution={distribution} complete={complete} selected={homeScope} sync={pageSync} onPick={chooseScope}/><Card title="Mes comptes">
           {complete&&!rows.length&&<Text style={s.note}>Connecte ta banque pour commencer.</Text>}
@@ -1092,7 +1118,7 @@ function Screen() {
       {data&&repo.current&&<View style={{display:section==='connections'?'flex':'none'}}><LiveBankPanel onSuccessfulImport={triggerShare} onBankActivity={setBankWorking} refreshRef={bankRefresh} onReturn={()=>navigate('connections')} onSyncError={setLastError} onBrands={setBankBrands} visible={section==='connections'} localAccess={async fn=>{const lane=lifecycle.current;if(!lane)throw Error(OPEN_STORAGE_MESSAGE);try{return await lane.access(fn);}catch(e){if(isNativeDatabaseFailure(e)){lastStorageIssue(e,"refresh");throw Error(OPEN_STORAGE_MESSAGE);}throw e;}}} commit={async statement=>{let n=0;const ok=await saveLocal(async r=>{n=await r.importStatement(statement);},'Relevé bancaire actualisé.',true);return ok?n:null;}} commitHistory={async (statement,mode)=>{let n=0;const ok=await saveLocal(async r=>{n=await r.importHistorical(statement,mode);},mode==='custom'?'Historique importé. Solde et budget actuels inchangés.':'Lecture partielle importée. Dernier solde conservé.',true);return ok?n:null;}} locked={saving}/></View>}
       {data&&section!=='home'&&!['menu','settings','plans','budget-settings','weather-settings','connections','verification','identity','movements','matching','chatgpt-connection'].includes(section)&&!active&&<Card><Text>Aucun compte pour le moment.</Text><Button label="Connecter une banque" disabled={saving} onPress={()=>navigate('connections')}/></Card>}
       {section==='pockets'&&data&&checkingRows.length===0&&<Card><Text>Aucun compte courant pour les pochettes.</Text><Link label="Connecter une banque" run={()=>navigate('connections')}/></Card>}
-      {section==='pockets'&&data&&projection&&checkingRows.length>0&&<AccountCard rows={checkingRows} selected={checkingRows.some(r=>r.account.id===scope)?scope:preferred} sync={pageSync} onPick={chooseScope} renderPage={id=>{const row=checkingRows.find(r=>r.account.id===id);return row?<PocketList key={'pockets:'+id} row={row} data={data} day={day} save={save} saving={saving} prefs={prefs} projection={projection}/>:null;}}/>}
+      {section==='pockets'&&data&&projection&&checkingRows.length>0&&<AccountCard rows={checkingRows} selected={checkingRows.some(r=>r.account.id===scope)?scope:preferred} sync={pageSync} onPick={chooseScope} renderPage={id=>{const row=checkingRows.find(r=>r.account.id===id);return row?<PocketList key={'pockets:'+id} row={row} data={data} day={day} save={save} savePresentation={(fn,message)=>saveLocal(fn,message,false,false)} saving={saving} prefs={prefs} projection={projection}/>:null;}}/>}
       {section==='matching'&&data&&projection&&matching&&<><AccountCard title="Rapprochements automatiques" {...accountProps} renderPage={id=><MatchingPage part="rules" data={data} rows={rows} day={day} prefs={prefs} save={save} saving={saving} scope={id} presentation={matching} projection={projection}/>}/><AccountCard title="Récurrences repérées" {...accountProps} renderPage={id=><MatchingPage part="suggestions" data={data} rows={rows} day={day} prefs={prefs} save={save} saving={saving} scope={id} presentation={matching} projection={projection}/>}/>{matching.reviewIds.length>0&&<AccountCard title="À vérifier" {...accountProps} renderPage={id=><MatchingPage part="review" data={data} rows={rows} day={day} prefs={prefs} save={save} saving={saving} scope={id} presentation={matching} projection={projection}/>}/>}</>}
       {section==='verification'&&data&&<Card><Link label="Identité bancaire · opérations à vérifier" run={()=>navigate('identity',scope)}/><Link label="Classement automatique · pochettes et catégories" run={()=>navigate('matching',scope)}/><Link label="Déplacements internes · exclusions" run={()=>navigate('movements',scope)}/> </Card>}
       {section==='identity'&&data&&<AccountCard title="Opérations à vérifier" {...accountProps} renderPage={id=><BankReviews data={data} scope={id} save={save} saving={saving}/>}/>}
@@ -1102,7 +1128,7 @@ function Screen() {
       {section==='estimate'&&data&&budgetRows.length>0&&<AccountCard title="Estimer une dépense" rows={budgetRows} selected={estimateScope} sync={pageSync} onPick={chooseScope} renderPage={id=><ExpenseEstimator data={data} rows={budgetRows} day={day} accountId={id} saving={saving} goal={prefs.dailyGoalEuros} schedule={prefs.paydaySchedule} unit={id?accountRhythm(prefs,id):prefs.budgetRhythm} thresholds={prefs.weatherThresholds} operationRules={prefs.operationRules} projection={projection??undefined}/>}/>}
       {section==='menu'&&([['Mon budget',[['operations','Opérations','history'],['verification','Règles et vérifications','sync']]],['Outils',[['estimate','Estimer','abacus']]],['Organisation',[['budget-settings','Réglages du budget','wallet'],['weather-settings','Rythme et confort','calendar'],['connections','Connexions bancaires','bank'],['chatgpt-connection','Connexion ChatGPT','shield'],['settings','Paramètres','settings']]]] as [string,[NavSection,string,IconName][]][]).map(([title,items])=><Card key={title}><CardTitle>{title}</CardTitle>{items.map(([id,label,icon])=><ListRow key={id} accessibilityRole="button" onPress={()=>navigate(id)}><Icon name={icon}/><Text style={[s.label,{flex:1}]}>{label}</Text><Text>›</Text></ListRow>)}</Card>)}
       {section==='chatgpt-connection'&&snapshot&&<ChatGptConnector snapshot={snapshot} saving={saving||pullRefreshing||bankWorking||autoSharing} shareRevision={shareRevision} publishRich={publishRichAccount} applyChange={applyRichChange} afterReceipt={triggerShare}/>}
-      {section==='settings'&&<><DisplaySettings profile={profile} saving={saving} save={save}/><Text style={[s.muted,{textAlign:'center'}]}>Alfred {Constants.nativeAppVersion??Constants.expoConfig?.version??''}</Text></>}
+      {section==='settings'&&<><DisplaySettings profile={profile} saving={saving} save={save}/><ReminderSettingsPanel snapshot={snapshot} saving={saving} configure={configureReminderSettings}/><Text style={[s.muted,{textAlign:'center'}]}>Alfred {Constants.nativeAppVersion??Constants.expoConfig?.version??''}</Text></>}
       {section==='plans'&&data&&<AccountCard title="Revenus et dépenses prévus" {...accountProps} renderPage={id=>{const filtered=rows.filter(r=>r.account.id===id);return <List><PlannedFlows key={id} data={data} rows={filtered} day={day} save={save} saving={saving} prefs={prefs}/><LegacyPlans data={data} rows={filtered} save={save} saving={saving}/></List>;}}/>}
       {section==='forecast'&&data&&projection&&total&&<AnalysisCycles data={data} day={day} prefs={prefs} projection={projection} portfolio={total} rows={checkingRows} save={save} saving={saving}/>}
       {section==='forecast'&&data&&projection&&total&&complete&&<AccountCard title="Prévisionnel · disponible par cycle" rows={budgetRows} selected={estimateScope} sync={pageSync} onPick={chooseScope} renderPage={id=><Outlook data={data} save={save} saving={saving} prefs={prefs} account={id} forecast={forecast} onPlans={()=>navigate('plans',id)}/>}/>}
@@ -1114,7 +1140,8 @@ function Screen() {
     {isPrimary&&!keyboardOpen&&<NavigationTabs tabs={navigation} active={section} hidden={navigationVisibility.hidden} height={navHeight} reduceMotion={reduceNavigationMotion} hideLabels={!!prefs.hideNavLabels} bottomInset={insets.bottom} light={!!prefs.lightTheme} renderIcon={(id,selected)=><NavIcon id={id} color={selected?accentColor(!!prefs.lightTheme):prefs.lightTheme?'#64748b':'#aaaabd'}/>} onPick={tabTo} onHeight={setNavHeight}/>}
     {!!lastError&&!error&&<View style={[s.errorRecall,{bottom:keyboardOpen?12:(isPrimary?navHeight+25:12)+insets.bottom}]}><Pressable accessibilityRole="button" accessibilityLabel="Consulter la dernière erreur" onPress={()=>showAlfredMessage('Dernière erreur',prefs.hideAmounts?maskMoneyText(lastError):lastError,[{text:'Effacer',onPress:()=>setLastError('')},{text:'Fermer',style:'cancel'}])} style={s.recallButton}><Text style={{color:'#ffe1a0',fontWeight:'700'}}>!</Text></Pressable></View>}
     {section==='home'&&data&&accountSheetId&&rows.find(r=>r.account.id===accountSheetId)&&<AccountDetails key={accountSheetId} row={rows.find(r=>r.account.id===accountSheetId)!} data={data} day={day} save={save} saving={saving} prefs={prefs} rows={rows} close={()=>setAccountSheetId(null)}/>}
-    <AlfredMessageHost feedback={(error||warning||notice||(saving&&!pullRefreshing))?<AlertPanel kind={error?'error':warning?'warning':notice?'notice':'progress'} message={error||warning||notice||'Actualisation…'} close={closeFeedback}/>:undefined}/>
+    {section==='pockets'&&data&&projection&&reminderRow&&reminderPocket&&<PocketEditor key={'reminder:'+reminderRow.account.id+':'+reminderPocket.id} row={reminderRow} data={data} day={day} save={save} saving={saving} prefs={prefs} projection={projection} pocket={reminderPocket} close={()=>setReminderEditor(null)} remove={async()=>{if(await save(r=>r.removeCreated('pocket',reminderRow.account.id,reminderPocket.id),'Pochette supprimée, opérations conservées.'))setReminderEditor(null);}}/>}
+    <AlfredMessageHost feedback={(error||warning||notice)?<AlertPanel kind={error?'error':warning?'warning':'notice'} message={error||warning||notice} close={closeFeedback}/>:<CentralRefreshLoader loading={saving&&!pullRefreshing&&!sheetOpen} reduceMotion={reduceNavigationMotion}/>}/>
 
     <PullLoader loading={pullRefreshing} top={insets.top}/>
   </SafeAreaView></AlfredSheets></ThemeProvider>;

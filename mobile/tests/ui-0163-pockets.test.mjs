@@ -5,7 +5,8 @@ import {readFileSync} from 'node:fs';
 import ts from 'typescript';
 import {pocketListRow,orderPocketRows} from '../src/design/pocketListPresentation.ts';
 import {progressRatio} from '../src/design/pocketAppearance.ts';
-import {pocketSortChoices,stableUi} from '../src/design/uiProfile.ts';
+import {pocketSortChoices,stableUi,pocketOrderFor} from '../src/design/uiProfile.ts';
+import {savePocketOrder} from '../src/design/pocketOrder.ts';
 import {createBudgetProjection} from '../src/data/bankPending.ts';
 import {goalProgress} from '../src/data/goals.ts';
 import {budgetPrefs,saveBudgetPrefs} from '../src/data/dailyBudget.ts';
@@ -111,16 +112,16 @@ test('PocketList renders selected sort, opens real selector, saves the fresh pro
   const code=ts.transpileModule(src,{compilerOptions:{jsx:ts.JsxEmit.React,module:ts.ModuleKind.CommonJS,esModuleInterop:true}}).outputText;
   return new Function(...Object.keys(bindings),'exports',code+'\nreturn '+expr)(...Object.values(bindings),{});
  };
- const labels=['List','ListRow','CardTitle','EmptyState','View','Text','PocketBadge','Progress','Button','PocketEditor','BottomSheet','SearchField'];
+ const labels=['List','ListRow','CardTitle','EmptyState','View','Text','PocketBadge','Progress','Button','PocketEditor','BottomSheet','SearchField','Link','PocketOrderPanel'];
  const mocks=Object.fromEntries(labels.map(k=>[k,k]));
  const list=load(j.slice(j.indexOf('function PocketList('),j.indexOf('function Expense(')),{
-  React:main.React,useState:main.useState,useEffect:main.useEffect,...mocks,Selector:'Selector',stableUi,pocketSortChoices,budgetPrefs,saveBudgetPrefs,pocketListRow,orderPocketRows,estimatedPayday:()=>undefined,s:{}
+  React:main.React,useState:main.useState,useEffect:main.useEffect,...mocks,Selector:'Selector',stableUi,pocketSortChoices,pocketOrderFor,budgetPrefs,saveBudgetPrefs,savePocketOrder,pocketListRow,orderPocketRows,estimatedPayday:()=>undefined,s:{}
  },'PocketList');
  const selector=load(selectorSrc.slice(selectorSrc.indexOf('export type SelectOption')).replace('export function Selector','function Selector'),{
   React:sheet.React,useState:sheet.useState,...mocks
  },'Selector');
  const flatten=n=>Array.isArray(n)?n.flatMap(flatten):n&&typeof n==='object'?[n,...flatten(n.children)]:[];
- const d=fixture(),before=structuredClone(d),r=new MemoryAlfredRepository(),prior={...stableUi({}),hideAmounts:true,theme:'light'};
+ const d=fixture(),before=structuredClone(d),r=new MemoryAlfredRepository(d),prior={...stableUi({}),hideAmounts:true,theme:'light'};
  await r.setPreferencesJson(JSON.stringify({uiProfile:prior}));
  let finished=Promise.resolve(),writes=0;
  const props={row:{account:d.accounts[0],view:{pockets:d.pockets}},data:d,day,projection:createBudgetProjection(d,day),prefs:budgetPrefs(await r.getPreferencesJson()),saving:false,save(fn){
@@ -141,5 +142,13 @@ test('PocketList renders selected sort, opens real selector, saves the fresh pro
  assert.equal(stableUi(props.prefs).recent,8);assert.equal(stableUi(props.prefs).hideAmounts,true);
  selectorOf(tree).props.set('completed-first');assert.equal(writes,1);
  selectorOf(tree).props.set('original');await finished;
- assert.deepEqual(renderedIds(render()),d.pockets.map(p=>p.id));assert.deepEqual(d,before);
+ assert.deepEqual(renderedIds(render()),d.pockets.map(p=>p.id));
+ const normal=render();assert.equal(flatten(normal).some(n=>n.type==='PocketOrderPanel'),false);
+ flatten(normal).find(n=>n.type==='Link'&&n.props.label==='Réorganiser').props.run();
+ const mode=flatten(render()).find(n=>n.type==='PocketOrderPanel');assert.ok(mode);
+ const ids=mode.props.rows.map(row=>row.p.id),moved=[ids.at(-1),...ids.slice(0,-1)];
+ await mode.props.persist(ids,moved);await finished;assert.deepEqual(stableUi(props.prefs).pocketOrder.a,moved);assert.equal(selectorOf(render()).props.value,'original');
+ mode.props.close();assert.deepEqual(renderedIds(render()),moved);
+ selectorOf(render()).props.set('completed-last');await finished;assert.equal(renderedIds(render()).at(5),'dépassée');
+ assert.deepEqual(d,before);assert.deepEqual(await r.loadAll(),await new MemoryAlfredRepository(d).loadAll());
 });

@@ -22,9 +22,17 @@ Demande groupée de 2 à 100 classements sur un instantané, sélection globale 
 
 Flou supérieur discret pleine largeur, marge basse suffisante, boutons et titre nets ; transition de page plus lente après disposition prête ; titre du mois du cycle Budget déplacé dans la barre supérieure (sans doublon ni espace réservé dans la carte) ; remplissage commun des pochettes, terminées en bas par défaut, tri modifiable et durable. Aucun changement de calcul, de protocole ou de service.
 
+## 0.16.4 — ergonomie et rappels locaux (Go du 01/01/2027, 20:31)
+
+- Ordre personnalisé par compte, réorganisation par poignées horizontales et glisser-déposer animé, persistance automatique ; le tri par avancement reste une présentation du même ordre.
+- Rappels locaux Android des échéances de pochettes, facultatifs, délai réglable de 1, 3 ou 7 jours (3 par défaut), aucune notification répétée de la même occurrence, ouvrir la pochette concernée. Respect des permissions, confidentialité et contraintes Android.
+- Pourcentages des quatre règles du donut : légende au premier niveau, part du cycle au centre au second niveau ; montants conservés. Contraste des montants du calendrier dans les deux thèmes ; loader central discret à la place du panneau bref d’actualisation, erreurs conservées.
+- Le widget de la pile Samsung a été rétabli en retirant puis réajoutant la seule instance affectée ; cause exacte non confirmée. Sur décision de Manu, **aucun diagnostic ou correctif additionnel** sauf récidive.
+
 ## Automatisations ultérieures (non Go)
 
 - Étudier la publication sur événement Android en arrière-plan au-delà des événements au premier plan du candidat 0.16.0 ; quotas, autorisation opt-in et visibilité des échecs, sans promettre de temps réel.
+- Synchronisation bancaire à l’arrivée d’une notification d’une banque sélectionnée : chantier distinct de 0.16.4. Permission Android explicite, filtrage local par application bancaire sans stockage ni envoi du texte, regroupement des événements et cooldown par compte, import AIS existant rendu indépendant de l’interface, contrôle des écritures concurrentes et actualisation locale après succès. Pas de garantie temps réel ; validation de sécurité et parcours de fond nécessaires avant développement.
 - Étendre éventuellement les lots à d’autres types de modifications, après validation du classement en lot et étude des dépendances entre actions.
 - Alertes utiles : écart de tarif, prélèvement inattendu, dérive du budget ou mauvais classement. Pas de notification répétitive.
 - Aucun simulateur MCP supplémentaire, aucune écriture bancaire. Les services bancaires restent en lecture, et Alfred conserve les calculs financiers déterministes.

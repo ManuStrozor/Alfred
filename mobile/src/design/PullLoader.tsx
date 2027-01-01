@@ -4,6 +4,7 @@ import Svg,{Defs,LinearGradient,Stop,Path,Filter,FeGaussianBlur,FeMerge,FeMergeN
 import {usePresentation} from './nativeTheme';
 const Mark='M 42 68 C 48 55 51 44 60 35 C 68 43 71 52 73 60 C 69 83 36 67 30 95';
 const Shield='M 23 84 C 17 69 10 48 14 27 C 28 23 48 20 60 10 C 73 20 90 23 107 27 C 109 48 105 74 91 94 L 79 71 L 91 94 C 81 108 72 112 60 118 C 50 114 44 109 38 104';
+export const alfredLogoPaths=[Mark,Shield] as const;
 const parts=[{d:Mark,length:125.972758},{d:Shield,length:346.432561}];
 const AnimatedPath=Animated.createAnimatedComponent(Path);
 /** Actual bank read only. The finger-controlled grey trace is drawn natively

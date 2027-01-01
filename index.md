@@ -19,6 +19,7 @@
 | Carte des pages et bibliothèque commune | [Composants](docs/composants.md) |
 | Ergonomie, gestes, accessibilité et thème | [Interface](docs/interface.md) |
 | Widget Donut Android | [Widget](docs/widget.md) |
+| Rappels locaux d’échéance | [Notifications](docs/notifications.md) |
 | Critères qualité et procédure de release | [Livraison](docs/livraison.md) |
 | Anciennes versions, études et audits | [Archives](docs/historique.md) |
 

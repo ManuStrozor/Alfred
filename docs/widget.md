@@ -17,3 +17,7 @@ Tests : [release-0141](../mobile/tests/release-0141.test.mjs) couvre projection 
 
 ## Consolidation 0.15.1 (candidate)
 Le stockage du widget conserve un watermark d'invalidation persistant : une projection antérieure ne peut pas ressusciter un montant après masquage, mutation ou erreur. Les échecs de stockage/rendu sont propagés à Android ; Alfred avertit si le lanceur n'a pas confirmé la mise à jour et recommande de retirer le widget si des montants sensibles restent visibles. Le rendu échoué tente de neutraliser la vue. PendingIntent immuable, fournisseur non exporté, aucun nouveau droit système ni donnée bancaire exportée. La validation sur le lanceur physique reste nécessaire.
+
+## Incident isolé 0.16.3 (01/01/2027)
+
+Une instance d’une pile One UI est restée figée malgré réouverture et redimensionnement, l’autre instance se redimensionnant correctement. Retirer seulement l’instance affectée puis la recréer a résolu le problème. Cause exacte non démontrée ; suspicion de désynchronisation du lanceur. Décision propriétaire : aucun diagnostic supplémentaire ni correctif préventif, réexaminer seulement en cas de récidive.

@@ -103,7 +103,7 @@ test('midnight and queued actions: stale manual forms are never written, provide
 test('actual Android entry publishes one composite snapshot and uses same lane for manual mutations, bank import, historical import and local refresh',()=>{
  const screen=readFileSync(new URL('../JalonDeux.tsx',import.meta.url),'utf8'),panel=readFileSync(new URL('../LiveBankPanel.tsx',import.meta.url),'utf8');
  assert.match(screen,/setSnapshot\(s\)/);assert.doesNotMatch(screen,/setData\(|setPrefs\(|setDay\(/);
- assert.match(screen,/lifecycle\.current\.mutate\(fn,bank\?undefined:day\)/);
+ assert.match(screen,/lane\.mutate\(async r=>\{[\s\S]*?await fn\(r\);\s*\},bank\?undefined:day\)/);
  assert.match(screen,/lifecycle\.current\.refresh\(\)/);
  assert.match(screen,/saveLocal\(async r=>\{n=await r\.importStatement\(statement\);\}/);
  assert.match(screen,/saveLocal\(async r=>\{n=await r\.importHistorical\(statement,mode\);\}/);

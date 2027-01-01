@@ -8,6 +8,7 @@ import {rhythm} from '../data/envelopes.ts';
 import {formatEUR} from '../domain/money.ts';
 import {progressRatio} from './pocketAppearance.ts';
 import type {PocketSort} from './uiProfile.ts';
+import {personalizePocketRows} from './pocketOrder.ts';
 
 /** Use the very figures displayed by the row (usage for budgets, amount saved
  * for goals/annual provisions), never the account balance or historical spend. */
@@ -32,9 +33,10 @@ export function pocketListRow(data:AlfredData,p:Pocket,day:string,projectedPay?:
 /** Stable partition; an empty/zero target bar is not a finished pocket.
  * Keep overdrawn positive-target bars among completed ones, with their existing red warning.
  * Never mutate the original list or its pocket model. */
-export function orderPocketRows<T extends {amount:number;total:number}>(rows:readonly T[],sort:PocketSort='completed-last'):T[]{
- if(sort==='original')return [...rows];
+export function orderPocketRows<T extends {amount:number;total:number;p:{id:string}}>(rows:readonly T[],sort:PocketSort='completed-last',preferred:readonly string[]=[]):T[]{
+ const base=personalizePocketRows(rows,preferred);
+ if(sort==='original')return base;
  const pending:T[]=[],completed:T[]=[];
- for(const row of rows)(row.total>0&&progressRatio(row.amount,row.total)===1?completed:pending).push(row);
+ for(const row of base)(row.total>0&&progressRatio(row.amount,row.total)===1?completed:pending).push(row);
  return sort==='completed-first'?[...completed,...pending]:[...pending,...completed];
 }

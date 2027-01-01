@@ -89,6 +89,12 @@ jobs:
           javac -d "$RUNNER_TEMP/alfred-pull-test" native/pull/PullGesture.java native/pull/PullGestureTest.java native/pull/SheetGesture.java native/pull/SheetGestureTest.java
           java -cp "$RUNNER_TEMP/alfred-pull-test" fr.manu.alfred.banque.PullGestureTest
           java -cp "$RUNNER_TEMP/alfred-pull-test" fr.manu.alfred.banque.SheetGestureTest
+      - name: Tester les dates civiles des rappels locaux
+        working-directory: mobile
+        run: |
+          mkdir -p "$RUNNER_TEMP/alfred-reminder-test"
+          javac -d "$RUNNER_TEMP/alfred-reminder-test" native/reminders/DueReminderClock.java native/reminders/DueReminderClockTest.java
+          java -cp "$RUNNER_TEMP/alfred-reminder-test" fr.manu.alfred.banque.DueReminderClockTest
       - name: Tests et typage mobile
         working-directory: mobile
         run: npm ci && npm run typecheck && npm test
@@ -108,6 +114,11 @@ jobs:
           grep -Fq 'WindowCompat.setDecorFitsSystemWindows(window, false)' android/app/src/main/java/fr/manu/alfred/banque/MainActivity.kt
           grep -Fq 'add(AlfredPullPackage())' android/app/src/main/java/fr/manu/alfred/banque/MainApplication.kt
           grep -Fq 'add(AlfredDirectPackage())' android/app/src/main/java/fr/manu/alfred/banque/MainApplication.kt
+          grep -Fq 'add(AlfredReminderPackage())' android/app/src/main/java/fr/manu/alfred/banque/MainApplication.kt
+          for f in DueReminderClock.java PocketReminderScheduler.java PocketReminderReceiver.java AlfredReminderPackage.java; do
+            cmp "native/reminders/$f" "android/app/src/main/java/fr/manu/alfred/banque/$f"
+          done
+          cmp native/reminders/drawable/alfred_reminder_bell.xml android/app/src/main/res/drawable/alfred_reminder_bell.xml
           cmp native/direct/AlfredDirectPackage.java android/app/src/main/java/fr/manu/alfred/banque/AlfredDirectPackage.java
           cmp native/direct/DirectCipher.java android/app/src/main/java/fr/manu/alfred/banque/DirectCipher.java
           cmp native/pull/PullGesture.java android/app/src/main/java/fr/manu/alfred/banque/PullGesture.java
@@ -128,6 +139,13 @@ jobs:
           assert app is not None and app.attrib.get(key+'allowBackup')=='false'
           receivers=[x for x in app.findall('receiver') if x.attrib.get(key+'name','').endswith('DonutWidgetProvider')]
           assert len(receivers)==1 and receivers[0].attrib.get(key+'exported')=='false'
+          reminders=[x for x in app.findall('receiver') if x.attrib.get(key+'name','').endswith('PocketReminderReceiver')]
+          assert len(reminders)==1 and reminders[0].attrib.get(key+'exported')=='false'
+          actions={x.attrib.get(key+'name') for x in reminders[0].findall('intent-filter/action')}
+          assert {'android.intent.action.BOOT_COMPLETED','android.intent.action.MY_PACKAGE_REPLACED','android.intent.action.TIME_SET','android.intent.action.TIMEZONE_CHANGED'} <= actions
+          permissions={x.attrib.get(key+'name') for x in root.findall('uses-permission')}
+          assert {'android.permission.POST_NOTIFICATIONS','android.permission.RECEIVE_BOOT_COMPLETED'} <= permissions
+          assert not ({'android.permission.SCHEDULE_EXACT_ALARM','android.permission.USE_EXACT_ALARM','android.permission.BIND_NOTIFICATION_LISTENER_SERVICE'} & permissions)
           PY_CHECK
           python3 - <<'PY'
           import pathlib,re

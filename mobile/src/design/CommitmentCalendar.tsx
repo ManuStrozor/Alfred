@@ -52,7 +52,7 @@ export function CommitmentCalendar({rows,forecastRows,data,projection,day,month,
    return <ListRow key={d.id} disabled={saving} accessibilityLabel={(d.kind==='forecast'&&d.settled?'Consulter ':'Modifier ')+name+' · '+d.accountName+' · '+descriptor+' · '+amount} onPress={()=>onEdit(d)}>
     <View accessible={false} style={{width:42,height:42,borderRadius:10,alignItems:'center',justifyContent:'center',backgroundColor:'#222238',borderColor:color(d),borderWidth:1}}><Icon name={icon} color={color(d)}/></View>
     <View style={{flex:1,minWidth:0}}><Text style={{fontWeight:'700'}}>{name}</Text><Text style={{color:'#b0b0c2',fontSize:12}}>{d.accountName} · {descriptor}</Text></View>
-    <Text style={{fontWeight:'700',color:d.kind==='forecast'?color(d):undefined}}>{amount}</Text><Text style={{color:'#b0b0c2'}}>›</Text>
+    <Text style={[{fontWeight:'700'},d.kind==='forecast'&&{color:color(d)}]}>{amount}</Text><Text style={{color:'#b0b0c2'}}>›</Text>
    </ListRow>;
   }):<EmptyState>Aucune échéance ce jour.</EmptyState>}</List>
   <Text style={{fontSize:12,color:'#b0b0c2'}}>Dates et tarifs configurés ; rapprochements indiqués pour les prévisions.</Text>
