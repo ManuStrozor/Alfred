@@ -1,12 +1,12 @@
 # Alfred — état actuel vérifié
 
-Dernière vérification : **1er janvier 2027, 12:15 (Paris)**. Cette fiche est l’unique tableau de bord des versions et preuves de livraison. [Archives figées](historique.md) pour les anciennes versions et recettes ; [contrat courant](chatgpt.md) pour le partage. Vérifier GitHub et la production avant toute annonce nouvelle.
+Dernière vérification : **1er janvier 2027, 12:20 (Paris)**. Cette fiche est l’unique tableau de bord des versions et preuves de livraison. [Archives figées](historique.md) pour les anciennes versions et recettes ; [contrat courant](chatgpt.md) pour le partage. Vérifier GitHub et la production avant toute annonce nouvelle.
 
 ## Production
 
 | Élément | État vérifié |
 |---|---|
-| Android | **0.16.0**, code 86, signée, livrée ; appairage et lecture réelle confirmés sur téléphone. L’écran de choix historique reste dans ce binaire ; sa suppression est en développement (0.16.1), non publiée. |
+| Android | **0.16.0**, code 86, signée, livrée ; appairage et lecture réelle confirmés sur téléphone. L’écran de choix historique reste dans ce binaire ; sa suppression est intégrée en 0.16.1, en cours de compilation, non signée. |
 | Source binaire exacte | [dc10d3fa](https://github.com/ManuStrozor/Alfred/commit/dc10d3fa56dd7b4524c770153d3e473501577589), branche cumulative `android/alfred-build`. |
 | Build et signature | [CI 104](https://github.com/ManuStrozor/Alfred/actions/runs/53038462267) et [signature 67](https://github.com/ManuStrozor/Alfred/actions/runs/53044764349), réussies. [APK signée](https://github.com/ManuStrozor/Alfred/releases/download/apk-alfred-signed-0.16.0-67/Alfred-0.16.0.apk), tag `apk-alfred-signed-0.16.0-67`, SHA256 `a9f63b95bc674bbf679c683341b76a80f93acaa3dc25724259bb06c933a4d210`, certificat `3b32a7dbefe23a9b643cf9f5f57dda8cd1d1841b5e9aeb1664fd1b96b60175f2`. |
 | Banque | `alfred`, Worker Cloudflare `68a5bace-05e2-4484-b4bf-9eab9821bcf5` (0.15.1). AIS en lecture seule. |
@@ -32,6 +32,10 @@ Après suppression : appel de test du plugin final validé (`connexion_privee`, 
 - Local-first : SQLite, paie-à-paie, import AIS BOOK/PDNG, moteur de budget, pochettes/engagements, prévisions et widget natif. Navigation avec trois écrans principaux, retour sur pages secondaires, transitions 350 ms et flou local sous les titres. Voir [budget](budget.md), [banques](banques.md), [interface](interface.md), [widget](widget.md), [sécurité](securite.md).
 - Le partage automatique est optionnel, au premier plan sur consentement explicite ; pas de tâche de fond ni de lecture bancaire par ChatGPT. L’intégration n’est pas un accès direct à SQLite. Aucun chiffre financier personnel consigné ici.
 
+## Consolidation 0.16.1 — source intégrée, build attendu
+
+Version **0.16.1/code 87**, source exacte [00d9f9f0](https://github.com/ManuStrozor/Alfred/commit/00d9f9f0efdf45dbe92b39597a6ded0d30fc0a5c), poussée sur `android/alfred-build`. Le client retire le sélecteur, transport et export natif historiques ; coffre MCP, consentements, paramètres et données locales inchangés. Le journal historique chiffré éventuel reste local sans réémission. Tests locaux : 467 mobile, TypeScript, JVM chiffrement/routage, Expo prebuild (version et code cohérents). Source serveur et passerelle identiques aux versions déployées, anciens scripts/config/paquet retirés ; module de contrat et fixtures partagés conservés, CI serveur [53131118285](https://github.com/ManuStrozor/Alfred/actions/runs/53131118285) réussie. Build APK officiel et CI intégrée attendus ; signature non autorisée, recette physique après installation nécessaire. Aucun déploiement des services actifs.
+
 ## Suite
 
-Consolider les sources hébergées (MCP et Site), le client Android 0.16.1 et leurs tests ; supprimer le choix historique sans perdre l’association MCP ni un journal local de résultat incertain. Compiler et demander l'autorisation distincte de signature avant livraison. Toute migration d'URL OAuth sera coordonnée et testée séparément ; aucune modification d'URI ici. Nettoyer les branches obsolètes après vérification des références conservées et accord. [Feuille de route](roadmap.md).
+Vérifier la compilation officielle, demander l'autorisation distincte de signature puis confirmer sur le téléphone la conservation de l'association et du partage. Toute migration d'URL OAuth sera coordonnée et testée séparément ; aucune modification d'URI ici. Nettoyer les branches obsolètes après vérification des références conservées et accord. [Feuille de route](roadmap.md).
