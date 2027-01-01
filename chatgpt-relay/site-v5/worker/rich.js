@@ -21,6 +21,7 @@ export function validateRich(p,{parisDay,validateSnapshot}){
  // Only new clients explicitly advertise the capability in the authenticated
  // snapshot. An older publication can never authorize a grouped proposal.
  const keys=['schema_version','devise','genere_le','jour_budget','scope','comptes','pochettes','operations','deplacements','previsions','regles','cycles','paie','historique'];
+ if(p&&Object.hasOwn(p,'enrichissement'))keys.push('enrichissement');
  if(p&&Object.hasOwn(p,'capabilities')){keys.push('capabilities');demand(Array.isArray(p.capabilities)&&p.capabilities.length===1&&p.capabilities[0]===BATCH_CAPABILITY);}
  demand(exact(p,keys)&&p.schema_version===2&&p.devise==='EUR'&&instant(p.genere_le)&&new Date(p.genere_le).toISOString()===p.genere_le&&date(p.jour_budget)&&parisDay(Date.parse(p.genere_le))===p.jour_budget);
  demand(exact(p.scope,['historique','libelles','epargne'])&&[0,30,90,365].includes(p.scope.historique)&&typeof p.scope.libelles==='boolean'&&typeof p.scope.epargne==='boolean');
@@ -34,6 +35,7 @@ export function validateRich(p,{parisDay,validateSnapshot}){
  demand(p.paie===null||exact(p.paie,['compte','mensuel_centimes','jour'])&&accounts.has(p.paie.compte)&&money(p.paie.mensuel_centimes)&&(p.paie.jour===null||Number.isInteger(p.paie.jour)&&p.paie.jour>=1&&p.paie.jour<=31));
  const h=p.historique;demand(exact(h,['debut','total','transmis','tronque','deplacements_total','deplacements_transmis'])&&(h.debut===null||date(h.debut))&&Number.isSafeInteger(h.total)&&h.total>=0&&h.transmis===p.operations.length&&h.total>=h.transmis&&h.tronque===(h.total>h.transmis)&&Number.isSafeInteger(h.deplacements_total)&&h.deplacements_total>=h.deplacements_transmis&&h.deplacements_transmis===p.deplacements.length);
  demand(p.comptes.length>0&&(!p.scope.historique?p.operations.length===0&&p.deplacements.length===0&&p.cycles.length===0&&h.debut===null:p.operations.every(r=>r.date>=h.debut))&&(!p.scope.epargne?p.comptes.every(a=>!['regulated_savings','bank_savings'].includes(a.type)):true));
+ if(Object.hasOwn(p,'enrichissement'))validateEnrichment(p);
  return p;
 }
 export const actionFields={creer_pochette:['name','cents','rule'],modifier_pochette:['cents','rule'],creer_objectif:['name','cents'],modifier_objectif:['cents'],classer_operation:['rule','category'],creer_regle:['rule','category'],creer_prevision:['name','cents','kind','date','rule'],modifier_prevision:['name','cents','kind','date','rule']};
@@ -87,6 +89,97 @@ export const richTools=[
 // Compatibility at the read boundary for snapshots produced by older Android
 // versions: custom categories were free text even with names disabled.
 const publicCategories=new Set(['Loyer','Énergie','Eau','Assurance','Entretien','Courses','Hygiène','Maison','Vêtements','Carburant','Voiture','Parking','Transports publics','Pharmacie','Consultations','Mutuelle','Restaurants','Sorties','Vacances','Abonnements','Jeux','Enfants','Scolarité','Cadeaux','Pension','Épargne','Placements','Crédits','Impôts','Frais bancaires','Salaire','Allocations','Remboursements','Autres revenus','Dons','Dépenses diverses','Non classé']);
+// Optional read-only augmentation of authenticated v2 publications. This is
+// deliberately not a capability for writes: old clients remain compatible.
+const dayOffset=(d,n)=>new Date(Date.parse(d)+n*dayMS).toISOString().slice(0,10);
+const monthOK=v=>typeof v==='string'&&/^\d{4}-(0[1-9]|1[0-2])$/.test(v);
+const bool=v=>typeof v==='boolean';
+const count=v=>Number.isSafeInteger(v)&&v>=0;
+const positive=v=>money(v)&&v>=0;
+const optionalPositive=v=>v===null||positive(v);
+const intRange=(v,lo,hi)=>Number.isInteger(v)&&v>=lo&&v<=hi;
+const boundedArray=(v,max,check)=>Array.isArray(v)&&v.length<=max&&v.every(check);
+const distinctBy=(v,key)=>new Set(v.map(key)).size===v.length;
+const orderedDates=rows=>rows.every((r,i)=>i===0||rows[i-1].date<r.date);
+const detailDate=(v,day)=>date(v)&&v>=day;
+const futureHorizon=day=>{const d=new Date(Date.parse(day));d.setUTCDate(1);d.setUTCMonth(d.getUTCMonth()+13);d.setUTCDate(0);const last=d.toISOString().slice(0,10);return last>'2199-12-31'?'2199-12-31':last;};
+const validHistoryDate=(v,cutoff,day)=>cutoff!==null&&date(v)&&v>=cutoff&&v<=day;
+const aggregateCategories=new Set([...publicCategories,'Catégorie masquée','Non catégorisé','Autres catégories']);
+const aggregateRules=new Set(['Besoins','Envies','Épargne','Dette','Non classé']);
+// Defence in depth for the two newly shared free-text fields; Android applies
+// this same bounded redaction. Reject, don't rewrite, a raw sensitive token.
+function sanitizedText(v){
+ return text(v)&&v.trim().length>0&&v===v.normalize('NFKC')&&!/[A-Z]{2}\s*\d{2}(?:\s*[A-Z0-9]){10,30}/gi.test(v)&&!/(?:\b(?:compte|carte|iban|réf(?:érence)?|reference|account|card)\.?\s*[:#·-]?\s*|[*•·]{2,}\s*)\d{2,4}\b/giu.test(v)&&!/(?:\d[ .-]?){5,}/g.test(v)&&!/\b[^\s@]+@[^\s@]+\.[^\s@]+\b/g.test(v)&&!/https?:\/\/\S+/gi.test(v)&&!/\b[A-Z0-9_-]{18,}\b/gi.test(v)&&!/[^\p{L}\p{N}\p{P}\p{Zs}]/u.test(v);
+}
+function keyedDetails(rows,base,max,check){
+ const refs=new Map(base.map(v=>[v.ref,v]));
+ return boundedArray(rows,max,r=>r&&refs.has(r.ref)&&check(r,refs.get(r.ref)))&&distinctBy(rows,r=>r.ref);
+}
+const cycleKey=r=>`${r.compte}|${r.debut}|${r.fin_exclue}`;
+function dateAmount(r,day){return exact(r,['date','montant_centimes'])&&detailDate(r.date,day)&&positive(r.montant_centimes);}
+function validPocketDetail(r,p,day,end,labels){
+ if(!exact(r,['ref','echeances','echeances_tronquees','engagement','provision','mots_cles','nombre_mots_cles','alimentation_paie_centimes']))return false;
+ const c=r.engagement,pr=r.provision;
+ return boundedArray(r.echeances,12,v=>dateAmount(v,day)&&v.date<=end)&&orderedDates(r.echeances)&&bool(r.echeances_tronquees)&&(!r.echeances_tronquees||r.echeances.length===12)&&
+  (c===null||exact(c,['debut','fin','frequence','intervalle','tarifs_futurs'])&&date(c.debut)&&(c.fin===null||date(c.fin))&&['weekly','monthly','yearly'].includes(c.frequence)&&c.frequence===p.frequence&&intRange(c.intervalle,1,c.frequence==='weekly'?52:12)&&boundedArray(c.tarifs_futurs,120,v=>dateAmount(v,day)&&v.date>day&&(c.fin===null||v.date<=c.fin))&&orderedDates(c.tarifs_futurs))&&
+  (pr===null||exact(pr,['reserve_centimes','complement_centimes'])&&positive(pr.reserve_centimes)&&positive(pr.complement_centimes))&&
+  boundedArray(r.mots_cles,32,v=>sanitizedText(v)&&/\p{L}/u.test(v))&&count(r.nombre_mots_cles)&&r.nombre_mots_cles>=r.mots_cles.length&&(labels||r.mots_cles.length===0)&&optionalPositive(r.alimentation_paie_centimes)&&
+  (p.frequence!=='goal'||r.echeances.length===0&&c===null&&pr===null);
+}
+function validForecastDetail(r,p,day,cutoff,end){
+ return exact(r,['ref','jour_mois','indexation_bps','occurrences','occurrences_tronquees'])&&
+  (r.jour_mois===null||intRange(r.jour_mois,1,31))&&(r.indexation_bps===null||money(r.indexation_bps))&&
+  boundedArray(r.occurrences,12,v=>exact(v,['date','montant_centimes','statut'])&&detailDate(v.date,cutoff??day)&&v.date<=end&&v.date>=p.debut&&(p.fin===null||v.date<=p.fin)&&money(v.montant_centimes)&&(p.type==='income'?v.montant_centimes>=0:v.montant_centimes<=0)&&(v.statut==='rapprochee'||v.statut==='attendue'&&v.date>=day||v.statut==='echue'&&v.date<day))&&orderedDates(r.occurrences)&&bool(r.occurrences_tronquees)&&(!r.occurrences_tronquees||r.occurrences.length===12);
+}
+function validAccountDetail(r,cutoff,day){
+ if(!exact(r,['ref','budget_initial_centimes','rythme_initial_centimes','duree_cycle_jours','origine_rythme','solde_date','rapprochement','operations_a_verifier']))return false;
+ const gap=r.rapprochement;
+ return optionalMoney(r.budget_initial_centimes)&&optionalPositive(r.rythme_initial_centimes)&&(r.duree_cycle_jours===null||intRange(r.duree_cycle_jours,1,366))&&(r.origine_rythme===null||['received','linked','estimated'].includes(r.origine_rythme))&&
+  (r.budget_initial_centimes===null?r.origine_rythme===null&&r.rythme_initial_centimes===null:r.origine_rythme!==null&&r.duree_cycle_jours!==null&&(r.budget_initial_centimes>0?r.rythme_initial_centimes===Math.round(r.budget_initial_centimes/r.duree_cycle_jours):r.rythme_initial_centimes===null))&&
+  (r.solde_date===null||date(r.solde_date)&&r.solde_date<=day)&&
+  (gap===null||exact(gap,['du','au','manquants','ambigus','ecartes'])&&validHistoryDate(gap.du,cutoff,day)&&validHistoryDate(gap.au,cutoff,day)&&gap.du<=gap.au&&[gap.manquants,gap.ambigus,gap.ecartes].every(count))&&
+  count(r.operations_a_verifier)&&(cutoff!==null||r.operations_a_verifier===0);
+}
+function validCycleDetail(r,base,cutoff,day,labels){
+ if(!exact(r,['compte','debut','fin_exclue','debut_couverture','partiel','categories','regles']))return false;
+ const cycle=base.get(cycleKey(r));
+ // A closing-day operation can belong to the previous salary cycle by
+ // explicit local assignment, even when the scope begins on its closing date.
+ if(!cycle||!validHistoryDate(r.debut_couverture,cutoff,day)||r.debut_couverture<r.debut||r.debut_couverture>r.fin_exclue||r.debut_couverture===r.fin_exclue&&cycle.operations===0||!bool(r.partiel)||!r.partiel&&r.debut_couverture!==r.debut)return false;
+ return boundedArray(r.categories,32,v=>exact(v,['categorie','centimes'])&&positive(v.centimes)&&(aggregateCategories.has(v.categorie)||labels&&sanitizedText(v.categorie)))&&distinctBy(r.categories,v=>v.categorie)&&
+  boundedArray(r.regles,5,v=>exact(v,['regle','centimes'])&&aggregateRules.has(v.regle)&&positive(v.centimes))&&distinctBy(r.regles,v=>v.regle)&&[r.categories,r.regles].every(rows=>rows.reduce((n,x)=>n+x.centimes,0)===cycle.depenses_centimes);
+}
+function validOutlook(r,accounts,day){
+ return exact(r,['compte','debut','fin_exclue','mois','estime','revenus_centimes','charges_centimes','contributions_objectifs_centimes','disponible_centimes','dates_manquantes'])&&accounts.has(r.compte)&&date(r.debut)&&date(r.fin_exclue)&&r.fin_exclue>r.debut&&r.fin_exclue>day&&monthOK(r.mois)&&bool(r.estime)&&optionalPositive(r.revenus_centimes)&&optionalPositive(r.charges_centimes)&&money(r.disponible_centimes)&&count(r.dates_manquantes)&&
+  ((r.revenus_centimes===null&&r.charges_centimes===null&&r.contributions_objectifs_centimes===null&&r.debut<=day)||(r.debut>day&&r.revenus_centimes!==null&&r.charges_centimes!==null&&positive(r.contributions_objectifs_centimes)&&r.contributions_objectifs_centimes<=r.charges_centimes&&r.disponible_centimes===r.revenus_centimes-r.charges_centimes));
+}
+function validHistoryDetails(r,p,cutoff,day){
+ if(!exact(r,['premiere_date','derniere_date','debut_transmis','fin_transmis']))return false;
+ if(!Object.values(r).every(v=>v===null||validHistoryDate(v,cutoff,day)))return false;
+ const transmitted=[...p.operations,...p.deplacements].map(v=>v.date).sort();
+ const first=transmitted[0]??null,last=transmitted.at(-1)??null;
+ if(r.debut_transmis!==first||r.fin_transmis!==last)return false;
+ const total=p.historique.total+p.historique.deplacements_total;
+ if(total===0)return r.premiere_date===null&&r.derniere_date===null;
+ if(r.premiere_date===null||r.derniere_date===null||r.premiere_date>r.derniere_date)return false;
+ if(first!==null&&(r.premiere_date>first||r.derniere_date<last))return false;
+ return total!==transmitted.length||r.premiere_date===first&&r.derniere_date===last;
+}
+function validateEnrichment(p){
+ const e=p.enrichissement,day=p.jour_budget,labels=p.scope.libelles,cutoff=p.scope.historique?dayOffset(day,1-p.scope.historique):null,end=futureHorizon(day);
+ demand(exact(e,['pochettes','previsions','comptes','cycles','regles','previsionnel','historique','rappels']));
+ demand(p.historique.debut===cutoff&&[...p.operations,...p.deplacements].every(r=>validHistoryDate(r.date,cutoff,day)));
+ demand(keyedDetails(e.pochettes,p.pochettes,128,(r,x)=>validPocketDetail(r,x,day,end,labels)));
+ demand(keyedDetails(e.previsions,p.previsions,128,(r,x)=>validForecastDetail(r,x,day,cutoff,end)));
+ demand(keyedDetails(e.comptes,p.comptes,32,r=>validAccountDetail(r,cutoff,day)));
+ demand(keyedDetails(e.regles,p.regles,128,r=>exact(r,['ref','critere','debut','conflits'])&&['label','mandate'].includes(r.critere)&&date(r.debut)&&count(r.conflits)&&(cutoff!==null||r.conflits===0)));
+ const cycles=new Map(p.cycles.map(r=>[cycleKey(r),r])),accounts=new Set(p.comptes.filter(a=>!a.hors_budget).map(a=>a.ref));
+ demand(cycles.size===p.cycles.length&&(cutoff!==null||Array.isArray(e.cycles)&&e.cycles.length===0)&&boundedArray(e.cycles,384,r=>validCycleDetail(r,cycles,cutoff,day,labels))&&distinctBy(e.cycles,cycleKey));
+ demand(boundedArray(e.previsionnel,224,r=>validOutlook(r,accounts,day))&&distinctBy(e.previsionnel,cycleKey));
+ for(const a of accounts)demand(e.previsionnel.filter(r=>r.compte===a).length<=7);
+ demand(validHistoryDetails(e.historique,p,cutoff,day));
+ demand(e.rappels===null||exact(e.rappels,['actifs','autorises','sains','delai_jours'])&&[e.rappels.actifs,e.rappels.autorises,e.rappels.sains].every(bool)&&[1,3,7].includes(e.rappels.delai_jours));
+}
 const redactAccount=a=>({...a,nom:a.nom.replace(/(?:\s*[·•#:-]\s*|\s+)\d{2,4}$/,'').trim()});
 // New independent MCP only: deterministic per-publication aliases contain no raw custom label.
 export function maskedCategoryAlias(value){
@@ -99,10 +192,29 @@ export function validateMaskedAliasProposal(args,p){
   demand(maskedCategoryAlias(args.category)&&[...p.operations,...p.regles].some(row=>row.categorie===args.category),'Catégorie masquée absente de la publication.');
 }
 const redactCategory=(r,scope,maskedAliases)=>scope.libelles||!Object.hasOwn(r,'categorie')||publicCategories.has(r.categorie)||maskedAliases&&maskedCategoryAlias(r.categorie)?r:{...r,categorie:null};
+// Enrichment is joined only to the same validated base row on the selected
+// page. Old publications have no synthetic details, dates or default values.
+function withDetails(row,section,p){
+ const extra=p.enrichissement?.[section];
+ if(!Array.isArray(extra))return row;
+ const isCycle=section==='cycles';
+ const match=extra.find(x=>isCycle?cycleKey(x)===cycleKey(row):x.ref===row.ref);
+ if(!match)return row;
+ const keys=isCycle?['compte','debut','fin_exclue']:['ref'];
+ const details=Object.fromEntries(Object.entries(match).filter(([k])=>!keys.includes(k)));
+ // The new validator rejects masked text before any tool read. Keep these
+ // redactions at the read boundary too, like legacy custom categories.
+ if(!p.scope.libelles){
+  if(section==='pochettes')details.mots_cles=[];
+  if(isCycle)details.categories=details.categories.filter(x=>aggregateCategories.has(x.categorie));
+ }
+ return {...row,details};
+}
+function richHistory(p){return p.enrichissement?{...p.historique,...p.enrichissement.historique}:p.historique;}
 export function richRead(name,args,p,meta,{maskedAliases=false}={}){
- if(name==='consulter_budget_importe'&&exact(args,[]))return {...meta,comptes:p.comptes.map(redactAccount),paie:p.paie,scope:p.scope,historique:p.historique};
- if(name==='expliquer_donut_importe'&&exact(args,[]))return {...meta,comptes:p.comptes.map(a=>({ref:a.ref,nom:redactAccount(a).nom,budget:a.budget})),message:'Répartition calculée dans Alfred à la publication, pas une estimation du jour.'};
+ if(name==='consulter_budget_importe'&&exact(args,[]))return {...meta,comptes:p.comptes.map(a=>withDetails(redactAccount(a),'comptes',p)),paie:p.paie,scope:p.scope,historique:richHistory(p),...(p.enrichissement?{previsionnel:p.enrichissement.previsionnel,rappels:p.enrichissement.rappels}:{})};
+ if(name==='expliquer_donut_importe'&&exact(args,[]))return {...meta,comptes:p.comptes.map(a=>withDetails({ref:a.ref,nom:redactAccount(a).nom,budget:a.budget},'comptes',p)),message:'Répartition calculée dans Alfred à la publication, pas une estimation du jour.'};
  demand(readTools.includes(name)&&Object.keys(args).every(k=>['offset','compte'].includes(k))&&(args.offset===undefined||Number.isInteger(args.offset)&&args.offset>=0)&&(args.compte===undefined||p.comptes.some(a=>a.ref===args.compte)),'Outil ou arguments non reconnus.');
  const key={consulter_operations:'operations',consulter_deplacements:'deplacements',consulter_pochettes:'pochettes',consulter_previsions:'previsions',consulter_regles:'regles',consulter_cycles:'cycles'}[name],rows=p[key].filter(r=>args.compte===undefined||(r.compte===args.compte||key==='deplacements'&&(r.source===args.compte||r.destination===args.compte))),offset=args.offset??0;
- return {...meta,section:key,total:rows.length,offset,suivant:offset+25<rows.length?offset+25:null,donnees:rows.slice(offset,offset+25).map(r=>redactCategory(r,p.scope,maskedAliases)),...(key==='operations'?{historique:p.historique}:{})};
+ return {...meta,section:key,total:rows.length,offset,suivant:offset+25<rows.length?offset+25:null,donnees:rows.slice(offset,offset+25).map(r=>withDetails(redactCategory(r,p.scope,maskedAliases),key,p)),...(key==='operations'?{historique:richHistory(p)}:{})};
 }

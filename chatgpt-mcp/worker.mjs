@@ -91,7 +91,7 @@ const apiHandler={async fetch(req,env,ctx){
   if(Array.isArray(parsed))return json({message:'Lot MCP non pris en charge.'},400);
   if(parsed?.method==='tools/call'&&proposalToolName(parsed.params?.name)&&!auth.scope.includes(PROPOSE))return insufficientScope(auth,[READ,PROPOSE]);
  }
- const s=new Server({name:'alfred',version:'0.16.2'},{capabilities:{tools:{}}});
+ const s=new Server({name:'alfred',version:'0.16.5'},{capabilities:{tools:{}}});
  s.setRequestHandler(ListToolsRequestSchema,async()=>({tools:activeTools.map(t=>{const securitySchemes=[{type:'oauth2',scopes:proposalToolName(t.name)?[READ,PROPOSE]:[READ]}];return {...t,securitySchemes,_meta:{securitySchemes}};})}));
  s.setRequestHandler(CallToolRequestSchema,async request=>{
   if(!activeTools.some(x=>x.name===request.params.name))return {content:[{type:'text',text:'Outil non autorisé.'}],isError:true};

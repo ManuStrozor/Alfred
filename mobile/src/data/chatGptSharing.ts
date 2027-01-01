@@ -1,5 +1,5 @@
 import {budgetProjection,pendingTransaction} from './bankPending.ts';
-import {sharedAccounts,defaultRichScope,richSnapshot,sharingAccountIdentity,type RichScope} from './chatGptRich.ts';
+import {sharedAccounts,defaultRichScope,richSnapshot,sharingAccountIdentity,type RichScope,type RichPublicationDetails,legacyPublication} from './chatGptRich.ts';
 import type {LocalSnapshot} from './localRefresh.ts';
 import {isSavingsAccount} from './reservation.ts';
 import {stableUi} from '../design/uiProfile.ts';
@@ -57,14 +57,14 @@ export type AutoShareTransport={
  publishAutomatic:(json:string,proof:string,accountIds:string,service:'mcp')=>Promise<boolean>;
  pauseAutomaticSharing:(service:'mcp',review:boolean)=>Promise<boolean>;
 };
-export async function publishAutomaticSharing(snapshot:LocalSnapshot,transport:AutoShareTransport,now:Date){
+export async function publishAutomaticSharing(snapshot:LocalSnapshot,transport:AutoShareTransport,now:Date,publication:RichPublicationDetails=legacyPublication){
  const current=JSON.parse(await transport.connectionStatus()) as {service:unknown;association:unknown;pending:unknown};
  if(current.service!=='mcp'||current.association!=='active'||current.pending!==false)return false;
  const config=parseShareConfiguration(await transport.sharingConfiguration('mcp'));
  if(!config.automatic)return false;
  if(stableUi(snapshot.prefs).hideAmounts){await transport.pauseAutomaticSharing('mcp',true);return false;}
  try{
-  const p=richSnapshot(snapshot,config.scope,now);
+  const p=richSnapshot(snapshot,config.scope,now,true,publication);
   return await transport.publishAutomatic(p.json,p.proof,sharingAccountIdentity(snapshot,config.scope),'mcp');
  }catch(e){try{await transport.pauseAutomaticSharing('mcp',false);}catch{}throw e;}
 }

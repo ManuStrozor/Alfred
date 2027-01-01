@@ -29,6 +29,10 @@ Flou supérieur discret pleine largeur, marge basse suffisante, boutons et titre
 - Pourcentages des quatre règles du donut : légende au premier niveau, part du cycle au centre au second niveau ; montants conservés. Contraste des montants du calendrier dans les deux thèmes ; loader central discret à la place du panneau bref d’actualisation, erreurs conservées.
 - Le widget de la pile Samsung a été rétabli en retirant puis réajoutant la seule instance affectée ; cause exacte non confirmée. Sur décision de Manu, **aucun diagnostic ou correctif additionnel** sauf récidive.
 
+## 0.16.5 — instantanés enrichis (Go du 01/01/2027)
+
+Voir [contrat des instantanés](instantanes.md). Calculs locaux, échéances et tarifs, provisions, prévisionnel par cycle, rythme initial, rapprochements, règles et qualité du partage. Nouveau périmètre revu sur le téléphone, sans nouvel appairage ; MCP compatible à promouvoir avant APK après accords distincts.
+
 ## Automatisations ultérieures (non Go)
 
 - Étudier la publication sur événement Android en arrière-plan au-delà des événements au premier plan du candidat 0.16.0 ; quotas, autorisation opt-in et visibilité des échecs, sans promettre de temps réel.

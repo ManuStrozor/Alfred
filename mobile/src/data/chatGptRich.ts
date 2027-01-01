@@ -9,8 +9,10 @@ import {goalProgress,saveTransferGoal} from './goals.ts';
 import {budgetProjection,effectivePending,pendingTransaction} from './bankPending.ts';
 import {budgetPeriod,budgetPrefs,pocketRulePreferences,salaryCreditIds,type BudgetRule} from './dailyBudget.ts';
 import {monthlyAnalysis,extras,saveCashflow} from './parity.ts';
+import {pocketDetails,forecastDetails} from './chatGptPocketDetails.ts';
+import {accountDetails,cycleDetails,cycleDetailsFromShared,sharedCycleAnalysis,outlookDetails,historyDetails} from './chatGptAnalysisDetails.ts';
 import {addDays,isCivilDate} from '../domain/dates.ts';
-import {matcherFrom,isMatchable,validCategory,canonicalOperationCategories} from './operationMatching.ts';
+import {matcherFrom,isMatchable,matchingCandidates,validCategory,canonicalOperationCategories} from './operationMatching.ts';
 import type {LiveRepository,BatchClassification} from './liveBank.ts';
 import type {Pocket,Transaction,RecurringForecast} from '../domain/types.ts';
 export type RichScope={historique:0|30|90|365;libelles:boolean;epargne:boolean};
@@ -21,6 +23,11 @@ const stable=<T extends {id:string}>(xs:T[])=>[...xs].sort((a,b)=>a.id.localeCom
 export function displayText(value:string|undefined){
  return (value??'').normalize('NFKC').replace(/[A-Z]{2}\s*\d{2}(?:\s*[A-Z0-9]){10,30}/gi,'[masqué]').replace(/(?:\b(?:compte|carte|iban|réf(?:érence)?|reference|account|card)\.?\s*[:#·-]?\s*|[*•·]{2,}\s*)\d{2,4}\b/giu,'[masqué]').replace(/(?:\d[ .-]?){5,}/g,'[masqué]').replace(/\b[^\s@]+@[^\s@]+\.[^\s@]+\b/g,'[masqué]').replace(/https?:\/\/\S+/gi,'[masqué]').replace(/\b[A-Z0-9_-]{18,}\b/gi,'[masqué]').replace(/[^\p{L}\p{N}\p{P}\p{Zs}]/gu,' ').trim().slice(0,100);
 }
+// Preserve the historical displayText bytes for old command proof. Newly
+// shared text is independently bounded after any additional keyword masking.
+const boundedDetailText=(v:string)=>v.slice(0,100).replace(/[\uD800-\uDBFF]$/,'').trim();
+const detailText=(v:string)=>boundedDetailText(displayText(v));
+const keywordText=(v:string)=>boundedDetailText(displayText(v).replace(/(?:\d[ .-]?){2,}/g,'[masqué]'));
 function displayAccountName(value:string,bank:boolean){
  // Account names can contain a short account-number suffix that the generic
  // five-digit redactor deliberately does not interpret as a bank identifier.
@@ -47,8 +54,18 @@ export function sharingAccountIdentity(snapshot:LocalSnapshot,scope:RichScope){
  return JSON.stringify(sharedAccounts(snapshot,scope).map(a=>a.id));
 }
 export const BATCH_CLASSIFICATION_CAPABILITY='batch_classification_v1';
-export function richSnapshot(snapshot:LocalSnapshot,scope:RichScope,now:Date,batchCapable=true){
+export type SharedReminderState={actifs:boolean;autorises:boolean;sains:boolean;delai_jours:1|3|7};
+export type RichPublicationDetails={enriched:boolean;reminders:SharedReminderState|null};
+export const legacyPublication:RichPublicationDetails={enriched:false,reminders:null};
+export function validSharedReminderState(v:unknown):v is SharedReminderState|null{
+ if(v===null)return true;
+ if(!v||typeof v!=='object'||Array.isArray(v)||Object.keys(v).length!==4)return false;
+ const r=v as SharedReminderState;return typeof r.actifs==='boolean'&&typeof r.autorises==='boolean'&&typeof r.sains==='boolean'&&[1,3,7].includes(r.delai_jours);
+}
+const utf8Length=(v:string)=>[...v].reduce((n,c)=>n+(c.codePointAt(0)!<0x80?1:c.codePointAt(0)!<0x800?2:c.codePointAt(0)!<0x10000?3:4),0);
+export function richSnapshot(snapshot:LocalSnapshot,scope:RichScope,now:Date,batchCapable=true,publication:RichPublicationDetails=legacyPublication){
  const {data:d,prefs,day}=snapshot;
+ if(typeof publication.enriched!=='boolean'||!validSharedReminderState(publication.reminders))throw Error('Contexte du partage incompatible.');
  if(stableUi(prefs).hideAmounts||parisBudgetDay(now)!==day||![0,30,90,365].includes(scope.historique)||typeof scope.libelles!=='boolean'||typeof scope.epargne!=='boolean')throw Error('Partage indisponible.');
  const accounts=sharedAccounts(snapshot,scope);
  if(!accounts.length||accounts.length>32)throw Error('Nombre de comptes non pris en charge.');
@@ -85,18 +102,59 @@ export function richSnapshot(snapshot:LocalSnapshot,scope:RichScope,now:Date,bat
  const movementsAll=scope.historique?d.transfers.filter(t=>accountMap.has(t.fromAccountId)&&accountMap.has(t.toAccountId)&&t.date>=from&&t.date<=day).sort((a,b)=>b.date.localeCompare(a.date)||a.id.localeCompare(b.id)):[];
  const movements=movementsAll.slice(0,100).map((t,i)=>({ref:'T'+(i+1),source:accountMap.get(t.fromAccountId)!,destination:accountMap.get(t.toAccountId)!,date:t.date,montant_centimes:t.amountCents,libelle:scope.libelles?displayText(t.label):null}));
  const ruleRows=rules.map(r=>({ref:rulesMap.get(r.id)!,compte:accountMap.get(r.accountId)!,nom:scope.libelles?displayText(r.label):rulesMap.get(r.id)!,pochette:r.pocketId?pocketMap.get(r.pocketId)??null:null,categorie:sharedCategory(r.category,scope,categoryAliases),regle:r.budgetRule??null,active:r.enabled}));
+ const detailedCycles=[] as ({compte:string;debut:string;fin_exclue:string}&NonNullable<ReturnType<typeof cycleDetails>>)[];
  const cycles=[] as {compte:string;debut:string;fin_exclue:string;mois:string;estime:boolean;revenus_centimes:number;depenses_centimes:number;net_centimes:number;operations:number}[];
  const n=scope.historique===365?12:scope.historique===90?3:scope.historique===30?1:0;
- for(const a of accounts)if(!a.excludedFromBudget&&!isSavingsAccount(a))for(let i=0;i<n;i++){const p=budgetPeriod(d,day,prefs.paydaySchedule,i,projection);const m=monthlyAnalysis(d,p.month,a.id,day,prefs.pocketRules,prefs.operationRules,p,projection);cycles.push({compte:accountMap.get(a.id)!,debut:p.from,fin_exclue:p.end,mois:p.month,estime:p.estimated,revenus_centimes:m.income,depenses_centimes:m.expense,net_centimes:m.net,operations:m.count});}
+ for(const a of accounts)if(!a.excludedFromBudget&&!isSavingsAccount(a))for(let i=0;i<n;i++){
+  const p=budgetPeriod(d,day,prefs.paydaySchedule,i,projection),shared=publication.enriched?sharedCycleAnalysis(snapshot,a.id,p,projection,from):null;
+  const m=publication.enriched?shared?.analysis:monthlyAnalysis(d,p.month,a.id,day,prefs.pocketRules,prefs.operationRules,p,projection);
+  if(!m)continue;const identity={compte:accountMap.get(a.id)!,debut:p.from,fin_exclue:p.end};
+  cycles.push({...identity,mois:p.month,estime:p.estimated,revenus_centimes:m.income,depenses_centimes:m.expense,net_centimes:m.net,operations:m.count});
+  if(shared){const detail=cycleDetailsFromShared(shared,scope.libelles,detailText);detailedCycles.push({...identity,...detail});}
+ }
  const salary=d.salary&&accountMap.has(d.salary.accountId)?{compte:accountMap.get(d.salary.accountId)!,mensuel_centimes:d.salary.monthlyCents,jour:prefs.paydaySchedule?.dayOfMonth??null}:null;
- const payload={schema_version:2,...(batchCapable?{capabilities:[BATCH_CLASSIFICATION_CAPABILITY]}:{}),devise:'EUR',genere_le:now.toISOString(),jour_budget:day,scope,comptes:summaries,pochettes:pocketRows,operations:operationRows,deplacements:movements,previsions:planRows,regles:ruleRows,cycles,paie:salary,historique:{debut:scope.historique?from:null,total:txAll.length,transmis:tx.length,tronque:txAll.length>tx.length,deplacements_total:movementsAll.length,deplacements_transmis:movements.length}};
+ const reviewCounts=new Map<string,number>();
+ if(publication.enriched&&scope.historique){
+  const reviewIds=new Set([...(prefs.matchingReviewIds??[]),...pending.filter(p=>p.matchingReview).map(p=>p.id)]);
+  const pendingMetadata=new Map(pending.map(p=>[p.id,p.metadata]));
+  for(const t of txAll)if(reviewIds.has(t.id)){
+   const meta=pendingMetadata.get(t.id),input=meta?{...d,bankMetadata:Object.assign(Object.create(d.bankMetadata??null),{[t.id]:meta})}:d;
+   for(const rule of matchingCandidates(input,t,rules))reviewCounts.set(rule.id,(reviewCounts.get(rule.id)??0)+1);
+  }
+ }
+ // Enrichment contains only bounded, redacted, canonical data from the same
+ // local reading. Old publications remain byte-for-byte reconstructable.
+ const details=publication.enriched?{
+  pochettes:pockets.map(p=>({ref:pocketMap.get(p.id)!,...pocketDetails(snapshot,p,projection,scope.libelles,keywordText)})),
+  previsions:plans.map(p=>({ref:planMap.get(p.id)!,...forecastDetails(snapshot,p,projection,scope.historique?from:undefined)})),
+  comptes:accounts.map(a=>({ref:accountMap.get(a.id)!,...accountDetails(snapshot,a,projection,scope.historique?from:null)})),
+  cycles:detailedCycles,regles:rules.map(r=>({ref:rulesMap.get(r.id)!,critere:r.criterion,debut:r.from,conflits:reviewCounts.get(r.id)??0})),
+  previsionnel:(()=>{try{return outlookDetails(snapshot,accountMap,projection)}catch{return [];}})(),
+  historique:historyDetails(txAll,tx,movementsAll,movements),rappels:publication.reminders
+ }:undefined;
+ const payload={schema_version:2,...(batchCapable?{capabilities:[BATCH_CLASSIFICATION_CAPABILITY]}:{}),devise:'EUR',genere_le:now.toISOString(),jour_budget:day,scope,comptes:summaries,pochettes:pocketRows,operations:operationRows,deplacements:movements,previsions:planRows,regles:ruleRows,cycles,paie:salary,historique:{debut:scope.historique?from:null,total:txAll.length,transmis:tx.length,tronque:txAll.length>tx.length,deplacements_total:movementsAll.length,deplacements_transmis:movements.length},...(details?{enrichissement:details}:{})};
  const proof=canonicalProof({data:d,prefs,day,scope});
  if(proof.length>8000000)throw Error("Historique local trop volumineux pour sécuriser les modifications. Aucune donnée n’a été publiée.");
- const json=JSON.stringify(payload);
- // KV capacity is bounded; never truncate financial totals, pockets or forecasts silently.
- const utf8Bytes=[...json].reduce((n,c)=>n+(c.codePointAt(0)!<0x80?1:c.codePointAt(0)!<0x800?2:c.codePointAt(0)!<0x10000?3:4),0);
- if(utf8Bytes>65536||pockets.length>128||plans.length>128||rules.length>128)throw Error('Instantané trop volumineux. Réduis la période ou masque les libellés.');
- return {payload,json,proof,accounts,pockets,plans,tx,categoryAliases};
+ let json=JSON.stringify(payload);
+ // The authenticated storage limit has not changed. Only truncate old detail
+ // rows, never totals, commitments or analyses. Keep references positional and
+ // report precise coverage. Legacy projection must never be reconstructed
+ // using a new truncation rule, or an outstanding command would be invalidated.
+ if(details&&utf8Length(json)>65536){
+  const candidates=[...operationRows.map((r,i)=>({kind:'operation' as const,date:r.date,i})),...movements.map((r,i)=>({kind:'move' as const,date:r.date,i}))].sort((a,b)=>b.date.localeCompare(a.date)||a.kind.localeCompare(b.kind)||a.i-b.i);
+  const resize=(count:number)=>{
+   const keep=candidates.slice(0,count),opCount=keep.filter(r=>r.kind==='operation').length,moveCount=count-opCount;
+   payload.operations=operationRows.slice(0,opCount);payload.deplacements=movements.slice(0,moveCount);
+   payload.historique.transmis=opCount;payload.historique.tronque=txAll.length>opCount;payload.historique.deplacements_transmis=moveCount;
+   details.historique=historyDetails(txAll,tx.slice(0,opCount),movementsAll,payload.deplacements);
+   return JSON.stringify(payload);
+  };
+  let low=0,high=candidates.length;while(low<high){const mid=Math.ceil((low+high)/2);if(utf8Length(resize(mid))<=65536)low=mid;else high=mid-1;}
+  json=resize(low);
+ }
+ if(utf8Length(json)>65536||pockets.length>128||plans.length>128||rules.length>128)throw Error('Instantané trop volumineux. Réduis la période ou masque les libellés.');
+ const transmitted=tx.slice(0,payload.operations.length);
+ return {payload,json,proof,accounts,pockets,plans,tx:transmitted,categoryAliases};
 }
 export type RichProjection=ReturnType<typeof richSnapshot>;
 export type RequestedChange={id:string;base:number;expires:number;action:string;target:string;name?:string;cents?:number;rule?:BudgetRule|null;category?:string|null;date?:string;kind?:'income'|'expense'};

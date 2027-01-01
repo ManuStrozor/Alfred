@@ -51,7 +51,7 @@ function screen({association='active',masked=false,saving=false,failRevocation=f
  };
  const deps={
   react:React,'react-native':{Platform:{OS:'android'},NativeModules:{AlfredDirectPublish:native}},
-  '../data/localRefresh':refresh,'../data/chatGptRich':rich,'../data/chatGptSharing':sharing,'./uiProfile':ui,'./AlertPanel':{BottomSheet:'BottomSheet'},'./components':{Card:'Card',Button:'Button',Link:'Link',Toggle:'Toggle'},'./Selectors':{Selector:'Selector'},'./nativeTheme':{Text:'Text',TextInput:'TextInput'}
+  '../data/localRefresh':refresh,'../data/chatGptRich':rich,'../data/chatGptSharing':sharing,'./uiProfile':ui,'./ReminderBridge':{remindersAvailable:false,reminderState:async()=>null},'./AlertPanel':{BottomSheet:'BottomSheet'},'./components':{Card:'Card',Button:'Button',Link:'Link',Toggle:'Toggle'},'./Selectors':{Selector:'Selector'},'./nativeTheme':{Text:'Text',TextInput:'TextInput'}
  };
  new Function('require','exports','module',code)(id=>{assert.ok(id in deps,id);return deps[id]},modules.exports,modules);
  const now=new Date(),day=refresh.parisBudgetDay(now),snapshot={

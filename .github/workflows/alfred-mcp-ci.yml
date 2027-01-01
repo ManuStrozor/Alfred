@@ -14,6 +14,8 @@ on:
       - 'mobile/LiveBankPanel.tsx'
       - 'mobile/tests/sharing-0160.test.mjs'
       - 'mobile/tests/mcp-0160-client.test.mjs'
+      - 'mobile/tests/chatgpt-*-0165.test.mjs'
+      - 'mobile/src/design/ReminderBridge.ts'
       - '.github/workflows/alfred-mcp-ci.yml'
   push:
     branches:
@@ -33,6 +35,8 @@ on:
       - 'mobile/LiveBankPanel.tsx'
       - 'mobile/tests/sharing-0160.test.mjs'
       - 'mobile/tests/mcp-0160-client.test.mjs'
+      - 'mobile/tests/chatgpt-*-0165.test.mjs'
+      - 'mobile/src/design/ReminderBridge.ts'
       - '.github/workflows/alfred-mcp-ci.yml'
 permissions:
   contents: read
@@ -53,4 +57,4 @@ jobs:
         working-directory: chatgpt-mcp
       - run: ALFRED_RELAY_MODULE=file://$PWD/chatgpt-relay/worker.mjs node --test chatgpt-relay/site-v5/worker/*.test.js
       - run: node --test chatgpt-relay/*.test.mjs
-      - run: node --test mobile/tests/sharing-0160.test.mjs mobile/tests/mcp-0160-client.test.mjs
+      - run: node --test mobile/tests/sharing-0160.test.mjs mobile/tests/mcp-0160-client.test.mjs mobile/tests/chatgpt-*-0165.test.mjs

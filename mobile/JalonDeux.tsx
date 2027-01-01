@@ -32,7 +32,7 @@ import {accountScope,pocketSubtitle,toastTimeout,importantAlert} from './src/des
 import {Icon,type IconName} from './src/design/PocketIcons';
 import {pocketPalette,pocketSymbol,pocketColor,symbols,groupedPocketIcons,validColor,type PocketSymbol} from './src/design/pocketAppearance';
 import {budgetMonthLabel} from './src/data/dailyBudget';
-import {isBatch,type RichScope,type RequestedCommand} from './src/data/chatGptRich';
+import {isBatch,type RichScope,type RichPublicationDetails,type RequestedCommand} from './src/data/chatGptRich';
 import {LocalBudgetLifecycle,displayedMonth,parisBudgetDay,type LocalSnapshot} from './src/data/localRefresh';
 import {linkedPlanRule} from './src/data/plannedReservations';
 import {budgetDistribution} from './src/data/budgetDistribution';
@@ -1085,14 +1085,14 @@ function Screen() {
    if(!lifecycle.current||busy.current||pullInFlight.current||autoFlight.current||bankWorking)throw Error('Actualisation en cours.');
    beginLocal();closeFeedback();try{return await publishChatGptRich(await lifecycle.current.refresh(),scope,service,accounts,automatic);}catch(e){if(isNativeDatabaseFailure(e)){lastStorageIssue(e,'refresh');throw Error(OPEN_STORAGE_MESSAGE);}throw e;}finally{endLocal();}
   };
-  const applyRichChange=async(scope:RichScope,cmd:RequestedCommand,service:DirectService,batchCapable:boolean,selection:readonly string[]=[])=>saveLocal(async r=>{
+  const applyRichChange=async(scope:RichScope,cmd:RequestedCommand,service:DirectService,batchCapable:boolean,selection:readonly string[]=[],publication?:RichPublicationDetails)=>saveLocal(async r=>{
    const fresh={data:await r.loadAll(),prefs:budgetPrefs(await r.getPreferencesJson()),day:parisBudgetDay()};
-   if(isBatch(cmd)){if(!batchCapable)throw Error('Lot incompatible.');const action=await validateChatGptBatch(fresh,scope,cmd,true,service,selection);await action.run(r,selection);}
-   else{const action=await validateChatGptCommand(fresh,scope,cmd,true,service,batchCapable);await action.run(r);}
+   if(isBatch(cmd)){if(!batchCapable)throw Error('Lot incompatible.');const action=await validateChatGptBatch(fresh,scope,cmd,true,service,selection,publication);await action.run(r,selection);}
+   else{const action=await validateChatGptCommand(fresh,scope,cmd,true,service,batchCapable,publication);await action.run(r);}
   },'Modification ChatGPT enregistrée. Aucun mouvement bancaire.',false,false);
   const shared=active&&data&&projection?{row:active,data,day,save,saving,projection}:null;
   const reminderRow=checkingRows.find(r=>r.account.id===reminderEditor?.accountId),reminderPocket=reminderRow?.view.pockets.find(p=>p.id===reminderEditor?.pocketId);
-  const configureReminderSettings=async(enabled:boolean,lead:ReminderLead)=>{const lane=lifecycle.current;if(!enabled){const result=await configureReminders(false,lead,null);if(!result.enabled) {reminderEpoch.current++;setReminderWarning(false);}return result;}if(!lane)throw Error('Attends la fin de l’actualisation, puis réessaie.');return lane.access(async()=>{if(lifecycle.current!==lane||busy.current||refreshNeeded.current||!latestShareSnapshot.current)throw Error('Actualise Alfred avant d’activer les rappels.');const result=await configureReminders(true,lead,latestShareSnapshot.current);if(result.healthy){reminderEpoch.current++;setReminderWarning(false);}return result;});};
+  const configureReminderSettings=async(enabled:boolean,lead:ReminderLead)=>{const lane=lifecycle.current;if(!enabled){const result=await configureReminders(false,lead,null);if(!result.enabled) {reminderEpoch.current++;setReminderWarning(false);triggerShare();}return result;}if(!lane)throw Error('Attends la fin de l’actualisation, puis réessaie.');return lane.access(async()=>{if(lifecycle.current!==lane||busy.current||refreshNeeded.current||!latestShareSnapshot.current)throw Error('Actualise Alfred avant d’activer les rappels.');const result=await configureReminders(true,lead,latestShareSnapshot.current);if(result.healthy){reminderEpoch.current++;setReminderWarning(false);}triggerShare();return result;});};
   const monthLabel=useMemo(()=>data&&projection?budgetHeaderMonth(data,day,prefs.paydaySchedule,projection):budgetMonthLabel(day,null),[data,day,prefs.paydaySchedule,projection]);
   const chooseScope=(id:string|null)=>{if(route.current.section!==section)return;route.current={...route.current,selected:id};setSelected(id);setReminderEditor(current=>current?.accountId===id?current:null);closeFeedback();};
   const homeScope=accountScope(visibleBudgetRows.map(r=>r.account.id),preferred,scope);

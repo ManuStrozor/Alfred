@@ -83,7 +83,7 @@ test('mixed booked and pending classifications preserve provisional amount and s
 test('native batch guard, encrypted payload, durable count, crash outcome and UI explicit selection stay wired',()=>{
  const j=read('native/direct/AlfredDirectPackage.java'),ui=read('src/design/ChatGptConnector.tsx'),entry=read('JalonDeux.tsx');
  assert.match(j,/"commands"\.equals\(op\)\?COMMAND_RESPONSE_BYTES:4096/);
- assert.match(j,/rich_batch_capable",false\)&&localDigest\(proof\)/);
+ assert.match(j,/rich_batch_capable",false\)[^\n]*localDigest\(proof\)/);
  assert.match(j,/items\.length\(\)!=count/);assert.match(j,/batchDigest\(c\)\.equals\(data.optString\("reviewed_batch_digest"\)\)/);assert.match(j,/ALFRED-CMD2\|/);
  assert.match(j,/put\("applying_count",count\)\.put\("applying_selected",selectedCount\)/);
  assert.match(j,/recordReceipt\(data,id,"unknown",count,JSONObject.NULL\)/);

@@ -47,6 +47,7 @@ public final class AlfredDirectPackage implements ReactPackage {
   private static final int RICH_BYTES=65536, COMMAND_RESPONSE_BYTES=65536;
   private static final String BATCH_CLASSIFICATION="batch_classification_v1";
   private static final int MAX_PROOF_CHARS=8000000;
+  private static final long SHARE_FRESHNESS_MS=30L*60000L;
   private static final int FLAGS=Base64.URL_SAFE|Base64.NO_PADDING|Base64.NO_WRAP;
   private final SharedPreferences prefs;
   private final ExecutorService queue=Executors.newSingleThreadExecutor();
@@ -57,7 +58,8 @@ public final class AlfredDirectPackage implements ReactPackage {
   private static byte[] unb64(String s){return Base64.decode(s,FLAGS);}
   private static boolean idOk(String s){return s!=null&&s.matches("[A-Za-z0-9_-]{22}");}
   private static boolean secretOk(String s){return s!=null&&s.matches("[A-Za-z0-9_-]{43}");}
-  private static String day(){SimpleDateFormat fmt=new SimpleDateFormat("yyyy-MM-dd",Locale.ROOT);fmt.setTimeZone(TimeZone.getTimeZone("Europe/Paris"));return fmt.format(new Date());}
+  private static String day(){return day(new Date());}
+  private static String day(Date at){SimpleDateFormat fmt=new SimpleDateFormat("yyyy-MM-dd",Locale.ROOT);fmt.setTimeZone(TimeZone.getTimeZone("Europe/Paris"));return fmt.format(at);}
   private static long generated(String s) throws Exception {
    SimpleDateFormat fmt=new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",Locale.ROOT);fmt.setTimeZone(TimeZone.getTimeZone("UTC"));fmt.setLenient(false);
    Date d=fmt.parse(s);if(d==null||!fmt.format(d).equals(s))throw new IllegalArgumentException();return d.getTime();
@@ -367,6 +369,30 @@ public final class AlfredDirectPackage implements ReactPackage {
   private static String localDigest(String value) throws Exception {
    byte[] raw=value.getBytes(StandardCharsets.UTF_8);try{return b64(MessageDigest.getInstance("SHA-256").digest(raw));}finally{Arrays.fill(raw,(byte)0);}
   }
+  /** Only the actual published state is kept locally to reconstruct the exact
+   * snapshot for a subsequent command; current Android reminder permission
+   * may have changed without changing the financial proof. */
+  private static Object checkedReminders(Object value) throws Exception {
+   if(value==JSONObject.NULL)return value;
+   if(!(value instanceof JSONObject))throw new IllegalArgumentException();
+   JSONObject r=(JSONObject)value;
+   if(r.length()!=4||!(r.get("actifs") instanceof Boolean)||!(r.get("autorises") instanceof Boolean)||!(r.get("sains") instanceof Boolean)||!(r.get("delai_jours") instanceof Integer)||!Arrays.asList(1,3,7).contains(r.getInt("delai_jours")))throw new IllegalArgumentException();
+   return r;
+  }
+  private static Object snapshotReminders(JSONObject snapshot) throws Exception {
+   return snapshot.has("enrichissement")?checkedReminders(snapshot.getJSONObject("enrichissement").get("rappels")):JSONObject.NULL;
+  }
+  private static Object publishedReminders(JSONObject data) throws Exception {
+   return data.optBoolean("rich_enriched",false)?checkedReminders(data.get("rich_reminders")):JSONObject.NULL;
+  }
+  private static boolean sameReminders(Object a,Object b) throws Exception {
+   if(a==JSONObject.NULL||b==JSONObject.NULL)return a==b;
+   JSONObject left=(JSONObject)a,right=(JSONObject)b;
+   return left.getBoolean("actifs")==right.getBoolean("actifs")&&left.getBoolean("autorises")==right.getBoolean("autorises")&&left.getBoolean("sains")==right.getBoolean("sains")&&left.getInt("delai_jours")==right.getInt("delai_jours");
+  }
+  private static boolean reusablePublication(boolean batch,boolean proofMatches,boolean remindersMatch,boolean sameDay,long generation,long now){
+   return batch&&proofMatches&&remindersMatch&&sameDay&&generation>0&&now>=generation&&now-generation<SHARE_FRESHNESS_MS;
+  }
   /** Explicit review or a previously approved exact scope. Account identifiers
    * are hashed only locally; they never become part of the network request. */
   @ReactMethod public void publishScoped(String document,String proof,String accounts,boolean enableAuto,String expected,Promise promise){perform(promise,()->{
@@ -392,13 +418,25 @@ public final class AlfredDirectPackage implements ReactPackage {
    // A previous release might have recovered an unknown outcome without pausing
    // auto-sharing. Require explicit review if that outcome postdates publication.
    if(unreviewedUnknown(data)){setSharingState(target,"review",true);promise.resolve(false);return;}
-   if(accounts==null||accounts.length()>16384||proof==null||proof.length()>MAX_PROOF_CHARS||!data.optString("auto_accounts").equals(localDigest(accounts))||!sameScope(data.optJSONObject("auto_scope"),new JSONObject(document).getJSONObject("scope"))){
+   if(pending(data)){promise.resolve(false);return;}
+   JSONObject snapshot=new JSONObject(document);
+   if(accounts==null||accounts.length()>16384||proof==null||proof.length()>MAX_PROOF_CHARS||!data.optString("auto_accounts").equals(localDigest(accounts))||!sameScope(data.optJSONObject("auto_scope"),snapshot.getJSONObject("scope"))){
     setSharingState(target,"review",true);promise.resolve(false);return;
    }
-   // A previous acknowledged publication with identical actual local state
-   // remains valid; don't update its timestamp just because the app opens.
-   if(data.optBoolean("rich_batch_capable",false)&&localDigest(proof).equals(data.optString("rich_local_digest"))){setSharingState(target,"ready",false);promise.resolve(false);return;}
-   if(prefs.getLong(autoRetryKey(target),0)>System.currentTimeMillis()){promise.resolve(false);return;}
+   // An older grant cannot silently expand or shrink the exact snapshot shape.
+   // Keep its encrypted journal and pending proposals; only pause auto sharing.
+   if(snapshot.has("enrichissement")!=data.optBoolean("rich_enriched",false)){
+    setSharingState(target,"review",true);promise.resolve(false);return;
+   }
+   Object reminders=snapshotReminders(snapshot),previous=publishedReminders(data);
+   long now=System.currentTimeMillis(),generation=data.optLong("rich_generation");
+   if(prefs.getLong(autoRetryKey(target),0)>now){promise.resolve(false);return;}
+   // A successful foreground local read may renew a 30-minute-old snapshot,
+   // or publish changed reminder state without waiting for financial changes.
+   // This is not a bank sync and creates no periodic/background network task.
+   if(reusablePublication(data.optBoolean("rich_batch_capable",false),localDigest(proof).equals(data.optString("rich_local_digest")),sameReminders(reminders,previous),day(new Date(generation)).equals(snapshot.optString("jour_budget"))&&day().equals(snapshot.optString("jour_budget")),generation,now)){
+    setSharingState(target,"ready",false);promise.resolve(false);return;
+   }
    try{
     publishRichContent(data,document,proof,true);setSharingState(target,"ready",false);promise.resolve(true);
    }catch(RelayFailure failure){
@@ -413,6 +451,7 @@ public final class AlfredDirectPackage implements ReactPackage {
     if(raw.length>RICH_BYTES)throw new IllegalArgumentException();
     String proofDigest=hashProjection(document,proof);
     JSONObject snapshot=new JSONObject(document);String budgetDay=snapshot.optString("jour_budget");
+    boolean enriched=snapshot.has("enrichissement");Object reminders=snapshotReminders(snapshot);
     long generation=generated(snapshot.optString("genere_le")),now=System.currentTimeMillis();
     if(snapshot.optInt("schema_version")!=2||!"EUR".equals(snapshot.optString("devise"))||!day().equals(budgetDay)||generation<=now-86400000L||generation>now+300000L||!DirectTransport.MCP.id.equals(data.getString("service")))throw new IllegalArgumentException();
     String pair=data.getString("pair");key=unb64(data.getString("key"));byte[] iv=new byte[12];rng.nextBytes(iv);
@@ -424,7 +463,7 @@ public final class AlfredDirectPackage implements ReactPackage {
     if(response.optLong("expires")<=now)throw new IllegalArgumentException();
     JSONArray capabilities=snapshot.optJSONArray("capabilities");
     boolean batch=capabilities!=null&&capabilities.length()==1&&BATCH_CLASSIFICATION.equals(capabilities.optString(0));
-    data.put("rich_generation",generation).put("rich_scope",snapshot.getJSONObject("scope")).put("rich_digest",proofDigest).put("rich_local_digest",localDigest(proof)).put("rich_batch_capable",batch);
+    data.put("rich_generation",generation).put("rich_scope",snapshot.getJSONObject("scope")).put("rich_digest",proofDigest).put("rich_local_digest",localDigest(proof)).put("rich_batch_capable",batch).put("rich_enriched",enriched).put("rich_reminders",reminders);
     data.remove("reviewed_batch_id");data.remove("reviewed_batch_count");data.remove("reviewed_batch_digest");saveAssociation(data);
     return response.getLong("expires");
    }finally{Arrays.fill(raw,(byte)0);if(key!=null)Arrays.fill(key,(byte)0);}
@@ -542,7 +581,7 @@ public final class AlfredDirectPackage implements ReactPackage {
     boolean batch="classer_operations".equals(cmd.optString("action"));JSONArray items=cmd.optJSONArray("items");
     if(batch!=(count!=0)||batch&&(items==null||items.length()!=count))throw new IllegalArgumentException();
     if(batch){data.put("reviewed_batch_id",id).put("reviewed_batch_count",count).put("reviewed_batch_digest",batchDigest(c));saveAssociation(data);}
-    promise.resolve(new JSONObject().put("command",cmd).put("scope",data.getJSONObject("rich_scope")).put("batchCapable",data.optBoolean("rich_batch_capable",false)).toString());
+    promise.resolve(new JSONObject().put("command",cmd).put("scope",data.getJSONObject("rich_scope")).put("batchCapable",data.optBoolean("rich_batch_capable",false)).put("enriched",data.optBoolean("rich_enriched",false)).put("reminders",publishedReminders(data)).toString());
    }finally{Arrays.fill(key,(byte)0);if(raw!=null)Arrays.fill(raw,(byte)0);}
   });}
   @ReactMethod public void validateCommand(String id,double generation,String document,String proof,boolean commit,String expected,Promise promise){perform(promise,()->{

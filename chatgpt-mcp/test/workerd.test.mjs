@@ -14,10 +14,10 @@ const cb='https://chatgpt.com/connector_platform_oauth_redirect',serviceSecret='
 const random=()=>Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64url');
 const digest=async v=>Buffer.from(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(v)));
 const challenge=async v=>(await digest(v)).toString('base64url');
-const rich=at=>{
+const rich=(at,publication)=>{
  const now=new Date(at),day=parisBudgetDay(now);
  const snapshot={day,prefs:budgetPrefs(null),data:{accounts:[{id:'synthetic-account',name:'Compte fictif',type:'checking',currency:'EUR',openingBalanceCents:123456,openingDate:day,savingsRules:[]}],pockets:[],allocations:[],transfers:[],recurring:[],transactions:[]}};
- return richSnapshot(snapshot,{historique:0,libelles:false,epargne:true},now,false);
+ return richSnapshot(snapshot,{historique:0,libelles:false,epargne:true},now,false,publication);
 };
 const richBatch=at=>{
  const now=new Date(at),day=parisBudgetDay(now),accountId='synthetic-account';
@@ -27,7 +27,7 @@ const richBatch=at=>{
   pockets:[],allocations:[],transfers:[],recurring:[],transactions:Array.from({length:100},(_,i)=>transaction(i)),
   bankInternalMovements:[{...transaction(100),source:'bank',label:'Déplacement fictif ignoré'}]
  }};
- return richSnapshot(snapshot,{historique:90,libelles:true,epargne:true},now);
+ return richSnapshot(snapshot,{historique:90,libelles:true,epargne:true},now,true,{enriched:true,reminders:null});
 };
 async function envelope(p,pair,key){
  const iv=crypto.getRandomValues(new Uint8Array(12)),generated=Date.parse(p.genere_le),k=await crypto.subtle.importKey('raw',Buffer.from(key,'base64url'),'AES-GCM',false,['encrypt']);
@@ -188,7 +188,10 @@ test('real Workerd OAuth + Alfred phone approval + MCP + independent relay, synt
   assert.equal((await relayCall('receipt',{pair,id:command.id,status:'applied'},device)).status,200);
   assert.equal((await tool('etat_modification',{},token)).structuredContent.dernier_resultat.status,'applied');
   await new Promise(resolve=>setTimeout(resolve,1100));
-  const resumed=await envelope(rich(Date.now()).payload,pair,key);
+  // The existing tool descriptors and Site bridge must forward the optional
+  // encrypted read-only details, even when the publication has no batch flag.
+  const resumedPayload=rich(Date.now(),{enriched:true,reminders:{actifs:true,autorises:true,sains:true,delai_jours:7}}).payload;
+  const resumed=await envelope(resumedPayload,pair,key);
   assert.equal((await relayCall('publish',{pair,envelope:resumed,automatic:true},device)).status,201);
   const readToken=await grant('alfred:read alfred:propose',{narrow:true});
   assert.equal((await rpc('tools/call',{name:'proposer_modification',arguments:args},readToken)).status,403);
@@ -217,7 +220,7 @@ test('real Workerd OAuth + Alfred phone approval + MCP + independent relay, synt
    const bridgeStatus=await siteTool('tester_connexion_alfred');assert.equal(bridgeStatus.isError,false,JSON.stringify(bridgeStatus));assert.equal(JSON.parse(bridgeStatus.content[0].text).propositions,allowProposals);
   }
   await linkSite(false);
-  const fromSite=await siteTool('consulter_budget');assert.equal(fromSite.structuredContent.comptes[0].solde_centimes,123456);
+  const fromSite=await siteTool('consulter_budget');assert.equal(fromSite.structuredContent.comptes[0].solde_centimes,123456);assert.equal(fromSite.structuredContent.comptes[0].details.budget_initial_centimes,resumedPayload.enrichissement.comptes[0].budget_initial_centimes);assert.equal(fromSite.structuredContent.rappels.delai_jours,7);assert.equal(fromSite.structuredContent.historique.debut_transmis,null);assert.deepEqual(fromSite.structuredContent.previsionnel,resumedPayload.enrichissement.previsionnel);
   assert.equal((await siteTool('test_proposer_modification',args)).isError,true);
   assert.equal((await siteTool('proposer_modifications',{})).isError,true);
   assert.equal((await siteTool('test_consulter_budget',{},'other-site-owner')).isError,true);

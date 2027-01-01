@@ -15,6 +15,7 @@
 | Comptes, soldes, épargne | [Comptes](docs/comptes.md) |
 | Lecture AIS, consentements, erreurs et contrat RPC | [Banques](docs/banques.md) |
 | Connexion ChatGPT (instantanés et commandes locales) | [Connecteur ChatGPT](docs/chatgpt.md) |
+| Contrat enrichi des instantanés 0.16.5 | [Instantanés](docs/instantanes.md) |
 | Secrets, accès et confidentialité | [Sécurité](docs/securite.md) |
 | Carte des pages et bibliothèque commune | [Composants](docs/composants.md) |
 | Ergonomie, gestes, accessibilité et thème | [Interface](docs/interface.md) |

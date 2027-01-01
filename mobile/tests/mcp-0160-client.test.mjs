@@ -29,5 +29,5 @@ test('Definitive mode uses the exact existing MCP slot and never reads, migrates
  assert.match(source,/DEVICE_SLOT="sealed_mcp_owner",DEVICE_ALIAS="AlfredMcpOwnerDeviceV1"/);
  assert.match(source,/private void readyToPublish\(JSONObject data\)[\s\S]*data\.has\("applying_command"\)[\s\S]*flushReceipts\(data\)/);
  assert.doesNotMatch(source,/SQLite|deleteDatabase|removeCreated|enablebanking/);
- const j=read('JalonDeux.tsx');assert.match(j,/publishChatGptRich\(await lifecycle.current.refresh\(\),scope,service,accounts,automatic\)/);assert.match(j,/validateChatGptCommand\(fresh,scope,cmd,true,service,batchCapable\)/);
+ const j=read('JalonDeux.tsx');assert.match(j,/publishChatGptRich\(await lifecycle.current.refresh\(\),scope,service,accounts,automatic\)/);assert.match(j,/validateChatGptCommand\(fresh,scope,cmd,true,service,batchCapable,publication\)/);
 });
