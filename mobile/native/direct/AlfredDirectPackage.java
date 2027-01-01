@@ -44,7 +44,8 @@ public final class AlfredDirectPackage implements ReactPackage {
  static final class Module extends ReactContextBaseJavaModule {
   private static final String SERVICE="selected_service",MCP_ACCESS_REVOKED="mcp_access_revoked",MCP_RELAY_REVOKED="mcp_relay_revoked";
   private static final String DEVICE_SLOT="sealed_mcp_owner",DEVICE_ALIAS="AlfredMcpOwnerDeviceV1",ENROLL_SLOT="sealed_mcp_enrollment",ENROLL_ALIAS="AlfredMcpEnrollmentV1";
-  private static final int RICH_BYTES=65536;
+  private static final int RICH_BYTES=65536, COMMAND_RESPONSE_BYTES=65536;
+  private static final String BATCH_CLASSIFICATION="batch_classification_v1";
   private static final int MAX_PROOF_CHARS=8000000;
   private static final int FLAGS=Base64.URL_SAFE|Base64.NO_PADDING|Base64.NO_WRAP;
   private final SharedPreferences prefs;
@@ -240,7 +241,7 @@ public final class AlfredDirectPackage implements ReactPackage {
     try(OutputStream out=c.getOutputStream()){out.write(bytes);}
     int status=c.getResponseCode();if(status!=200&&status!=201)throw new RelayFailure(status);
     ByteArrayOutputStream read=new ByteArrayOutputStream();
-    try(InputStream in=c.getInputStream()){byte[] b=new byte[512];int n;while((n=in.read(b))!=-1){if(read.size()+n>4096)throw new IllegalArgumentException();read.write(b,0,n);}}
+    try(InputStream in=c.getInputStream()){byte[] b=new byte[512];int n;while((n=in.read(b))!=-1){if(read.size()+n>("commands".equals(op)?COMMAND_RESPONSE_BYTES:4096))throw new IllegalArgumentException();read.write(b,0,n);}}
     JSONObject response=new JSONObject(new String(read.toByteArray(),StandardCharsets.UTF_8));if(!response.optBoolean("ok"))throw new IllegalArgumentException();return response;
    }finally{Arrays.fill(bytes,(byte)0);c.disconnect();}
   }
@@ -393,7 +394,7 @@ public final class AlfredDirectPackage implements ReactPackage {
    }
    // A previous acknowledged publication with identical actual local state
    // remains valid; don't update its timestamp just because the app opens.
-   if(localDigest(proof).equals(data.optString("rich_local_digest"))){setSharingState(target,"ready",false);promise.resolve(false);return;}
+   if(data.optBoolean("rich_batch_capable",false)&&localDigest(proof).equals(data.optString("rich_local_digest"))){setSharingState(target,"ready",false);promise.resolve(false);return;}
    if(prefs.getLong(autoRetryKey(target),0)>System.currentTimeMillis()){promise.resolve(false);return;}
    try{
     publishRichContent(data,document,proof,true);setSharingState(target,"ready",false);promise.resolve(true);
@@ -418,31 +419,64 @@ public final class AlfredDirectPackage implements ReactPackage {
     if(automatic)body.put("automatic",true);
     JSONObject response=request(data,"publish",body,data.getString("token"));
     if(response.optLong("expires")<=now)throw new IllegalArgumentException();
-    data.put("rich_generation",generation).put("rich_scope",snapshot.getJSONObject("scope")).put("rich_digest",proofDigest).put("rich_local_digest",localDigest(proof));saveAssociation(data);
+    JSONArray capabilities=snapshot.optJSONArray("capabilities");
+    boolean batch=capabilities!=null&&capabilities.length()==1&&BATCH_CLASSIFICATION.equals(capabilities.optString(0));
+    data.put("rich_generation",generation).put("rich_scope",snapshot.getJSONObject("scope")).put("rich_digest",proofDigest).put("rich_local_digest",localDigest(proof)).put("rich_batch_capable",batch);
+    data.remove("reviewed_batch_id");data.remove("reviewed_batch_count");data.remove("reviewed_batch_digest");saveAssociation(data);
     return response.getLong("expires");
    }finally{Arrays.fill(raw,(byte)0);if(key!=null)Arrays.fill(key,(byte)0);}
   }
   // Keep the most recent outcomes for replay protection and a separate durable
   // outbox until the relay acknowledges delivery. Neither depends on /commands.
-  private String completedStatus(JSONObject data,String id){
-   if(id.equals(data.optString("finished_command")))return data.optString("finished_status");
+  private JSONObject completedReceipt(JSONObject data,String id) throws Exception {
    JSONArray audit=data.optJSONArray("command_audit");
-   if(audit!=null)for(int i=audit.length()-1;i>=0;i--){JSONObject r=audit.optJSONObject(i);if(r!=null&&id.equals(r.optString("id")))return r.optString("status");}
+   if(audit!=null)for(int i=audit.length()-1;i>=0;i--){JSONObject r=audit.optJSONObject(i);if(r!=null&&id.equals(r.optString("id"))){JSONObject result=new JSONObject(r.toString());result.remove("at");return result;}}
+   if(id.equals(data.optString("finished_command")))return new JSONObject().put("id",id).put("status",data.getString("finished_status"));
    return null;
   }
-  private void recordReceipt(JSONObject data,String id,String status) throws Exception {
-   String previous=completedStatus(data,id);
-   if(previous!=null&&!previous.isEmpty()&&!previous.equals(status))throw new UserFailure("Résultat local déjà enregistré. Vérifie Alfred.");
+  private String completedStatus(JSONObject data,String id) throws Exception {
+   JSONObject previous=completedReceipt(data,id);return previous==null?null:previous.getString("status");
+  }
+  private static int batchCount(JSONObject metadata)throws Exception{
+   if(!metadata.has("count"))return 0;
+   Object value=metadata.get("count");if(!(value instanceof Number))throw new IllegalArgumentException();
+   double number=((Number)value).doubleValue();int count=((Number)value).intValue();
+   if(number!=count||count<2||count>100)throw new IllegalArgumentException();return count;
+  }
+  private static String batchDigest(JSONObject c)throws Exception {
+   // Bind the final approval to the exact ciphertext reviewed, not just its ID.
+   return localDigest(new JSONArray().put(c.getString("id")).put(c.getLong("base")).put(c.getLong("expires")).put(batchCount(c)).put(c.getString("nonce")).put(c.getString("ciphertext")).toString());
+  }
+  private static JSONObject makeReceipt(String id,String status,int count,Object applied)throws Exception{
+   JSONObject r=new JSONObject().put("id",id).put("status",status);
+   if(count!=0){
+    if(count<2||count>100)throw new IllegalArgumentException();
+    if("unknown".equals(status)){if(applied!=JSONObject.NULL)throw new IllegalArgumentException();}
+    else if(!(applied instanceof Integer)||("applied".equals(status)?(Integer)applied<1||(Integer)applied>count:(Integer)applied!=0))throw new IllegalArgumentException();
+    r.put("count",count).put("applied",applied);
+   }
+   return r;
+  }
+  private static boolean sameReceipt(JSONObject a,JSONObject b)throws Exception{
+   if(!a.getString("id").equals(b.getString("id"))||!a.getString("status").equals(b.getString("status"))||batchCount(a)!=batchCount(b))return false;
+   if(!a.has("count"))return true;
+   return a.isNull("applied")?b.isNull("applied"):!b.isNull("applied")&&a.getInt("applied")==b.getInt("applied");
+  }
+  private void recordReceipt(JSONObject data,String id,String status) throws Exception {recordReceipt(data,id,status,0,0);}
+  private void recordReceipt(JSONObject data,String id,String status,int count,Object applied) throws Exception {
+   JSONObject result=makeReceipt(id,status,count,applied),previous=completedReceipt(data,id);
+   if(previous!=null&&!sameReceipt(previous,result))throw new UserFailure("Résultat local déjà enregistré. Vérifie Alfred.");
    JSONArray pending=receiptOutbox(data),outbox=new JSONArray();
    boolean queued=false;
-   if(pending!=null)for(int i=0;i<pending.length();i++){JSONObject r=pending.getJSONObject(i);if(id.equals(r.optString("id"))){if(!status.equals(r.optString("status")))throw new IllegalStateException();queued=true;}outbox.put(r);}
-   if(!queued){if(outbox.length()>=32)throw new UserFailure("Des accusés restent à transmettre. Vérifie les demandes ChatGPT.");outbox.put(new JSONObject().put("id",id).put("status",status));}
+   if(pending!=null)for(int i=0;i<pending.length();i++){JSONObject r=pending.getJSONObject(i);if(id.equals(r.optString("id"))){if(!sameReceipt(r,result))throw new IllegalStateException();queued=true;}outbox.put(r);}
+   if(!queued){if(outbox.length()>=32)throw new UserFailure("Des accusés restent à transmettre. Vérifie les demandes ChatGPT.");outbox.put(result);}
    data.put("receipt_outbox",outbox);
    data.put("finished_command",id).put("finished_status",status);
-   if(id.equals(data.optString("applying_command")))data.remove("applying_command");
+   if(id.equals(data.optString("applying_command"))){data.remove("applying_command");data.remove("applying_count");data.remove("applying_selected");}
+   if(id.equals(data.optString("reviewed_batch_id"))){data.remove("reviewed_batch_id");data.remove("reviewed_batch_count");data.remove("reviewed_batch_digest");}
    JSONArray old=data.optJSONArray("command_audit"),audit=new JSONArray();
    if(old!=null)for(int i=Math.max(0,old.length()-19);i<old.length();i++){JSONObject r=old.getJSONObject(i);if(!id.equals(r.optString("id")))audit.put(r);}
-   audit.put(new JSONObject().put("id",id).put("status",status).put("at",System.currentTimeMillis()));
+   audit.put(new JSONObject(result.toString()).put("at",System.currentTimeMillis()));
    data.put("command_audit",audit);saveAssociation(data);
   }
   private void flushReceipts(JSONObject data) throws Exception {
@@ -450,7 +484,7 @@ public final class AlfredDirectPackage implements ReactPackage {
    while(outbox!=null&&outbox.length()>0){
     JSONObject r=outbox.getJSONObject(0);
     // Idempotent receipt endpoint; only pop after a confirmed remote response.
-    try{request(data,"receipt",new JSONObject().put("pair",data.getString("pair")).put("id",r.getString("id")).put("status",r.getString("status")),data.getString("token"));}catch(Exception failure){throw new UserFailure("Accusé de réception distant non confirmé. Vérifie les demandes et l’association avant de poursuivre.");}
+    try{request(data,"receipt",new JSONObject(r.toString()).put("pair",data.getString("pair")),data.getString("token"));}catch(Exception failure){throw new UserFailure("Accusé de réception distant non confirmé. Vérifie les demandes et l’association avant de poursuivre.");}
     JSONArray next=new JSONArray();for(int i=1;i<outbox.length();i++)next.put(outbox.get(i));
     data.put("receipt_outbox",next);saveAssociation(data);outbox=next;
    }
@@ -465,7 +499,8 @@ public final class AlfredDirectPackage implements ReactPackage {
    DirectTransport target=requireSelected(expected);if(accessRevoked(target))throw new UserFailure("Accès révoqué. Vérifie le résultat local conservé.");
    JSONObject data=stored(target);if(data==null)throw new IllegalStateException();
    if(data.has("applying_command")){
-    String id=data.getString("applying_command");recordReceipt(data,id,"unknown");
+    String id=data.getString("applying_command");int count=data.optInt("applying_count",0);
+    if(count==0)recordReceipt(data,id,"unknown");else recordReceipt(data,id,"unknown",count,JSONObject.NULL);
     try{flushReceipts(data);}catch(Exception ignored){/* durable outbox preserves the receipt */}
     throw new UserFailure("Une demande précédente a été interrompue ; son résultat local est incertain. Vérifie Alfred avant de republier.");
    }
@@ -475,15 +510,23 @@ public final class AlfredDirectPackage implements ReactPackage {
    JSONObject c=response.optJSONObject("command");if(c==null){promise.resolve(null);return;}
    String id=c.getString("id");long base=c.getLong("base"),expires=c.getLong("expires");
    // Compatibility: a 0.15.0 result may predate the durable outbox.
-   String finished=completedStatus(data,id);
-   if(finished!=null){recordReceipt(data,id,finished);flushReceipts(data);promise.resolve(null);return;}
+   JSONObject finished=completedReceipt(data,id);int count=batchCount(c);
+   if(finished!=null){
+    if(batchCount(finished)!=count)throw new IllegalArgumentException();
+    if(count==0)recordReceipt(data,id,finished.getString("status"));else recordReceipt(data,id,finished.getString("status"),count,finished.get("applied"));
+    flushReceipts(data);promise.resolve(null);return;
+   }
+   if(count!=0&&!data.optBoolean("rich_batch_capable",false))throw new UserFailure("Actualise les données avant de traiter ce lot.");
    if(!idOk(id)||base!=data.optLong("rich_generation")||expires<=System.currentTimeMillis()||expires>System.currentTimeMillis()+900000L)throw new IllegalArgumentException();
    byte[] key=unb64(data.getString("key"));byte[] raw=null;
    try{
     raw=DirectCipher.transform(key,unb64(c.getString("nonce")),unb64(c.getString("ciphertext")),"ALFRED-CMD2|"+pair+"|"+id+"|"+base+"|"+expires,false);
     JSONObject cmd=new JSONObject(new String(raw,StandardCharsets.UTF_8));
     if(!id.equals(cmd.optString("id"))||base!=cmd.optLong("base")||expires!=cmd.optLong("expires"))throw new IllegalArgumentException();
-    promise.resolve(new JSONObject().put("command",cmd).put("scope",data.getJSONObject("rich_scope")).toString());
+    boolean batch="classer_operations".equals(cmd.optString("action"));JSONArray items=cmd.optJSONArray("items");
+    if(batch!=(count!=0)||batch&&(items==null||items.length()!=count))throw new IllegalArgumentException();
+    if(batch){data.put("reviewed_batch_id",id).put("reviewed_batch_count",count).put("reviewed_batch_digest",batchDigest(c));saveAssociation(data);}
+    promise.resolve(new JSONObject().put("command",cmd).put("scope",data.getJSONObject("rich_scope")).put("batchCapable",data.optBoolean("rich_batch_capable",false)).toString());
    }finally{Arrays.fill(key,(byte)0);if(raw!=null)Arrays.fill(raw,(byte)0);}
   });}
   @ReactMethod public void validateCommand(String id,double generation,String document,String proof,boolean commit,String expected,Promise promise){perform(promise,()->{
@@ -497,19 +540,46 @@ public final class AlfredDirectPackage implements ReactPackage {
    JSONObject c=response.optJSONObject("command");
    // Re-check the Paris day and expiry after network IO, before persisting the
    // irreversible local applying marker. Local commit follows immediately.
-   boolean allowed=c!=null&&id.equals(c.optString("id"))&&generation==c.optLong("base")&&c.optLong("expires")>System.currentTimeMillis()&&data.optLong("pair_expiry")>System.currentTimeMillis()&&day().equals(budgetDay);
+   boolean allowed=c!=null&&!c.has("count")&&id.equals(c.optString("id"))&&generation==c.optLong("base")&&c.optLong("expires")>System.currentTimeMillis()&&data.optLong("pair_expiry")>System.currentTimeMillis()&&day().equals(budgetDay);
    if(allowed&&commit){data.put("applying_command",id);saveAssociation(data);}
+   promise.resolve(allowed);
+  });}
+  @ReactMethod public void validateBatchCommand(String id,double generation,String document,String proof,int count,int selectedCount,boolean commit,String expected,Promise promise){perform(promise,()->{
+   DirectTransport target=requireSelected(expected);if(accessRevoked(target)){promise.resolve(false);return;}
+   if(count<2||count>100||commit&&(selectedCount<1||selectedCount>count)||!commit&&selectedCount!=0)throw new IllegalArgumentException();
+   JSONObject data=stored(target);
+   if(data==null||!data.optBoolean("rich_batch_capable",false)||data.has("applying_command")||completedStatus(data,id)!=null||!id.equals(data.optString("reviewed_batch_id"))||count!=data.optInt("reviewed_batch_count")||generation!=data.optLong("rich_generation")||!hashProjection(document,proof).equals(data.optString("rich_digest"))){promise.resolve(false);return;}
+   requireActiveOwnerAssociation(selected());
+   String budgetDay=new JSONObject(document).optString("jour_budget");if(!day().equals(budgetDay)){promise.resolve(false);return;}
+   flushReceipts(data);
+   JSONObject response=request(data,"commands",new JSONObject().put("pair",data.getString("pair")),data.getString("token"));
+   JSONObject c=response.optJSONObject("command");
+   boolean allowed=c!=null&&batchCount(c)==count&&batchDigest(c).equals(data.optString("reviewed_batch_digest"))&&id.equals(c.optString("id"))&&generation==c.optLong("base")&&c.optLong("expires")>System.currentTimeMillis()&&data.optLong("pair_expiry")>System.currentTimeMillis()&&day().equals(budgetDay);
+   if(allowed&&commit){data.put("applying_command",id).put("applying_count",count).put("applying_selected",selectedCount);saveAssociation(data);}
    promise.resolve(allowed);
   });}
   @ReactMethod public void commandReceipt(String id,String status,String expected,Promise promise){perform(promise,()->{
    if(!idOk(id)||!Arrays.asList("applied","rejected","conflict").contains(status))throw new IllegalArgumentException();
-   JSONObject data=stored(requireSelected(expected));if(data==null)throw new IllegalStateException();
+   JSONObject data=stored(requireSelected(expected));if(data==null||id.equals(data.optString("reviewed_batch_id"))||id.equals(data.optString("applying_command"))&&data.has("applying_count"))throw new IllegalStateException();
    // A local write failure after entering commit cannot prove rollback.
    String outcome=id.equals(data.optString("applying_command"))&&"conflict".equals(status)?"unknown":status;
    recordReceipt(data,id,outcome);
    boolean sent=!accessRevoked(selected());if(sent)try{flushReceipts(data);}catch(Exception ignored){sent=false;}
    if(sent&&!prefs.edit().remove(autoRetryKey(selected())).commit())throw new IllegalStateException();
    promise.resolve(new JSONObject().put("status",outcome).put("sent",sent).toString());
+  });}
+  @ReactMethod public void commandBatchReceipt(String id,String status,int count,int applied,String expected,Promise promise){perform(promise,()->{
+   if(!idOk(id)||!Arrays.asList("applied","rejected","conflict").contains(status)||count<2||count>100)throw new IllegalArgumentException();
+   JSONObject data=stored(requireSelected(expected));if(data==null)throw new IllegalStateException();
+   boolean applying=id.equals(data.optString("applying_command"));
+   if(applying){if(count!=data.optInt("applying_count")||"rejected".equals(status)||"applied".equals(status)&&applied!=data.optInt("applying_selected"))throw new IllegalArgumentException();}
+   else if(!id.equals(data.optString("reviewed_batch_id"))||count!=data.optInt("reviewed_batch_count")||"applied".equals(status))throw new IllegalArgumentException();
+   String outcome=applying&&"conflict".equals(status)?"unknown":status;
+   Object number="unknown".equals(outcome)?JSONObject.NULL:Integer.valueOf(applied);
+   recordReceipt(data,id,outcome,count,number);
+   boolean sent=!accessRevoked(selected());if(sent)try{flushReceipts(data);}catch(Exception ignored){sent=false;}
+   if(sent&&!prefs.edit().remove(autoRetryKey(selected())).commit())throw new IllegalStateException();
+   promise.resolve(makeReceipt(id,outcome,count,number).put("sent",sent).toString());
   });}
   @ReactMethod public void disconnectMcp(String expected,Promise promise){perform(promise,()->{
    DirectTransport target=requireSelected(expected);

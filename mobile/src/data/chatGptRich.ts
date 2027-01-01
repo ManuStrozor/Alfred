@@ -11,7 +11,7 @@ import {budgetPeriod,budgetPrefs,pocketRulePreferences,salaryCreditIds,type Budg
 import {monthlyAnalysis,extras,saveCashflow} from './parity.ts';
 import {addDays,isCivilDate} from '../domain/dates.ts';
 import {matcherFrom,isMatchable,validCategory,canonicalOperationCategories} from './operationMatching.ts';
-import type {LiveRepository} from './liveBank.ts';
+import type {LiveRepository,BatchClassification} from './liveBank.ts';
 import type {Pocket,Transaction,RecurringForecast} from '../domain/types.ts';
 export type RichScope={historique:0|30|90|365;libelles:boolean;epargne:boolean};
 export const defaultRichScope:RichScope={historique:90,libelles:false,epargne:false};
@@ -46,7 +46,8 @@ export function sharedAccounts(snapshot:LocalSnapshot,scope:RichScope){
 export function sharingAccountIdentity(snapshot:LocalSnapshot,scope:RichScope){
  return JSON.stringify(sharedAccounts(snapshot,scope).map(a=>a.id));
 }
-export function richSnapshot(snapshot:LocalSnapshot,scope:RichScope,now:Date){
+export const BATCH_CLASSIFICATION_CAPABILITY='batch_classification_v1';
+export function richSnapshot(snapshot:LocalSnapshot,scope:RichScope,now:Date,batchCapable=true){
  const {data:d,prefs,day}=snapshot;
  if(stableUi(prefs).hideAmounts||parisBudgetDay(now)!==day||![0,30,90,365].includes(scope.historique)||typeof scope.libelles!=='boolean'||typeof scope.epargne!=='boolean')throw Error('Partage indisponible.');
  const accounts=sharedAccounts(snapshot,scope);
@@ -88,7 +89,7 @@ export function richSnapshot(snapshot:LocalSnapshot,scope:RichScope,now:Date){
  const n=scope.historique===365?12:scope.historique===90?3:scope.historique===30?1:0;
  for(const a of accounts)if(!a.excludedFromBudget&&!isSavingsAccount(a))for(let i=0;i<n;i++){const p=budgetPeriod(d,day,prefs.paydaySchedule,i,projection);const m=monthlyAnalysis(d,p.month,a.id,day,prefs.pocketRules,prefs.operationRules,p,projection);cycles.push({compte:accountMap.get(a.id)!,debut:p.from,fin_exclue:p.end,mois:p.month,estime:p.estimated,revenus_centimes:m.income,depenses_centimes:m.expense,net_centimes:m.net,operations:m.count});}
  const salary=d.salary&&accountMap.has(d.salary.accountId)?{compte:accountMap.get(d.salary.accountId)!,mensuel_centimes:d.salary.monthlyCents,jour:prefs.paydaySchedule?.dayOfMonth??null}:null;
- const payload={schema_version:2,devise:'EUR',genere_le:now.toISOString(),jour_budget:day,scope,comptes:summaries,pochettes:pocketRows,operations:operationRows,deplacements:movements,previsions:planRows,regles:ruleRows,cycles,paie:salary,historique:{debut:scope.historique?from:null,total:txAll.length,transmis:tx.length,tronque:txAll.length>tx.length,deplacements_total:movementsAll.length,deplacements_transmis:movements.length}};
+ const payload={schema_version:2,...(batchCapable?{capabilities:[BATCH_CLASSIFICATION_CAPABILITY]}:{}),devise:'EUR',genere_le:now.toISOString(),jour_budget:day,scope,comptes:summaries,pochettes:pocketRows,operations:operationRows,deplacements:movements,previsions:planRows,regles:ruleRows,cycles,paie:salary,historique:{debut:scope.historique?from:null,total:txAll.length,transmis:tx.length,tronque:txAll.length>tx.length,deplacements_total:movementsAll.length,deplacements_transmis:movements.length}};
  const proof=canonicalProof({data:d,prefs,day,scope});
  if(proof.length>8000000)throw Error("Historique local trop volumineux pour sécuriser les modifications. Aucune donnée n’a été publiée.");
  const json=JSON.stringify(payload);
@@ -99,6 +100,28 @@ export function richSnapshot(snapshot:LocalSnapshot,scope:RichScope,now:Date){
 }
 export type RichProjection=ReturnType<typeof richSnapshot>;
 export type RequestedChange={id:string;base:number;expires:number;action:string;target:string;name?:string;cents?:number;rule?:BudgetRule|null;category?:string|null;date?:string;kind?:'income'|'expense'};
+export type ClassificationItem={action:'classer_operation';target:string;rule:BudgetRule|null;category:string|null};
+export type RequestedBatch={id:string;base:number;expires:number;action:'classer_operations';items:ClassificationItem[]};
+export type RequestedCommand=RequestedChange|RequestedBatch;
+export function isBatch(c:RequestedCommand):c is RequestedBatch{return c.action==='classer_operations';}
+export function previewBatch(p:RichProjection,c:RequestedBatch){
+ if(!p.payload.capabilities?.includes(BATCH_CLASSIFICATION_CAPABILITY)||c.action!=='classer_operations'||Object.keys(c).length!==5||!Array.isArray(c.items)||c.items.length<2||c.items.length>100||new Set(c.items.map(i=>i?.target)).size!==c.items.length)throw Error('Lot de classement invalide.');
+ const rows=c.items.map(item=>{
+  if(!item||Object.keys(item).length!==4||!Object.hasOwn(item,'action')||item.action!=='classer_operation'||!Object.hasOwn(item,'rule')||!Object.hasOwn(item,'category')||!Object.hasOwn(item,'target'))throw Error('Proposition de classement invalide.');
+  // Reuse every validation and preview of the single command.
+  const a=previewChange(p,{...item,id:c.id,base:c.base,expires:c.expires});
+  if(!a.classification)throw Error('Proposition de classement invalide.');
+  return {target:item.target,before:a.before,after:a.after,classification:a.classification};
+ });
+ if(new Set(rows.map(r=>r.classification.id)).size!==rows.length)throw Error('Opération en double.');
+ return {title:'Classer '+rows.length+' opérations',rows,
+  run:async(r:LiveRepository,selection:readonly string[])=>{
+   if(!Array.isArray(selection)||selection.length===0||new Set(selection).size!==selection.length)throw Error('Sélection invalide.');
+   const selected=new Set(selection),changes=rows.filter(row=>selected.has(row.target)).map(row=>row.classification);
+   if(changes.length!==selection.length)throw Error('Sélection invalide.');
+   await r.saveMcpClassificationBatch(changes,p.payload.jour_budget);
+  }};
+}
 export function previewChange(p:RichProjection,c:RequestedChange){
  if(!/^[A-Za-z0-9_-]{22}$/.test(c.id)||c.base!==Date.parse(p.payload.genere_le)||!Number.isSafeInteger(c.expires)||c.expires<=Date.now()||parisBudgetDay()!==p.payload.jour_budget)throw Error('Demande expirée ou instantané différent.');
  const target=c.target,idx=Number(target.slice(1))-1;
@@ -110,7 +133,7 @@ export function previewChange(p:RichProjection,c:RequestedChange){
  const resolve=<T>(arr:T[],prefix:string)=>target[0]===prefix?arr[idx]:undefined;
  const a=resolve(p.accounts,'C'),pocket=resolve(p.pockets,'P'),t=resolve(p.tx,'O'),f=resolve(p.plans,'F');
  const id=(prefix:string)=>prefix+'-mcp-'+c.id;
- let title='', before='', after='', run:(r:LiveRepository)=>Promise<void>;
+ let title='', before='', after='', run:(r:LiveRepository)=>Promise<void>, classification:BatchClassification|undefined;
  const day=p.payload.jour_budget;
  if(c.action==='creer_pochette'&&a&&!a.excludedFromBudget&&!isSavingsAccount(a)&&exact(['name','cents','rule'])&&label(c.name)&&cents(c.cents)&&rule(c.rule)){
   title='Créer une pochette mensuelle';before='Aucune';after=a.name+' · '+c.name+' · '+(c.cents!/100).toFixed(2)+' € · '+(c.rule??'Sans règle');
@@ -129,6 +152,7 @@ export function previewChange(p:RichProjection,c:RequestedChange){
   if(category===undefined)throw Error('Catégorie masquée inconnue dans cet instantané.');
   if(t.pocketAssignments.some(x=>x.goalTransfer)&&c.rule!=='Épargne')throw Error('Un transfert d’épargne conserve sa règle.');
   title=c.action==='creer_regle'?'Créer une règle pour futures opérations':'Classer une opération';before=t.label+' · '+t.date+' · '+t.amountCents/100+' € · '+(t.categoryId??'Sans catégorie')+' · '+(p.payload.operations[idx]?.regle??'Sans règle');after=(c.rule??'Sans règle')+' · '+(category??'Sans catégorie')+(c.action==='creer_regle'?' · sans appliquer à l’historique':' · sans modification de montant ni pochette');
+  if(c.action==='classer_operation')classification={id:t.id,accountId:t.accountId,status:t.status as 'booked'|'pending',rule:c.rule??null,category:category??null};
   run=async r=>{const d=await r.loadAll();if(salaryCreditIds(d,budgetPrefs(await r.getPreferencesJson()).paydaySchedule).has(t.id))throw Error('Paie associée : classement indisponible.'); if(c.action==='creer_regle'){if(!isMatchable(d,t)||t.status!=='booked')throw Error('Opération non admissible.');await r.saveOperationMatcher(matcherFrom(d,t,id('matcher'),day,null,c.rule??undefined,category??undefined),day,false);}else if(t.status==='pending'){const pending=effectivePending(d,day).find(x=>x.id===t.id&&!x.ignored);if(!pending)throw Error('Opération provisoire indisponible.');await r.editPendingOperation(pending,{classification:{budgetRule:c.rule??null,category:category??null}});}else await r.saveOperationClassification(t.id,t.accountId,day,undefined,c.rule,category);};
  }else if((c.action==='creer_prevision'&&a&&!isSavingsAccount(a)&&!a.excludedFromBudget||c.action==='modifier_prevision'&&f)&&exact(['name','cents','kind','date','rule'])&&label(c.name)&&cents(c.cents)&&['income','expense'].includes(c.kind??'')&&isCivilDate(c.date??'')&&c.date!>=day&&rule(c.rule)&&(c.kind==='expense'||c.rule===null)){
   const account=a?.id??f!.accountId!;
@@ -136,5 +160,5 @@ export function previewChange(p:RichProjection,c:RequestedChange){
   title=f?'Modifier une prévision ponctuelle':'Créer une prévision ponctuelle';before=f?f.label+' · '+Math.abs(f.amountCents)/100+' € · '+f.startDate:'Aucune';after=c.name+' · '+c.kind+' · '+c.cents!/100+' € · '+c.date+' · '+(c.rule??'Sans règle');
   run=async r=>saveCashflow(r,{id:f?.id??id('flow'),accountId:account,kind:c.kind!,label:c.name!,amountCents:c.cents!*(c.kind==='expense'?-1:1),startDate:c.date!,endDate:c.date!,intervalMonths:1,budgetRule:c.rule??undefined},!!f);
  }else throw Error('Modification non autorisée ou cible indisponible.');
- return {title,before,after,run};
+ return {title,before,after,run,classification};
 }
