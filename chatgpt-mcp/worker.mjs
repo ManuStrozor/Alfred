@@ -3,8 +3,10 @@ import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import { ListToolsRequestSchema, CallToolRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { tools } from '../chatgpt-relay/site-v5/worker/index.js';
+import { batchTool, proposalToolName, MAX_MCP_BODY, BatchProposalError } from '../chatgpt-relay/site-v5/worker/rich.js';
 import { bodyJSON, json, callTool, purgeData, keyOK } from './core.mjs';
 import { READ, PROPOSE, ORIGIN, RESOURCE, activeOwner, ownerPropsValid, validRedirectUri, validAuthRequest, createPhoneAuthorization, browserAuthorization, consumePhoneAuthorization, markAuthorized, deviceConfigOK, deviceRequest, withinRateLimit, purgeDeviceAuth } from './device-auth.mjs';
+const activeTools=[...tools,batchTool];
 
 const escape=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const exactOrigin=req=>req.headers.get('Origin')===ORIGIN;
@@ -84,18 +86,18 @@ const apiHandler={async fetch(req,env,ctx){
  if(req.method!=='POST')return json({message:'Transport MCP sans session : utiliser POST.'},405,{'Allow':'POST'});
  let parsed;
  if(req.method==='POST'){
-  try{parsed=await bodyJSON(req,16384);}catch{return json({message:'Requête invalide.'},400);}
+  try{parsed=await bodyJSON(req,MAX_MCP_BODY);}catch{return json({message:'Requête invalide.'},400);}
   // Scope is checked on the actual method before MCP dispatch.
   if(Array.isArray(parsed))return json({message:'Lot MCP non pris en charge.'},400);
-  if(parsed?.method==='tools/call'&&parsed.params?.name==='proposer_modification'&&!auth.scope.includes(PROPOSE))return insufficientScope(auth,[READ,PROPOSE]);
+  if(parsed?.method==='tools/call'&&proposalToolName(parsed.params?.name)&&!auth.scope.includes(PROPOSE))return insufficientScope(auth,[READ,PROPOSE]);
  }
- const s=new Server({name:'alfred',version:'0.16.0'},{capabilities:{tools:{}}});
- s.setRequestHandler(ListToolsRequestSchema,async()=>({tools:tools.map(t=>{const securitySchemes=[{type:'oauth2',scopes:t.name==='proposer_modification'?[READ,PROPOSE]:[READ]}];return {...t,securitySchemes,_meta:{securitySchemes}};})}));
+ const s=new Server({name:'alfred',version:'0.16.2'},{capabilities:{tools:{}}});
+ s.setRequestHandler(ListToolsRequestSchema,async()=>({tools:activeTools.map(t=>{const securitySchemes=[{type:'oauth2',scopes:proposalToolName(t.name)?[READ,PROPOSE]:[READ]}];return {...t,securitySchemes,_meta:{securitySchemes}};})}));
  s.setRequestHandler(CallToolRequestSchema,async request=>{
-  if(!tools.some(x=>x.name===request.params.name))return {content:[{type:'text',text:'Outil non autorisé.'}],isError:true};
-  if(request.params.name==='proposer_modification'&&!auth.scope.includes(PROPOSE))return {content:[{type:'text',text:'Permission de proposition requise.'}],isError:true};
+  if(!activeTools.some(x=>x.name===request.params.name))return {content:[{type:'text',text:'Outil non autorisé.'}],isError:true};
+  if(proposalToolName(request.params.name)&&!auth.scope.includes(PROPOSE))return {content:[{type:'text',text:'Permission de proposition requise.'}],isError:true};
   try{const data=await callTool(env,current,request.params.name,request.params.arguments??{});if(!await ownerPropsValid(env,p))throw Error('Autorisation révoquée.');return {content:[{type:'text',text:JSON.stringify(data)}],structuredContent:data,isError:false};}
-  catch{return {content:[{type:'text',text:'Instantané absent, obsolète, association inactive ou paramètres invalides. Vérifie Alfred Android et republie si nécessaire.'}],isError:true};}
+  catch(e){return {content:[{type:'text',text:e instanceof BatchProposalError?e.message:'Instantané absent, obsolète, association inactive ou paramètres invalides. Vérifie Alfred Android et republie si nécessaire.'}],isError:true};}
  });
  const transport=new WebStandardStreamableHTTPServerTransport({enableJsonResponse:true});
  await s.connect(transport);

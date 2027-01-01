@@ -19,6 +19,7 @@ on:
     branches:
       - 'work/alfred-0160-*'
       - 'work/alfred-0161-*'
+      - 'work/alfred-0162-*'
       - 'android/alfred-build'
     paths:
       - 'chatgpt-mcp/**'

@@ -1,5 +1,5 @@
 import { decryptEnvelope, encryptProposal, parisDay } from '../chatgpt-relay/site-v5/worker/index.js';
-import { richRead, validateProposal, validateMaskedAliasProposal } from '../chatgpt-relay/site-v5/worker/rich.js';
+import { richRead, validateProposal, validateMaskedAliasProposal, validateBatchProposal, proposalToolName } from '../chatgpt-relay/site-v5/worker/rich.js';
 
 const te = new TextEncoder();
 const day = 86400000;
@@ -136,18 +136,18 @@ export async function callTool(env,owner,name,args,now=Date.now()){
   return {en_attente:state.status.command??null,dernier_resultat:state.status.receipt??null,historique_recus:state.status.receipts??[],message:'expired, superseded ou unknown ne confirme pas une modification locale. Vérifie Alfred.'};
  }
  const {payload:p,row,status,plaintextRow}=await readSnapshot(env,owner,state,now);
- if(name==='proposer_modification'){
+ if(proposalToolName(name)){
   demand(p.jour_budget===parisDay(now)&&Date.parse(p.genere_le)===status.last,'Republie l’instantané complet aujourd’hui.');
-  validateProposal(args,p);
-  validateMaskedAliasProposal(args,p);
-  const command=await encryptProposal(plaintextRow,status.last,args,now);
+  const batch=name==='proposer_modifications';
+  if(batch)validateBatchProposal(args,p);else{validateProposal(args,p);validateMaskedAliasProposal(args,p);}
+  const command=await encryptProposal(plaintextRow,status.last,batch?{publication:args.publication,action:'classer_operations',items:args.items}:args,now);
   await assertCurrent(env,row);
   await relay(env,'propose',{pair:row.pair_id,command});
-  return {id:command.id,statut:'à confirmer dans Alfred',expire_le:new Date(command.expires).toISOString(),message:'Aucune modification appliquée. Vérifie la demande dans Alfred Android.'};
+  return {id:command.id,...(batch?{count:command.count}:{}),statut:'à confirmer dans Alfred',expire_le:new Date(command.expires).toISOString(),message:'Aucune modification appliquée. Vérifie la demande dans Alfred Android.'};
  }
  const aliases={consulter_budget:'consulter_budget_importe',expliquer_donut:'expliquer_donut_importe'};
  const age=Math.max(0,Math.floor((now-Date.parse(p.genere_le))/60000));
- return richRead(aliases[name]??name,args,p,{mode:'instantane_publie',origine:'Instantané publié volontairement depuis Alfred Android ; aucune vérification bancaire.',lecture_seule:true,aucune_connexion_bancaire:true,anciennete_minutes:age,instantane_ancien:parisDay(now)!==p.jour_budget||age>=60,date_de_reference:p.jour_budget,genere_le:p.genere_le,stocke_le:new Date(status.stored??status.last).toISOString(),expire_le:new Date(status.expires).toISOString(),jour_budget:p.jour_budget,message_fraicheur:'Valeurs datées, pas une mesure en temps réel.'},{maskedAliases:true});
+ return richRead(aliases[name]??name,args,p,{mode:'instantane_publie',origine:'Instantané publié volontairement depuis Alfred Android ; aucune vérification bancaire.',lecture_seule:true,aucune_connexion_bancaire:true,anciennete_minutes:age,instantane_ancien:parisDay(now)!==p.jour_budget||age>=60,date_de_reference:p.jour_budget,genere_le:p.genere_le,stocke_le:new Date(status.stored??status.last).toISOString(),expire_le:new Date(status.expires).toISOString(),jour_budget:p.jour_budget,capabilities:p.capabilities??[],message_fraicheur:'Valeurs datées, pas une mesure en temps réel.'},{maskedAliases:true});
 }
 export async function purgeData(env,now=Date.now()){
  await env.DB.batch([

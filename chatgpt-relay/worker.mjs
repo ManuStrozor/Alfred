@@ -1,6 +1,6 @@
 // Independent encrypted relay. No bank bindings, no raw budget, no CORS, no logs.
 // Service secret exists only in this Worker and the private Site.
-const DAY=86400000,PAIR_TTL=90*DAY,CLAIM_TTL=10*60000,MAX_BODY=100000,MAX_RECEIPTS=256;
+const DAY=86400000,PAIR_TTL=90*DAY,CLAIM_TTL=10*60000,MAX_BODY=100000,MAX_RECEIPTS=256,MAX_BATCH=100,MAX_BATCH_CIPHERTEXT=60000;
 const idOk=s=>typeof s==="string"&&/^[A-Za-z0-9_-]{22}$/.test(s);
 const secretOk=s=>typeof s==="string"&&/^[A-Za-z0-9_-]{43}$/.test(s);
 const digestOk=s=>typeof s==="string"&&/^[a-f0-9]{64}$/.test(s);
@@ -21,13 +21,26 @@ function envelopeOK(e,now){
 }
 // Persist terminal outcomes independently of the currently active order. A lost
 // HTTP response must not erase a local receipt when another order is proposed.
-function terminal(p,id,status,now,late=false){
- const r={id,status,at:now,...(late?{late:true}:{})};
+const commandCount=c=>c?.count;
+const batchCountOK=count=>Number.isSafeInteger(count)&&count>=2&&count<=MAX_BATCH;
+function receiptShape(b){
+ if(!idOk(b.id)||!["applied","rejected","conflict","unknown"].includes(b.status))return false;
+ if(exact(b,["pair","id","status"]))return true;
+ return exact(b,["pair","id","status","count","applied"])&&batchCountOK(b.count)&&(
+  b.status==="applied"?Number.isSafeInteger(b.applied)&&b.applied>=1&&b.applied<=b.count:
+  b.status==="unknown"?b.applied===null:b.applied===0);
+}
+function commandShape(c){
+ if(exact(c,["id","base","expires","nonce","ciphertext"]))return typeof c.ciphertext==="string"&&c.ciphertext.length<=3000;
+ return exact(c,["id","base","expires","nonce","ciphertext","count"])&&batchCountOK(c.count)&&typeof c.ciphertext==="string"&&c.ciphertext.length<=MAX_BATCH_CIPHERTEXT;
+}
+function terminal(p,id,status,now,late=false,count=undefined,applied=null){
+ const r={id,status,at:now,...(late?{late:true}:{}),...(count===undefined?{}:{count,applied})};
  p.receipts=[...(p.receipts??[]).filter(x=>x.id!==id),r].slice(-MAX_RECEIPTS);
  return r;
 }
 function expireCommand(p,now){
- if(p.command&&p.command.expires<=now){p.receipt=terminal(p,p.command.id,"expired",now);delete p.command;return true;}
+ if(p.command&&p.command.expires<=now){p.receipt=terminal(p,p.command.id,"expired",now,false,commandCount(p.command));delete p.command;return true;}
  return false;
 }
 const serviceRoutes=new Set(["create","read","revoke","propose"]);
@@ -82,7 +95,7 @@ export class EncryptedRelay{
  if(expireCommand(p,now))await this.s.put(key,p);
  if(op==="read"&&exact(b,["pair"])){
   if(p.envelope&&p.expires<=now){delete p.envelope;delete p.expires;await this.s.put(key,p);}
-  return json({ok:true,last:p.last,paired:!!p.token_hash&&!p.revoked,revoked:p.revoked,claim_expiry:p.claim_expiry,pair_expiry:p.pair_expiry,envelope:p.envelope??null,expires:p.expires??null,stored:p.last_write??null,command:p.command&&p.command.expires>now?{id:p.command.id,expires:p.command.expires}:null,receipt:p.receipt??null,receipts:(p.receipts??[]).slice(-20)});
+  return json({ok:true,last:p.last,paired:!!p.token_hash&&!p.revoked,revoked:p.revoked,claim_expiry:p.claim_expiry,pair_expiry:p.pair_expiry,envelope:p.envelope??null,expires:p.expires??null,stored:p.last_write??null,command:p.command&&p.command.expires>now?{id:p.command.id,expires:p.command.expires,...(p.command.count===undefined?{}:{count:p.command.count})}:null,receipt:p.receipt??null,receipts:(p.receipts??[]).slice(-20)});
  }
  if(op==="revoke"){
   if(!exact(b,["pair"]))return fail(400);
@@ -98,7 +111,7 @@ export class EncryptedRelay{
   return fail(401);
  }
  if(op==="propose"){
-  const c=b.command; if(!exact(b,["pair","command"])||!exact(c,["id","base","expires","nonce","ciphertext"])||!idOk(c.id)||!Number.isSafeInteger(c.base)||c.base!==p.last||p.envelope?.v!==2||p.expires<=now||p.envelope.day!==parisDay(now)||!p.token_hash||!Number.isSafeInteger(c.expires)||c.expires<=now||c.expires>now+15*60000||!(/^[A-Za-z0-9_-]{16}$/.test(c.nonce))||typeof c.ciphertext!=="string"||!(/^[A-Za-z0-9_-]{23,3000}$/.test(c.ciphertext)))return fail(400);
+  const c=b.command; if(!exact(b,["pair","command"])||!commandShape(c)||!idOk(c.id)||!Number.isSafeInteger(c.base)||c.base!==p.last||p.envelope?.v!==2||p.expires<=now||p.envelope.day!==parisDay(now)||!p.token_hash||!Number.isSafeInteger(c.expires)||c.expires<=now||c.expires>now+15*60000||!(/^[A-Za-z0-9_-]{16}$/.test(c.nonce))||typeof c.ciphertext!=="string"||!(/^[A-Za-z0-9_-]{23,60000}$/.test(c.ciphertext)))return fail(400);
   if(p.command&&p.command.expires>now||p.receipt?.id===c.id||(p.commandIds??[]).includes(c.id)||(p.receipts??[]).some(x=>x.id===c.id))return fail(409);
   if(p.receipt&&!(p.receipts??[]).some(x=>x.id===p.receipt.id))p.receipts=[...(p.receipts??[]),p.receipt].slice(-MAX_RECEIPTS);
   p.commandIds=[...(p.commandIds??[]),c.id].slice(-256);p.command=c;delete p.receipt;await this.s.put(key,p);await this.schedule();return json({ok:true,id:c.id},201);
@@ -117,18 +130,23 @@ export class EncryptedRelay{
   await this.s.put(key,p);await this.schedule();return json({ok:true});
  }
  if(op==="commands"&&exact(b,["pair"])){return json({ok:true,command:p.command&&p.command.expires>now&&p.command.base===p.last?p.command:null});}
- if(op==="receipt"&&exact(b,["pair","id","status"])&&idOk(b.id)&&["applied","rejected","conflict","unknown"].includes(b.status)){
+ if(op==="receipt"){
+  if(!receiptShape(b))return fail(400);
   // Existing v2 records may contain only the latest receipt. Migrate lazily.
   const prior=(p.receipts??[]).find(x=>x.id===b.id)??(p.receipt?.id===b.id?p.receipt:null);
-  if(prior?.status===b.status)return json({ok:true});
+  const known=prior??(p.command?.id===b.id?p.command:null);
+  // Counts are part of the command/receipt identity. A legacy uncounted
+  // receipt cannot complete a counted batch, and replay cannot change counts.
+  if(!known||known.count!==b.count)return fail(409);
+  if(prior?.status===b.status)return prior.applied===b.applied?json({ok:true}):fail(409);
   if(prior&&["expired","superseded"].includes(prior.status)){
-   const r=terminal(p,b.id,b.status,now,true);
+   const r=terminal(p,b.id,b.status,now,true,b.count,b.applied);
    // A late receipt must not overwrite the outcome or active order of another id.
    if(p.receipt?.id===b.id)p.receipt=r;
    await this.s.put(key,p);return json({ok:true});
   }
   if(prior||!p.command||p.command.id!==b.id)return fail(409);
-  p.receipt=terminal(p,b.id,b.status,now);delete p.command;await this.s.put(key,p);await this.schedule();return json({ok:true});
+  p.receipt=terminal(p,b.id,b.status,now,false,b.count,b.applied);delete p.command;await this.s.put(key,p);await this.schedule();return json({ok:true});
  }
  const automatic=exact(b,["pair","envelope","automatic"])&&b.automatic===true&&b.envelope?.v===2;
  if(op!=="publish"||(!exact(b,["pair","envelope"])&&!automatic)||!envelopeOK(b.envelope,now)||b.envelope.pair!==b.pair)return fail(400);
@@ -140,7 +158,7 @@ export class EncryptedRelay{
  if(e.generated<=p.last||(p.nonces??[]).includes(e.nonce))return fail(409);
  // Bound authorised write frequency; changing budget does not trigger a write.
  if(p.last_write&&now-p.last_write<1000)return fail(429);
- p.nonces=[...(p.nonces??[]),e.nonce].slice(-256);p.last=e.generated;p.last_write=now;p.envelope=e;if(p.command){p.receipt=terminal(p,p.command.id,"superseded",now);delete p.command;}p.expires=e.v===2?p.pair_expiry:Math.min(e.generated+DAY,now+DAY,nextParisDay(now));if(p.expires<=now)return fail(400);
+ p.nonces=[...(p.nonces??[]),e.nonce].slice(-256);p.last=e.generated;p.last_write=now;p.envelope=e;if(p.command){p.receipt=terminal(p,p.command.id,"superseded",now,false,commandCount(p.command));delete p.command;}p.expires=e.v===2?p.pair_expiry:Math.min(e.generated+DAY,now+DAY,nextParisDay(now));if(p.expires<=now)return fail(400);
  await this.s.put(key,p);await this.schedule();return json({ok:true,expires:p.expires},201);
  }
 }
