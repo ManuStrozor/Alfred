@@ -94,5 +94,5 @@ test('Authoritative MCP access revocation is independent of receipt, applying ma
  assert.match(revoke,/markAccessRevoked\(relayRevoked\)[\s\S]*retained=!relayRevoked\|\|audit.getBoolean\("pending"\)[\s\S]*if\(!retained\)clearAssociation\(\)/);
  assert.match(src,/catch\(Exception unreadable\)\{result.put\("auditAvailable",false\).put\("uncertain",true\)[\s\S]*put\("pending",true\)/);
  assert.match(src,/finishRevokedAssociation[\s\S]*!accessRevoked\(target\)\|\|!prefs.getBoolean\(MCP_RELAY_REVOKED,false\)/);
- assert.match(ui,/association==='indisponible'[^]*service==='mcp'&&<Link label="Déconnecter"/);
+ assert.match(ui,/association==='indisponible'[^]*<Link label="Déconnecter"/);
 });

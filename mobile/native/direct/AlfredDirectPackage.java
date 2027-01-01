@@ -44,7 +44,6 @@ public final class AlfredDirectPackage implements ReactPackage {
  static final class Module extends ReactContextBaseJavaModule {
   private static final String SERVICE="selected_service",MCP_ACCESS_REVOKED="mcp_access_revoked",MCP_RELAY_REVOKED="mcp_relay_revoked";
   private static final String DEVICE_SLOT="sealed_mcp_owner",DEVICE_ALIAS="AlfredMcpOwnerDeviceV1",ENROLL_SLOT="sealed_mcp_enrollment",ENROLL_ALIAS="AlfredMcpEnrollmentV1";
-  private static final int MAX_BYTES=16384;
   private static final int RICH_BYTES=65536;
   private static final int MAX_PROOF_CHARS=8000000;
   private static final int FLAGS=Base64.URL_SAFE|Base64.NO_PADDING|Base64.NO_WRAP;
@@ -76,7 +75,6 @@ public final class AlfredDirectPackage implements ReactPackage {
    generator.init(new KeyGenParameterSpec.Builder(alias,KeyProperties.PURPOSE_ENCRYPT|KeyProperties.PURPOSE_DECRYPT).setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).setKeySize(256).build());
    return generator.generateKey();
   }
-  private JSONObject stored() throws Exception {return stored(selected());}
   private JSONObject stored(DirectTransport target) throws Exception {
    String sealed=prefs.getString(target.slot,null);if(sealed==null)return null;
    String[] parts=sealed.split("\\.",-1);if(parts.length!=2)throw new IllegalArgumentException();
@@ -84,8 +82,7 @@ public final class AlfredDirectPackage implements ReactPackage {
    byte[] raw=cipher.doFinal(unb64(parts[1]));
    try{
     JSONObject association=new JSONObject(new String(raw,StandardCharsets.UTF_8));
-    // Legacy values migrate in memory; the next authorized write persists
-    // the discriminator without erasing keys or any pending receipt.
+    // Strict discriminator: only the existing MCP slot is read or written.
     target.checkStored(association.has("service")?association.getString("service"):null);
     association.put("service",target.id);return association;
    }finally{Arrays.fill(raw,(byte)0);}
@@ -99,7 +96,7 @@ public final class AlfredDirectPackage implements ReactPackage {
   private void clearAssociation() throws Exception {
    DirectTransport target=selected();
    SharedPreferences.Editor edit=prefs.edit().remove(target.slot);
-   if(target==DirectTransport.MCP)edit.remove(MCP_ACCESS_REVOKED).remove(MCP_RELAY_REVOKED);
+   edit.remove(MCP_ACCESS_REVOKED).remove(MCP_RELAY_REVOKED);
    if(!edit.commit())throw new IllegalStateException();
    KeyStore ks=KeyStore.getInstance("AndroidKeyStore");ks.load(null);ks.deleteEntry(target.alias);
   }
@@ -140,13 +137,11 @@ public final class AlfredDirectPackage implements ReactPackage {
    }finally{if(bytes!=null)Arrays.fill(bytes,(byte)0);c.disconnect();}
   }
   private void requireActiveOwnerAssociation(DirectTransport target) throws Exception {
-   if(target==DirectTransport.MCP){
-    JSONObject status=deviceRequest(target,"GET","status",null,requireOwner());
-    if(!status.optBoolean("authorized")||!"active".equals(status.optString("association")))throw new UserFailure("L’accès ChatGPT n’est pas confirmé. Vérifie la connexion dans Alfred.");
-   }
+   JSONObject status=deviceRequest(target,"GET","status",null,requireOwner());
+   if(!status.optBoolean("authorized")||!"active".equals(status.optString("association")))throw new UserFailure("L’accès ChatGPT n’est pas confirmé. Vérifie la connexion dans Alfred.");
   }
   @ReactMethod public void ownerStatus(String expected,Promise promise){perform(promise,()->{
-   DirectTransport target=requireSelected(expected);if(target!=DirectTransport.MCP)throw new IllegalArgumentException();
+   DirectTransport target=requireSelected(expected);
    String token=ownerToken();
    if(token==null){promise.resolve(new JSONObject().put("registered",false).put("authorized",false).put("association","absente").toString());return;}
    JSONObject state=deviceRequest(target,"GET","status",null,token);
@@ -167,7 +162,7 @@ public final class AlfredDirectPackage implements ReactPackage {
    finally{Arrays.fill(raw,(byte)0);Arrays.fill(digest,(byte)0);}
   }
   @ReactMethod public void prepareEnrollment(boolean regenerate,String expected,Promise promise){perform(promise,()->{
-   DirectTransport target=requireSelected(expected);if(target!=DirectTransport.MCP)throw new IllegalArgumentException();
+   requireSelected(expected);
    JSONObject data=regenerate?null:preparedEnrollment();
    if(data==null){
     byte[] secret=new byte[32];rng.nextBytes(secret);
@@ -189,7 +184,7 @@ public final class AlfredDirectPackage implements ReactPackage {
    enrollOwnerCode(requireSelected(expected),code);promise.resolve(true);
   });}
   private void enrollOwnerCode(DirectTransport target,String code) throws Exception {
-   if(target!=DirectTransport.MCP||!secretOk(code))throw new UserFailure("Code d’inscription invalide.");
+   if(!secretOk(code))throw new UserFailure("Code d’inscription invalide.");
    // Recovery uses a freshly administrator-authorized hash. Preserve the
    // previous local association until DELETE access confirms relay cleanup.
    // First stop automation and settle any local receipts; do not abandon
@@ -218,13 +213,13 @@ public final class AlfredDirectPackage implements ReactPackage {
    if(!r.optBoolean(approve?"approved":"denied"))throw new IllegalArgumentException();promise.resolve(true);
   });}
   @ReactMethod public void pairOwner(String expected,Promise promise){perform(promise,()->{
-   DirectTransport target=requireSelected(expected);if(target!=DirectTransport.MCP||stored(target)!=null)throw new IllegalArgumentException();
+   DirectTransport target=requireSelected(expected);if(stored(target)!=null)throw new IllegalArgumentException();
    JSONObject response=deviceRequest(target,"POST","pair",new JSONObject(),requireOwner());
    claimPair(target,response.getString("code"));promise.resolve(true);
   });}
   @ReactMethod public void resetOwnerPair(String expected,Promise promise){perform(promise,()->{
    DirectTransport target=requireSelected(expected);
-   if(target!=DirectTransport.MCP)throw new IllegalArgumentException();
+   
    if(stored(target)!=null)throw new UserFailure("Retire d’abord l’association locale.");
    JSONObject response=deviceRequest(target,"DELETE","pair",null,requireOwner());
    if(!response.optBoolean("supprime")||!response.optBoolean("relais_revoque"))throw new UserFailure("Révocation du relais non confirmée. Réessaye.");
@@ -258,7 +253,7 @@ public final class AlfredDirectPackage implements ReactPackage {
    String message=e.status==401||e.status==404?"Association absente ou expirée. Retire-la puis associe de nouveau Alfred.":e.status==409?"Instantané plus ancien ou déjà publié. Actualise Alfred et recommence.":e.status==429?"Réessaye dans quelques secondes.":"Relais indisponible. Réessaye plus tard.";
    promise.reject("DIRECT",message);
   }catch(UserFailure e){promise.reject("DIRECT",e.getMessage());}catch(Exception ignored){promise.reject("DIRECT","Publication directe indisponible. Vérifie l’association et réessaye.");}});}
-  private boolean accessRevoked(DirectTransport t){return t==DirectTransport.MCP&&prefs.getBoolean(MCP_ACCESS_REVOKED,false);}
+  private boolean accessRevoked(DirectTransport t){return prefs.getBoolean(MCP_ACCESS_REVOKED,false);}
   private void markAccessRevoked(boolean relay) throws Exception {
    if(!prefs.edit().putBoolean(MCP_ACCESS_REVOKED,true).putBoolean(MCP_RELAY_REVOKED,relay).commit())throw new IllegalStateException();
   }
@@ -310,7 +305,7 @@ public final class AlfredDirectPackage implements ReactPackage {
    if(!edit.commit())throw new IllegalStateException();
   }
   private boolean autoGranted(DirectTransport t,JSONObject data) throws Exception {
-   return t==DirectTransport.MCP&&!accessRevoked(t)&&data!=null&&data.optLong("pair_expiry")>System.currentTimeMillis()&&prefs.getBoolean(autoKey(t),false)
+   return !accessRevoked(t)&&data!=null&&data.optLong("pair_expiry")>System.currentTimeMillis()&&prefs.getBoolean(autoKey(t),false)
      &&sameScope(shareScope(t),data.optJSONObject("auto_scope"))&&secretOk(data.optString("auto_accounts"));
   }
   private JSONObject shareConfiguration(DirectTransport t,JSONObject data) throws Exception {
@@ -339,30 +334,16 @@ public final class AlfredDirectPackage implements ReactPackage {
   @ReactMethod public void pauseAutomaticSharing(String expected,boolean review,Promise promise){perform(promise,()->{
    DirectTransport target=requireSelected(expected);if(autoGranted(target,stored(target)))setSharingState(target,review?"review":"error",review);promise.resolve(true);
   });}
-  @ReactMethod public void status(Promise promise){perform(promise,()->{promise.resolve(accessRevoked(selected())?"révoquée":associationStatus(stored()));});}
   @ReactMethod public void connectionStatus(Promise promise){perform(promise,()->{
    DirectTransport target=selected();
-   JSONObject info=new JSONObject().put("service",target.id);
+   JSONObject info=new JSONObject().put("service",target.id)
+     .put("legacyJournal",!"mcp".equals(prefs.getString(SERVICE,null))&&prefs.contains("sealed"));
+   // No access to the retired slot or keys. Even an uncertain local receipt
+   // remains encrypted on-device; this migration never sends, replays or drops it.
    if(accessRevoked(target)){JSONObject audit=retiredStatus(target);info.put("association","révoquée").put("pending",audit.getBoolean("pending")).put("retired",audit);promise.resolve(info.toString());return;}
    try{JSONObject data=stored(target);info.put("association",associationStatus(data)).put("pending",pending(data));}
    catch(Exception failure){info.put("association","indisponible").put("pending",true);}
    promise.resolve(info.toString());
-  });}
-  @ReactMethod public void selectService(String service,String expected,Promise promise){perform(promise,()->{
-   // Selection is an explicit local action. It cannot revoke, copy, or
-   // switch credentials while an earlier local write or receipt is uncertain.
-   if(service==null)throw new IllegalArgumentException();
-   DirectTransport target=DirectTransport.selected(service),previous=requireSelected(expected);
-   if(target==previous){promise.resolve(true);return;}
-   if(!accessRevoked(previous)){JSONObject data=stored(previous);if(data!=null)readyToPublish(data);}
-   if(!accessRevoked(target))stored(target); // Validate target slot before changing the preference.
-   if(!prefs.edit().putString(SERVICE,target.id).putBoolean(autoKey(previous),false).putBoolean(autoKey(target),false).putString(shareStatusKey(previous),"off").putString(shareStatusKey(target),"off").commit())throw new IllegalStateException();
-   promise.resolve(true);
-  });}
-  @ReactMethod public void pair(String code,String expected,Promise promise){perform(promise,()->{
-   DirectTransport target=requireSelected(expected);
-   if(target!=DirectTransport.LEGACY)throw new UserFailure("Utilise l’autorisation propriétaire dans Alfred.");
-   claimPair(target,code);promise.resolve(true);
   });}
   private void claimPair(DirectTransport target,String code) throws Exception {
    if(stored(target)!=null)throw new IllegalStateException();
@@ -374,25 +355,6 @@ public final class AlfredDirectPackage implements ReactPackage {
    try{setSharingState(target,"off",true);saveAssociation(new JSONObject().put("service",target.id).put("pair",parts[1]).put("token",token).put("key",parts[3]).put("pair_expiry",expires));}
    catch(Exception failure){try{request(target,"disconnect",new JSONObject().put("pair",parts[1]),token);}catch(Exception ignored){}throw failure;}
   }
-  @ReactMethod public void publish(String document,Promise promise){perform(promise,()->{
-   JSONObject data=stored(requireSelected("legacy"));if(data==null||data.optLong("pair_expiry")<=System.currentTimeMillis())throw new IllegalStateException();
-   readyToPublish(data);
-   byte[] raw=document.getBytes(StandardCharsets.UTF_8);if(raw.length>MAX_BYTES)throw new IllegalArgumentException();
-   byte[] key=null;
-   try{
-    JSONObject snapshot=new JSONObject(document);String budgetDay=snapshot.optString("jour_budget");
-    long generation=generated(snapshot.optString("genere_le")),now=System.currentTimeMillis();
-    if(snapshot.optInt("schema_version")!=1||!"EUR".equals(snapshot.optString("devise"))||!day().equals(budgetDay)||generation<=now-86400000L||generation>now+300000L)throw new IllegalArgumentException();
-    String pair=data.getString("pair");key=unb64(data.getString("key"));if(key.length!=32||!idOk(pair))throw new IllegalArgumentException();
-    byte[] iv=new byte[12];rng.nextBytes(iv);
-    byte[] ciphertext=DirectCipher.encrypt(key,iv,raw,pair,generation,budgetDay);
-    JSONObject envelope=new JSONObject().put("v",1).put("pair",pair).put("generated",generation).put("day",budgetDay).put("nonce",b64(iv)).put("ciphertext",b64(ciphertext));
-    JSONObject response=request(data,"publish",new JSONObject().put("pair",pair).put("envelope",envelope),data.getString("token"));
-    if(response.optLong("expires")<=System.currentTimeMillis())throw new IllegalArgumentException();
-    promise.resolve((double)response.getLong("expires"));
-   }finally{Arrays.fill(raw,(byte)0);if(key!=null)Arrays.fill(key,(byte)0);}
-  });}
-
   private static String hashProjection(String document,String proof) throws Exception {
    if(document==null||proof==null||document.length()>RICH_BYTES||proof.length()>MAX_PROOF_CHARS)throw new UserFailure("Preuve locale trop volumineuse. Alfred ne peut pas garantir cette modification.");
    // Equivalent to SHA-256(document + "|" + proof), without a huge temporary
@@ -412,7 +374,6 @@ public final class AlfredDirectPackage implements ReactPackage {
    if(data==null||data.optLong("pair_expiry")<=System.currentTimeMillis())throw new UserFailure("Association indisponible.");
    JSONObject requested=checkedScope(new JSONObject(document).getJSONObject("scope"));
    if(!sameScope(requested,shareScope(target)))throw new UserFailure("Les paramètres du partage ont changé. Vérifie-les avant de republier.");
-   if(enableAuto&&target!=DirectTransport.MCP)throw new UserFailure("Le service historique conserve une publication manuelle.");
    if(accounts==null||accounts.length()>16384)throw new IllegalArgumentException();
    setSharingState(target,"off",true);
    try{
@@ -449,7 +410,7 @@ public final class AlfredDirectPackage implements ReactPackage {
     String proofDigest=hashProjection(document,proof);
     JSONObject snapshot=new JSONObject(document);String budgetDay=snapshot.optString("jour_budget");
     long generation=generated(snapshot.optString("genere_le")),now=System.currentTimeMillis();
-    if(snapshot.optInt("schema_version")!=2||!"EUR".equals(snapshot.optString("devise"))||!day().equals(budgetDay)||generation<=now-86400000L||generation>now+300000L||automatic&&!DirectTransport.MCP.id.equals(data.getString("service")))throw new IllegalArgumentException();
+    if(snapshot.optInt("schema_version")!=2||!"EUR".equals(snapshot.optString("devise"))||!day().equals(budgetDay)||generation<=now-86400000L||generation>now+300000L||!DirectTransport.MCP.id.equals(data.getString("service")))throw new IllegalArgumentException();
     String pair=data.getString("pair");key=unb64(data.getString("key"));byte[] iv=new byte[12];rng.nextBytes(iv);
     byte[] ciphertext=DirectCipher.transform(key,iv,raw,"ALFRED2|"+pair+"|"+generation+"|"+budgetDay,true);
     JSONObject envelope=new JSONObject().put("v",2).put("pair",pair).put("generated",generation).put("day",budgetDay).put("nonce",b64(iv)).put("ciphertext",b64(ciphertext));
@@ -547,19 +508,11 @@ public final class AlfredDirectPackage implements ReactPackage {
    String outcome=id.equals(data.optString("applying_command"))&&"conflict".equals(status)?"unknown":status;
    recordReceipt(data,id,outcome);
    boolean sent=!accessRevoked(selected());if(sent)try{flushReceipts(data);}catch(Exception ignored){sent=false;}
-   if(sent&&selected()==DirectTransport.MCP&&!prefs.edit().remove(autoRetryKey(selected())).commit())throw new IllegalStateException();
+   if(sent&&!prefs.edit().remove(autoRetryKey(selected())).commit())throw new IllegalStateException();
    promise.resolve(new JSONObject().put("status",outcome).put("sent",sent).toString());
   });}
-  @ReactMethod public void disconnect(String expected,Promise promise){perform(promise,()->{
-   DirectTransport target=requireSelected(expected);if(target!=DirectTransport.LEGACY)throw new IllegalArgumentException();setSharingState(target,"off",true);
-   JSONObject data=stored(target);if(data==null){promise.resolve(false);return;}
-   readyToPublish(data);
-   // A missing/invalid credential or 404 is not proof of remote revocation.
-   request(data,"disconnect",new JSONObject().put("pair",data.getString("pair")),data.getString("token"));
-   clearAssociation();promise.resolve(true);
-  });}
   @ReactMethod public void disconnectMcp(String expected,Promise promise){perform(promise,()->{
-   DirectTransport target=requireSelected(expected);if(target!=DirectTransport.MCP)throw new IllegalArgumentException();
+   DirectTransport target=requireSelected(expected);
    // Opt-out is durable even if the device is offline. The owner credential
    // is independent of the encrypted association, so a failed receipt or a
    // corrupted pair slot cannot deny the user's request to revoke ChatGPT.
@@ -576,11 +529,6 @@ public final class AlfredDirectPackage implements ReactPackage {
    // Only the explicit separate local acknowledgement can remove a retired
    // slot, including interrupted application or unconfirmed receipt state.
    setSharingState(target,"off",true);clearAssociation();promise.resolve(true);
-  });}
-  @ReactMethod public void forgetLocal(String expected,Promise promise){perform(promise,()->{
-   DirectTransport target=requireSelected(expected);if(target!=DirectTransport.LEGACY)throw new IllegalArgumentException();
-   if(pending(stored(target)))throw new UserFailure("Des demandes ou accusés restent à vérifier. Aucun oubli local effectué.");
-   setSharingState(selected(),"off",true);clearAssociation();promise.resolve(true);
   });}
   @Override public void invalidate(){queue.shutdown();super.invalidate();}
  }

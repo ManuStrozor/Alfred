@@ -53,9 +53,10 @@ test('reste négatif signé et véritable zéro ; limites strictes de cents et c
  assert.equal(make(a).disponible_centimes,0);assert.equal(make(a).total_donut_centimes,0);assert.equal(make(b).disponible_centimes,-1000);assert.equal(make(b).repartition.find(x=>x.regle==='Reste').centimes,-1000);assert.equal(make(b).total_donut_centimes,0);assert.equal(make(b).marge_journaliere_centimes,Math.floor(-1000/make(b).jours_restants));
  const enormous={...data,accounts:data.accounts.map(x=>x.id===a?{...x,openingBalanceCents:1e12+1}:x)};assert.throws(()=>chatGptProjection({data:enormous,prefs,day},a,now));
 });
-test('raccordement explicite : consentement, sélecteur système, aucun transport automatique ni permission de stockage',()=>{
- const p=read('src/design/ChatGptConnector.tsx'),n=read('native/export/AlfredExportPackage.java'),j=read('JalonDeux.tsx'),manifest=read('app.json'),plugin=read('plugins/withAlfredExport.js');
- assert.doesNotMatch(p,/label="Enregistrer le fichier JSON"|title="Autoriser l’export"/);assert.match(p,/export async function saveChatGptDocument/);assert.match(p,/chatGptProjection\(snapshot,accountId,new Date\(\)\)/);
- assert.match(n,/Intent.ACTION_CREATE_DOCUMENT/);assert.match(n,/Intent.CATEGORY_OPENABLE/);assert.match(n,/intent.setType\("application\/json"\)/);assert.match(n,/alfred-budget.json/);assert.match(n,/resultCode!=Activity.RESULT_OK/);assert.match(n,/if\(!fresh\(document\)\)/);assert.match(n,/openOutputStream\(uri,"wt"\)/);assert.doesNotMatch(n,/Log\.|HttpURLConnection|https?:|getExternalStorageDirectory/);
- assert.match(manifest,/withAlfredExport/);assert.doesNotMatch(manifest,/WRITE_EXTERNAL_STORAGE|READ_EXTERNAL_STORAGE/);assert.match(plugin,/AlfredExportPackage/);assert.match(j,/section==='chatgpt-connection'/);assert.doesNotMatch(j,/saveChatGptDocument|exportChatGptAccount/);assert.match(j,/publishChatGptRich\(await lifecycle.current.refresh\(\),scope,service,accounts,automatic\)/);
+test('raccordement explicite : seul le MCP natif, aucune permission de stockage ou export orphelin',()=>{
+ const p=read('src/design/ChatGptConnector.tsx'),j=read('JalonDeux.tsx'),manifest=read('app.json'),plugin=read('plugins/withAlfredDirect.js');
+ assert.doesNotMatch(p,/label="Enregistrer le fichier JSON"|title="Autoriser l’export"|saveChatGptDocument|AlfredBudgetExport/);
+ assert.match(manifest,/withAlfredDirect/);assert.doesNotMatch(manifest,/withAlfredExport|WRITE_EXTERNAL_STORAGE|READ_EXTERNAL_STORAGE/);
+ assert.match(plugin,/AlfredDirectPackage/);assert.match(plugin,/fs.rm\(path.join\(root,'AlfredExportPackage.java'\),\{force:true\}\)/);
+ assert.match(j,/section==='chatgpt-connection'/);assert.doesNotMatch(j,/saveChatGptDocument|exportChatGptAccount/);assert.match(j,/publishChatGptRich\(await lifecycle.current.refresh\(\),scope,service,accounts,automatic\)/);
 });

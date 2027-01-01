@@ -5,24 +5,20 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.Arrays;
 
-/** The only two authorized relay destinations during the migration. Service
+/** The only authorized relay destination. Service
  * IDs, encrypted storage slots and code prefixes are deliberately independent
  * of the snapshot-envelope version. Never accept a URL from a pairing code. */
 enum DirectTransport {
- LEGACY("legacy","ALFRED1","https://alfred-chatgpt-relay.manustrozor.workers.dev/v1/","sealed","AlfredDirectAssociationV1"),
  MCP("mcp","ALFRED2","https://alfred-mcp-relay.manustrozor.workers.dev/v1/","sealed_mcp","AlfredDirectAssociationMcpV1");
  final String id,prefix,relay,slot,alias;
  DirectTransport(String id,String prefix,String relay,String slot,String alias){this.id=id;this.prefix=prefix;this.relay=relay;this.slot=slot;this.alias=alias;}
  static DirectTransport selected(String raw){
-  if(raw==null||"legacy".equals(raw))return LEGACY;
-  if("mcp".equals(raw))return MCP;
+  // Migrate the selection only. Never copy a legacy slot, key or grant.
+  if(raw==null||"legacy".equals(raw)||"mcp".equals(raw))return MCP;
   throw new IllegalArgumentException("Invalid relay service");
  }
- /** Old encrypted documents did not contain a service. Only the original
-  * legacy storage slot may interpret an absent discriminator as legacy. */
  void checkExpected(String expected){if(expected==null||!id.equals(expected))throw new IllegalArgumentException("Unexpected relay service");}
  void checkStored(String raw){
-  if(raw==null&&this==LEGACY)return;
   if(raw==null||!id.equals(raw))throw new IllegalArgumentException("Association does not match storage slot");
  }
  URL endpoint(String op) throws Exception {
@@ -34,7 +30,6 @@ enum DirectTransport {
  /** Owner authentication is independent of the encrypted relay. Only the
   * fixed MCP origin and explicit method/path combinations are permitted. */
  URL deviceEndpoint(String method,String op) throws Exception {
-  if(this!=MCP)throw new IllegalArgumentException("Only MCP supports owner device authentication");
   switch(op){
   case "enroll":case "authorization/inspect":case "authorization/approve":case "authorization/deny":
    if(!"POST".equals(method))throw new IllegalArgumentException();break;

@@ -1,0 +1,15 @@
+import {build} from 'esbuild';
+import { mkdir,copyFile,readFile,writeFile } from 'node:fs/promises';
+import { resolve,dirname } from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {createHash} from 'node:crypto';
+const here=dirname(fileURLToPath(import.meta.url));
+const dest=process.argv[2]&&resolve(process.argv[2]);
+if(!dest||dest===here||dest.startsWith(here+'/'))throw Error('Use an isolated output directory.');
+await mkdir(resolve(dest,'worker'),{recursive:true});await mkdir(resolve(dest,'drizzle'),{recursive:true});
+const output=resolve(dest,'worker/index.js');
+await build({entryPoints:[resolve(here,'worker.mjs')],outfile:output,bundle:true,platform:'browser',format:'esm',target:'es2022',legalComments:'none',charset:'utf8'});
+await copyFile(resolve(here,'drizzle/0001_bridge.sql'),resolve(dest,'drizzle/0001_bridge.sql'));
+const sha256=createHash('sha256').update(await readFile(output)).digest('hex');
+await writeFile(resolve(dest,'SOURCE.json'),JSON.stringify({worker_sha256:sha256,source:'chatgpt-mcp/sites-bridge/worker.mjs',migration:'drizzle/0001_bridge.sql'},null,2)+'\n');
+console.log(JSON.stringify({worker_sha256:sha256,bytes:(await readFile(output)).length}));

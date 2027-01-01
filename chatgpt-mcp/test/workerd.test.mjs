@@ -9,6 +9,7 @@ import { budgetPrefs } from '../../mobile/src/data/dailyBudget.ts';
 import { parisBudgetDay } from '../../mobile/src/data/localRefresh.ts';
 const root=new URL('../',import.meta.url);
 const base='https://alfred-mcp.manustrozor.workers.dev',resource=base+'/mcp',relay='https://alfred-mcp-relay.manustrozor.workers.dev';
+const site='https://alfred-passerelle-test.levelstrawberry4.chatgpt.site',siteCb=site+'/alfred/return';
 const cb='https://chatgpt.com/connector_platform_oauth_redirect',serviceSecret='S'.repeat(43),kek='K'.repeat(43);
 const random=()=>Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64url');
 const digest=async v=>Buffer.from(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(v)));
@@ -29,19 +30,25 @@ function cookieMap(){const m=new Map();return {
 };}
 test('real Workerd OAuth + Alfred phone approval + MCP + independent relay, synthetic only',{timeout:120000},async()=>{
  const bundle=(await build({entryPoints:[new URL('worker.mjs',root).pathname],bundle:true,format:'esm',platform:'browser',external:['cloudflare:workers'],write:false})).outputFiles[0].text;
+ const bridgeBundle=(await build({stdin:{contents:"import {createBridge} from './sites-bridge/worker.mjs'; export default {fetch(req,env){return createBridge((url,init)=>env.MCP_TEST.fetch(new Request(url,init)),()=>Date.now()+Number(req.headers.get('x-synthetic-clock-offset')||0)).fetch(req,env)}};",resolveDir:root.pathname,sourcefile:'bridge-test.mjs'},bundle:true,format:'esm',platform:'browser',write:false})).outputFiles[0].text;
+ const bridgeKek=random();
  const relayCode=await readFile(new URL('../../chatgpt-relay/worker.mjs',root),'utf8').catch(()=>readFile(new URL('../chatgpt-relay/worker.mjs',root),'utf8'));
  const enrollmentCode=random(),enrollmentHash=(await digest(enrollmentCode)).toString('hex');
  const closedBindings={PAIR_KEK:kek,ALFRED_RELAY_SECRET:serviceSecret,CHATGPT_REDIRECT_URI:cb};
  let mf;
  mf=new Miniflare(convertV4MiniflareOptions({workers:[
-  {name:'mcp',routes:['alfred-mcp.manustrozor.workers.dev/*','evil.example/*'],modules:[{type:'ESModule',path:'worker.mjs',contents:bundle}],compatibilityDate:'2026-12-30',kvNamespaces:['OAUTH_KV'],d1Databases:['DB'],serviceBindings:{MCP_RELAY:'relay'},bindings:{...closedBindings,DEVICE_ENROLLMENT_HASH:enrollmentHash,DEVICE_ENROLLMENT_EXPIRES_AT:new Date(Date.now()+20*60000).toISOString()},outboundService:async()=>{throw Error('External identity provider forbidden');}},
+  {name:'mcp',routes:['alfred-mcp.manustrozor.workers.dev/*','evil.example/*'],modules:[{type:'ESModule',path:'worker.mjs',contents:bundle}],compatibilityDate:'2026-12-30',kvNamespaces:['OAUTH_KV'],d1Databases:['DB'],serviceBindings:{MCP_RELAY:'relay'},bindings:{...closedBindings,ALFRED_SITES_REDIRECT_URI:siteCb,DEVICE_ENROLLMENT_HASH:enrollmentHash,DEVICE_ENROLLMENT_EXPIRES_AT:new Date(Date.now()+20*60000).toISOString()},outboundService:async()=>{throw Error('External identity provider forbidden');}},
   {name:'closed',modules:[{type:'ESModule',path:'worker.mjs',contents:bundle}],compatibilityDate:'2026-12-30',kvNamespaces:['OAUTH_KV'],d1Databases:['DB'],serviceBindings:{MCP_RELAY:'relay'},bindings:closedBindings},
+  {name:'bridge',routes:['alfred-passerelle-test.levelstrawberry4.chatgpt.site/*'],modules:[{type:'ESModule',path:'bridge.mjs',contents:bridgeBundle}],compatibilityDate:'2026-12-30',d1Databases:['DB'],serviceBindings:{MCP_TEST:'mcp'},bindings:{ALFRED_BRIDGE_KEK:bridgeKek}},
   {name:'relay',routes:['alfred-mcp-relay.manustrozor.workers.dev/*'],modules:[{type:'ESModule',path:'relay.mjs',contents:relayCode}],compatibilityDate:'2026-12-30',bindings:{SITE_SECRET:serviceSecret},durableObjects:{RELAY:{className:'EncryptedRelay',useSQLite:true}}}
  ]}));
  try{
   const db=await mf.getD1Database('DB','mcp');
   for(const migration of ['0001_mcp.sql','0002_device_auth.sql']){const sql=await readFile(new URL('migrations/'+migration,root),'utf8');for(const stmt of sql.replace(/^--.*$/gm,'').split(';').map(s=>s.trim()).filter(Boolean))await db.prepare(stmt).run();}
-  const worker=await mf.getWorker('mcp'),relayWorker=await mf.getWorker('relay');
+  const worker=await mf.getWorker('mcp'),relayWorker=await mf.getWorker('relay'),bridge=await mf.getWorker('bridge'),bridgeDb=await mf.getD1Database('DB','bridge');
+  await bridgeDb.prepare((await readFile(new URL('sites-bridge/drizzle/0001_bridge.sql',root),'utf8')).replace(/^--.*$/gm,'').trim()).run();
+  const siteRequest=(path,{method='GET',owner='synthetic-site-owner',headers={},body}={})=>bridge.fetch(site+path,{method,headers:{...(owner?{'oai-authenticated-user-id':owner}:{}),...headers},redirect:'manual',...(body!==undefined?{body}:{})});
+  const siteTool=async(name,args={},owner='synthetic-site-owner',clockOffset=0)=>(await(await siteRequest('/mcp',{method:'POST',owner,headers:{'content-type':'application/json','x-synthetic-clock-offset':String(clockOffset)},body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',params:{name,arguments:args}})})).json()).result;
   const fetch=(path,opt={})=>worker.fetch(base+path,{redirect:'manual',...opt});
   const relayCall=(op,data,token)=>relayWorker.fetch(relay+'/v1/'+op,{method:'POST',headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:JSON.stringify(data)});
   const form=(path,values,cookies)=>fetch(path,{method:'POST',headers:{Origin:base,'Content-Type':'application/x-www-form-urlencoded',...(cookies?{Cookie:cookies.header}:{})},body:new URLSearchParams(values)});
@@ -54,11 +61,10 @@ test('real Workerd OAuth + Alfred phone approval + MCP + independent relay, synt
   assert.equal(metadataURL,base+'/.well-known/oauth-protected-resource/mcp');
   const meta=await(await fetch(new URL(metadataURL).pathname)).json();assert.equal(meta.resource,resource);
   const asm=await(await fetch('/.well-known/oauth-authorization-server')).json();assert.equal(asm.issuer,base);assert.equal(asm.registration_endpoint,base+'/register');assert.ok(asm.code_challenge_methods_supported.includes('S256'));
-  // Match the exact portable plugin contract with the running OAuth/MCP discovery; never a live external endpoint.
-  const manifest=JSON.parse(await readFile(new URL('../alfred-mcp-package/mcp.json',root),'utf8')).mcpServers['alfred-mcp'];
-  const auth=manifest.extensions['com.openai'].auth;
-  assert.equal(manifest.url,meta.resource);assert.equal(manifest.type,'streamable-http');assert.equal(auth.type,'oauth');assert.equal(auth.client.mode,'dcr');
-  assert.deepEqual([...asm.scopes_supported].sort(),[...auth.defaultScopes].sort());assert.deepEqual(auth.baseScopes,['alfred:read']);
+  // Assert the live server's fixed OAuth/MCP discovery directly; the removed standalone package is not a source of authority.
+  assert.equal(asm.authorization_endpoint,base+'/authorize');assert.equal(asm.token_endpoint,base+'/token');
+  assert.deepEqual([...asm.scopes_supported].sort(),['alfred:propose','alfred:read']);
+  assert.ok(meta.authorization_servers.includes(base));
   const transport=await readFile(new URL('../mobile/native/direct/DirectTransport.java',root),'utf8');
   assert.ok(transport.includes('MCP("mcp","ALFRED2","'+relay+'/v1/"'));
   // Old Site identity header cannot be used to enroll or reach the new management API.
@@ -174,10 +180,51 @@ test('real Workerd OAuth + Alfred phone approval + MCP + independent relay, synt
   const readToken=await grant('alfred:read alfred:propose',{narrow:true});
   assert.equal((await rpc('tools/call',{name:'proposer_modification',arguments:args},readToken)).status,403);
   assert.equal((await tool('consulter_budget',{},readToken)).structuredContent.comptes[0].solde_centimes,123456);
+  // The actual Sites adapter runs in a separate Workerd worker with a separate D1.
+  // No mock OAuth token and no actual finance data: the approved grant reads the synthetic relay fixture above.
+  async function linkSite(allowProposals){
+   const siteStart=await siteRequest('/alfred/start',{method:'POST',headers:{Origin:site,'content-type':'application/x-www-form-urlencoded'},body:''});
+   assert.equal(siteStart.status,303,await siteStart.clone().text());
+   const siteBrowser=siteStart.headers.get('set-cookie').split(';')[0];
+   const siteAuthUrl=new URL(siteStart.headers.get('location'));assert.equal(siteAuthUrl.origin,base);assert.equal(siteAuthUrl.searchParams.get('redirect_uri'),siteCb);
+   const externalAuth=await fetch(siteAuthUrl.pathname+siteAuthUrl.search,{headers:{'CF-Connecting-IP':'198.51.100.10'}});assert.equal(externalAuth.status,200,await externalAuth.clone().text());
+   const externalJar=cookieMap();externalJar.receive(externalAuth);
+   const externalHtml=await externalAuth.text(),externalHandle=/name="handle" value="([^"]+)"/.exec(externalHtml)[1],externalCode=/name="phone_code" value="([^"]+)"/.exec(externalHtml)[1];
+   const externalInfo=await(await deviceCall('authorization/inspect','POST',{code:externalCode},ownerDevice)).json();
+   assert.equal(externalInfo.redirectUri,siteCb);
+   assert.deepEqual(externalInfo.scope,['alfred:read','alfred:propose']);
+   assert.equal((await deviceCall('authorization/approve','POST',{code:externalCode,allowProposals},ownerDevice)).status,200);
+   const externalRedirect=await fetch('/authorize',{method:'POST',headers:{Origin:base,'Content-Type':'application/x-www-form-urlencoded',Cookie:externalJar.header,'CF-Connecting-IP':'198.51.100.10'},body:new URLSearchParams({handle:externalHandle,phone_code:externalCode,decision:'continue'})});
+   assert.equal(externalRedirect.status,302,await externalRedirect.clone().text());
+   const siteReturn=new URL(externalRedirect.headers.get('location'));assert.equal(siteReturn.origin,site);assert.equal(siteReturn.searchParams.get('iss'),base);
+   assert.equal((await siteRequest(siteReturn.pathname+siteReturn.search,{owner:'other-site-owner',headers:{cookie:siteBrowser}})).status,403);
+   const siteDone=await siteRequest(siteReturn.pathname+siteReturn.search,{headers:{cookie:siteBrowser}});assert.equal(siteDone.status,303,await siteDone.clone().text());
+   assert.equal((await siteRequest(siteReturn.pathname+siteReturn.search,{headers:{cookie:siteBrowser}})).status,403);
+   const bridgeStatus=await siteTool('tester_connexion_alfred');assert.equal(bridgeStatus.isError,false,JSON.stringify(bridgeStatus));assert.equal(JSON.parse(bridgeStatus.content[0].text).propositions,allowProposals);
+  }
+  await linkSite(false);
+  const fromSite=await siteTool('consulter_budget');assert.equal(fromSite.structuredContent.comptes[0].solde_centimes,123456);
+  assert.equal((await siteTool('test_proposer_modification',args)).isError,true);
+  assert.equal((await siteTool('test_consulter_budget',{},'other-site-owner')).isError,true);
+  const bridgeStored=await bridgeDb.prepare('SELECT * FROM alfred_bridge').first();assert.equal(bridgeStored.stage,'active');assert.ok(!JSON.stringify(bridgeStored).includes('123456'));assert.equal(bridgeStored.state_hash,null);
+  // Force the adapter clock near expiry, not the authorization server clock, to exercise real refresh.
+  const refreshed=await siteTool('consulter_budget',{},'synthetic-site-owner',850000);
+  assert.equal(refreshed.structuredContent.comptes[0].solde_centimes,123456);
+  assert.notEqual((await bridgeDb.prepare('SELECT * FROM alfred_bridge').first()).encrypted,bridgeStored.encrypted);
+  assert.equal((await siteRequest('/alfred/forget',{method:'POST',headers:{Origin:site,'content-type':'application/x-www-form-urlencoded'},body:''})).status,303);
+  await linkSite(true);
+  const proposed=await siteTool('proposer_modification',{...args,publication:fromSite.structuredContent.genere_le});
+  assert.equal(proposed.isError,false,JSON.stringify(proposed));
+  const bridgeCommand=(await(await relayCall('commands',{pair},device)).json()).command;
+  assert.equal(bridgeCommand.id,proposed.structuredContent.id);
+  assert.equal(projection.pockets.length,0);
+  assert.equal((await relayCall('receipt',{pair,id:bridgeCommand.id,status:'rejected'},device)).status,200);
   const oldApproval=await begin();await approve(oldApproval);
   const access=await deviceCall('access','DELETE',undefined,ownerDevice);assert.equal(access.status,200,await access.clone().text());assert.deepEqual(await access.json(),{supprime:true,relais_revoque:true});
   assert.equal(await db.prepare('SELECT * FROM pairs').first(),null);
   assert.equal((await rpc('tools/list',{},readToken)).status,401);
+  assert.equal((await siteTool('test_consulter_budget')).isError,true);
+  assert.equal(await bridgeDb.prepare('SELECT * FROM alfred_bridge').first(),null);
   assert.equal((await relayCall('commands',{pair},device)).status,401);
   assert.notEqual((await form('/authorize',oldApproval.params,oldApproval.jar)).status,302);
   assert.deepEqual(await(await deviceCall('status','GET',undefined,ownerDevice)).json(),{association:'absente',authorized:false});
@@ -190,7 +237,7 @@ test('real Workerd OAuth + Alfred phone approval + MCP + independent relay, synt
   const second=await deviceCall('pair','POST',{},ownerDevice);assert.equal(second.status,201);
   const oldPair=(await second.json()).code.split('.');
   const oldRelayToken=(await(await relayCall('claim',{pair:oldPair[1],claim:oldPair[2]})).json()).token;
-  const oldPending=await begin();await approve(oldPending);
+  const oldPending=await begin();assert.equal(oldPending.r.status,200);await approve(oldPending);
   const replacement=random(),replacementHash=(await digest(replacement)).toString('hex');
   const recoveredEnv={...closedBindings,DB:db,DEVICE_ENROLLMENT_HASH:replacementHash,DEVICE_ENROLLMENT_EXPIRES_AT:new Date(Date.now()+20*60000).toISOString(),MCP_RELAY:{fetch:r=>relayWorker.fetch(r)}};
   const oauthStub={listUserGrants:async()=>({items:[]}),revokeGrant:async()=>{}};

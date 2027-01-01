@@ -1,9 +1,5 @@
 {
-  "name": "sites-worker-esm-starter",
+  "name": "alfred-mcp-shared-contract",
   "private": true,
-  "type": "module",
-  "scripts": {
-    "build": "bash scripts/build.sh",
-    "validate": "node scripts/validate-artifact.mjs"
-  }
+  "type": "module"
 }
