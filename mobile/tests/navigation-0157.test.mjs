@@ -26,56 +26,68 @@ test('real primary navigation renders exactly three equally wide tabs and the ap
  const tree=nav.NavigationTabs(props),items=all(tree,'Pressable');assert.equal(items.length,3);assert.ok(items.every(t=>t.props.style.flex===1&&t.props.style.minHeight>=44&&t.props.accessibilityRole==='tab'));assert.deepEqual(items.map(x=>x.props.accessibilityState.selected),[false,true,false]);assert.equal(first(items[1],'Icon').props.color,'selected');items[2].props.onPress();assert.deepEqual(picked,['forecast']);
  assert.equal(all(tree,'Text').length,3);const inMenu=nav.NavigationTabs({...props,active:'menu',hideLabels:true});assert.deepEqual(all(inMenu,'Pressable').map(x=>x.props.accessibilityState.selected),[false,false,false]);assert.equal(all(inMenu,'Text').length,0);assert.deepEqual(all(inMenu,'Pressable').map(x=>x.props.accessibilityLabel),['Budget','Pochettes','Analyse']);
 });
-const topBar=(light,version,os='android')=>comp('src/design/PageTopBar.tsx',{react:React,'react-native':{Platform:{OS:os,Version:version}},'expo-blur':{BlurView:'BlurView'},'./nativeTheme':{...baseTheme,usePresentation:()=>({light})},'./PocketIcons':{Icon:'Icon'}});
-test('fixed transparent top bar renders centered titles and only the appropriate round controls, respecting both themes and safe insets',()=>{
+const topBar=(light,version,os='android')=>comp('src/design/PageTopBar.tsx',{react:React,'react-native':{Platform:{OS:os,Version:version}},'expo-blur':{BlurView:'BlurView'},'react-native-svg':svg,'./nativeTheme':{...baseTheme,usePresentation:()=>({light})},'./PocketIcons':{Icon:'Icon'}});
+const topControls=tree=>tree.children[1],topDecor=tree=>tree.children[0]||null;
+test('top bar extends edge to edge, controls respect safe insets and title stays centered and sharp',()=>{
  for(const light of [false,true]){
   const top=topBar(light,31);
-  let menu=0,back=0;const props={topInset:26,leftInset:8,rightInset:12,onMenu:()=>menu++},home=top.PageTopBar(props),secondary=top.PageTopBar({...props,title:'Paramètres',onBack:()=>back++});
-  assert.equal(first(home,'Text'),undefined);assert.equal(home.props.style.top,26);assert.equal(home.props.style.left,8);assert.equal(home.props.style.right,12);assert.equal(home.props.style.position,'absolute');assert.equal(home.props.style.backgroundColor,undefined);assert.equal(home.props.pointerEvents,'box-none');assert.equal(top.PAGE_CONTENT_TOP,top.PAGE_TOP_BAR_HEIGHT+8);
+  let menu=0,back=0;const props={topInset:26,leftInset:8,rightInset:12,onMenu:()=>menu++},home=top.PageTopBar({...props,title:'Janvier 2027'}),secondary=top.PageTopBar({...props,title:'Paramètres',onBack:()=>back++});
+  assert.equal(first(home,'Text').children[0],'Janvier 2027');assert.equal(home.props.style.top,0);assert.equal(home.props.style.left,0);assert.equal(home.props.style.right,0);assert.equal(home.props.style.position,'absolute');assert.equal(home.props.style.backgroundColor,undefined);assert.equal(home.props.pointerEvents,'box-none');
+  assert.equal(home.props.style.height,26+top.PAGE_BACKDROP_HEIGHT);assert.equal(top.PAGE_CONTENT_TOP,top.PAGE_BACKDROP_HEIGHT+6);
+  assert.deepEqual(topControls(home).props.style,{position:'absolute',top:26,left:8,right:12,height:60});
+  assert.equal(home.props.style.height-(26+6+48),16);
+  assert.equal(topDecor(home),null);
   const title=first(secondary,'Text');assert.equal(title.children[0],'Paramètres');assert.equal(title.props.accessibilityRole,'header');assert.equal(title.props.style.textAlign,'center');assert.equal(title.props.numberOfLines,1);
-  const titleContainer=secondary.children[0];assert.equal(titleContainer.props.pointerEvents,'none');assert.equal(titleContainer.props.style.left,titleContainer.props.style.right);
-  const controls=secondary.children.filter(n=>typeof n?.type==='function').map(n=>n.type(n.props));assert.equal(controls.length,2);
+  const titleContainer=topControls(secondary).children[0];assert.equal(titleContainer.props.pointerEvents,'none');assert.equal(titleContainer.props.style.left,titleContainer.props.style.right);
+  const controls=topControls(secondary).children.filter(n=>typeof n?.type==='function').map(n=>n.type(n.props));assert.equal(controls.length,2);
   for(const button of controls){assert.equal(button.type,'Pressable');assert.equal(button.props.accessibilityRole,'button');const st=button.props.style;assert.equal(st.width,48);assert.equal(st.height,48);assert.equal(st.borderRadius,24);assert.equal(st.position,'absolute');assert.equal(st.top,6);assert.equal(st.backgroundColor,light?'#f1f5f9':'#242435');assert.equal(first(button,'Icon').props.color,light?'#334155':'#f1f5f9');button.props.onPress();}
   assert.deepEqual(controls.map(n=>n.props.accessibilityLabel),['Retour','Ouvrir le menu']);assert.deepEqual(controls.map(n=>first(n,'Icon').props.name),['back','menu']);assert.equal(controls[0].props.style.left,16);assert.equal(controls[1].props.style.right,16);assert.equal(back,1);assert.equal(menu,1);
-  const rootMenu=top.PageTopBar({...props,title:'Menu',onBack:()=>back++,onMenu:undefined});assert.equal(rootMenu.children.filter(n=>typeof n?.type==='function').length,1);const blocked=top.PageTopBar({...props,blocked:true});assert.equal(blocked.props.pointerEvents,'none');assert.equal(blocked.props.accessibilityElementsHidden,true);const hidden=top.PageTopBar({...props,hidden:true});assert.equal(hidden.props.style.opacity,0);assert.equal(hidden.props.style.height,top.PAGE_TOP_BAR_HEIGHT);assert.equal(hidden.props.pointerEvents,'none');
+  const rootMenu=top.PageTopBar({...props,title:'Menu',onBack:()=>back++,onMenu:undefined});assert.equal(topControls(rootMenu).children.filter(n=>typeof n?.type==='function').length,1);const blocked=top.PageTopBar({...props,blocked:true});assert.equal(blocked.props.pointerEvents,'none');assert.equal(blocked.props.accessibilityElementsHidden,true);const hidden=top.PageTopBar({...props,hidden:true});assert.equal(hidden.props.style.opacity,0);assert.equal(hidden.props.style.height,26+top.PAGE_BACKDROP_HEIGHT);assert.equal(hidden.props.pointerEvents,'none');
  }
 });
-test('title backdrop is local, genuinely blurred on Android 12+, and unmounted at top or while hidden/blocked',()=>{
+test('full-width top backdrop uses a single lighter blur and bottom fade, with translucent fallback',()=>{
  for(const light of [false,true])for(const version of [30,31,35])for(const reduceMotion of [false,true]){
-  const top=topBar(light,version),backdrop=top.createPageTitleBackdrop(),props={title:'Rythme et confort',topInset:24,leftInset:0,rightInset:0,onMenu(){},onBack(){},backdrop,reduceMotion};
+  const top=topBar(light,version),backdrop=top.createPageTitleBackdrop(),props={title:'Rythme et confort',topInset:24,leftInset:8,rightInset:12,onMenu(){},onBack(){},backdrop,reduceMotion};
   const paint=(overrides={})=>top.PageTopBar({...props,...overrides});
-  const decorative=tree=>tree.children[0]?.children?.[0]||null;
-  assert.equal(decorative(paint()),null);
+  assert.equal(topDecor(paint()),null);
   backdrop.scroll(15);
-  const tree=paint(),title=tree.children[0],entry=decorative(tree),layer=entry.type(entry.props);
+  const tree=paint(),title=topControls(tree).children[0],entry=topDecor(tree),layer=entry.type(entry.props);
   assert.equal(title.props.style.left,72);assert.equal(title.props.style.right,72);assert.equal(title.props.pointerEvents,'none');assert.equal(tree.props.style.backgroundColor,undefined);
-  assert.equal(layer.props.style.top,6);assert.equal(layer.props.style.bottom,6);assert.equal(layer.props.style.overflow,'hidden');assert.equal(layer.props.style.borderRadius,24);
+  assert.equal(tree.props.style.height,24+top.PAGE_BACKDROP_HEIGHT);assert.deepEqual(layer.props.style,{position:'absolute',left:0,right:0,top:0,bottom:0,overflow:'hidden'});
   assert.equal(layer.props.pointerEvents,'none');assert.equal(layer.props.accessible,false);assert.equal(layer.props.importantForAccessibility,'no-hide-descendants');
   const native=version>=31&&!reduceMotion,blur=first(layer,'BlurView');
-  if(native){assert.equal(blur.props.experimentalBlurMethod,'dimezisBlurView');assert.equal(blur.props.blurReductionFactor,4);assert.ok(blur.props.intensity>0&&blur.props.intensity<100);assert.equal(blur.props.tint,light?'light':'dark');assert.equal(blur.props.pointerEvents,'none');}
+  if(native){assert.equal(all(layer,'BlurView').length,1);assert.equal(blur.props.experimentalBlurMethod,'dimezisBlurView');assert.equal(blur.props.blurReductionFactor,4);assert.ok(blur.props.intensity>0&&blur.props.intensity<44);assert.equal(blur.props.tint,light?'light':'dark');assert.equal(blur.props.pointerEvents,'none');assert.equal(blur.props.style.left,0);assert.equal(blur.props.style.right,0);}
   else assert.equal(blur,undefined);
-  const rgba=layer.children[1].props.style.backgroundColor,alpha=Number(rgba.split(',').at(-1).slice(0,-1));
-  assert.ok(alpha>0&&alpha<1);if(!native)assert.ok(alpha>=.7);
-  assert.equal(first(tree,'Text').children[0],props.title);assert.equal(first(tree,'Text').props.accessibilityRole,'header');assert.equal(tree.children.filter(n=>typeof n?.type==='function').length,2);
-  assert.equal(decorative(paint({blocked:true})),null);assert.equal(decorative(paint({hidden:true})),null);assert.equal(decorative(paint({title:undefined})),null);
-  backdrop.scroll(0);assert.equal(decorative(paint()),null);
+  const stops=all(layer,'Stop'),fill=first(layer,'Rect'),height=tree.props.style.height;
+  assert.equal(fill.props.width,'100%');assert.equal(fill.props.height,height);assert.equal(fill.props.fill,'url(#topBarTint)');
+  assert.equal(stops[0].props.offset,'0%');assert.equal(stops[1].props.offset,(24+54)/height);assert.equal(stops[2].props.offset,'100%');
+  const alpha=stops[0].props.stopOpacity;assert.ok(alpha>0&&alpha<1);if(!native)assert.ok(alpha>=.7);
+  assert.equal(stops[1].props.stopOpacity,alpha);assert.equal(stops[2].props.stopOpacity,0);
+  assert.ok(stops.every(stop=>stop.props.stopColor===(light?'#f8fafc':'#0d0d1a')));
+  assert.equal(first(layer,'Text'),undefined);assert.equal(first(tree,'Text').children[0],props.title);assert.equal(first(tree,'Text').props.accessibilityRole,'header');assert.equal(topControls(tree).children.filter(n=>typeof n?.type==='function').length,2);
+  assert.equal(topDecor(paint({blocked:true})),null);assert.equal(topDecor(paint({hidden:true})),null);
+  assert.ok(topDecor(paint({title:undefined}))); // even a page without a title protects its controls
+  backdrop.scroll(0);assert.equal(topDecor(paint()),null);
  }
 });
-test('title backdrop threshold notifies only on actual changes, with hysteresis and clean route reset',()=>{
+test('top backdrop threshold notifies only on actual changes, with hysteresis and clean route reset',()=>{
  const top=topBar(false,31),backdrop=top.createPageTitleBackdrop(),changes=[],unsubscribe=backdrop.subscribe(()=>changes.push(backdrop.getSnapshot()));
- for(const y of [-10,NaN,0,4,8])backdrop.scroll(y);
+ for(const y of [-10,NaN,0,4,6])backdrop.scroll(y);
  assert.deepEqual(changes,[]);
- backdrop.scroll(9);for(let y=10;y<1000;y++)backdrop.scroll(y);
+ backdrop.scroll(7);for(let y=8;y<1000;y++)backdrop.scroll(y);
  for(const y of [8,6,5])backdrop.scroll(y);
  assert.deepEqual(changes,[true]);
  backdrop.scroll(4);backdrop.scroll(9);backdrop.reset();backdrop.reset();assert.deepEqual(changes,[true,false,true,false]);
  unsubscribe();backdrop.scroll(9);assert.deepEqual(changes,[true,false,true,false]);
- const j=read('JalonDeux.tsx'),start=j.indexOf('onScroll={e=>{if(route.current.section!==section)return;if(section!==\'home\')titleBackdrop.scroll'),end=j.indexOf('\n',start);
+ const j=read('JalonDeux.tsx'),start=j.indexOf('onScroll={e=>{if(route.current.section!==section)return;titleBackdrop.scroll'),end=j.indexOf('\n',start);
+ assert.ok(start>=0);
  const handler=j.slice(start+'onScroll={'.length,end-1);
- let scrolled=[],nav=[];const route={current:{section:'menu'}};
- const fn=new Function('route','section','titleBackdrop','navigationVisibility','return '+handler)(route,'menu',{scroll:y=>scrolled.push(y)},{handlers:{onScroll:e=>nav.push(e)}});
- const event={nativeEvent:{contentOffset:{y:25}}};fn(event);assert.deepEqual(scrolled,[25]);assert.deepEqual(nav,[event]);
- route.current.section='pockets';fn(event);assert.deepEqual(scrolled,[25]);assert.deepEqual(nav,[event]); // stale screen cannot trigger title blur
+ for(const section of ['home','menu']){
+  let scrolled=[],nav=[];const route={current:{section}};
+  const fn=new Function('route','section','titleBackdrop','navigationVisibility','return '+handler)(route,section,{scroll:y=>scrolled.push(y)},{handlers:{onScroll:e=>nav.push(e)}});
+  const event={nativeEvent:{contentOffset:{y:25}}};fn(event);assert.deepEqual(scrolled,[25]);assert.deepEqual(nav,[event]);
+  route.current.section='pockets';fn(event);assert.deepEqual(scrolled,[25]);assert.deepEqual(nav,[event]); // stale screen cannot trigger blur
+ }
  assert.match(j,/backdrop=\{titleBackdrop\} reduceMotion=\{reduceNavigationMotion\}/);
 });
 test('actual screen route callbacks restore originating tab and account; Menu returns without cycles and tabs have direction',()=>{
@@ -94,7 +106,7 @@ test('actual screen route callbacks restore originating tab and account; Menu re
   actions.navigate('operations',null);actions.navigate('menu');assert.equal(section,'menu');actions.back();assert.equal(section,'operations');assert.equal(selected,null);actions.back();assert.equal(section,'pockets');
   actions.showRoute({kind:'widget',section:'home',scope:undefined});assert.equal(section,'home');assert.equal(selected,undefined);assert.equal(stack.current.length,0);assert.equal(revealed,closed);assert.equal(backdropResets,closed);
  }
- assert.match(j,/<PageTopBar title=\{section==='home'\?undefined:currentTitle\}/);assert.match(j,/onBack=\{isPrimary\?undefined:back\} onMenu=\{section==='menu'\?undefined:\(\)=>navigate\('menu'\)\}/);
+ assert.match(j,/<PageTopBar title=\{section==='home'\?monthLabel:currentTitle\}/);assert.match(j,/onBack=\{isPrimary\?undefined:back\} onMenu=\{section==='menu'\?undefined:\(\)=>navigate\('menu'\)\}/);
  assert.match(j,/if\(keyboardOpen\|\|route.current.section==='home'&&!stack.current.length\)return false;back\(\);return true/);assert.match(j,/hidden=\{keyboardOpen\}/);assert.match(j,/if\(route.current.section!==section\)return;route.current=\{...route.current,selected:id\};setSelected\(id\)/);
 });
 test('route state preserves undefined account exactly, caps history without losing origin, and repeated Menu never nests',()=>{

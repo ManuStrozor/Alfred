@@ -47,7 +47,7 @@ test('le rendu des graphiques et des indicateurs de confort et rythme reste ind√
  assert.match(from('ExpenseEstimator','BudgetDonutPage'),/RhythmGauge|Rythme/);
  assert.doesNotMatch(b,/hideAmounts/);
  assert.match(b,/shown=level/);
- assert.match(j,/<Progress amount=\{g.saved\}/);assert.match(j,/<Progress amount=\{goal\?goal.saved/);assert.doesNotMatch(read('src/design/Charts.tsx'),/hideAmounts|display:'none'/);
+ assert.match(j,/<Progress amount=\{g.saved\}/);assert.match(j,/<Progress amount=\{amount\} total=\{total\}\/>/);assert.doesNotMatch(read('src/design/Charts.tsx'),/hideAmounts|display:'none'/);
  assert.match(j,/\{!!projected.length&&<ForecastChart/);
  assert.match(j,/<Progress amount=\{x.cents\} total=\{a.expense\}/);
  assert.match(j,/formatEUR\(x.cents\)/);

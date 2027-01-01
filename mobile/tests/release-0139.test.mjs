@@ -60,7 +60,7 @@ test('entrée réelle : couleur de carte par compte actif, décor conservé sous
  const home=src.slice(src.indexOf('function BudgetDonut(props'),src.indexOf('function DailyBudgetCard'));
  assert.match(home,/<Card onLayout=/);
  assert.match(home,/<BudgetAtmosphere levels=\{levels\}/);
- assert.match(home,/<CardTitle>\{monthLabel\}/);
+ assert.doesNotMatch(home,/<CardTitle>/);assert.match(src,/<PageTopBar title=\{section==='home'\?monthLabel:currentTitle\}/);
  assert.match(carousel,/onScroll=\{Animated.event/);
  assert.match(home,/comfortLevel\(props.metrics.get\(id\)\?\.margin/);assert.match(read('src/design/presentationProjection.ts'),/accountDailyBudget\(data,id,day/);assert.match(home,/ids.map\(id=>comfortLevel/);
  assert.match(visual,/if\(!levels.some\(Boolean\)\)return null/);assert.match(visual,/pointerEvents="none"/);assert.match(visual,/shown=level/);assert.doesNotMatch(visual,/setInterval|requestAnimationFrame/);

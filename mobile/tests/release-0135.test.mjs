@@ -4,11 +4,11 @@ import {readFileSync} from 'node:fs';
 import {ringSegments} from '../src/design/chartRing.ts';
 const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
 
-test('Accueil sans titre, mois du cycle dans la carte et autres pages avec titre seulement',()=>{
+test('Accueil titré avec le mois du cycle et sans doublon dans la carte',()=>{
  const src=read('JalonDeux.tsx'),home=src.slice(src.indexOf('function BudgetDonut(props'),src.indexOf('function DailyBudgetCard'));
  assert.doesNotMatch(src,/>ALFRED<|section==='home'&&<View style=\{s.header\}/);
- assert.match(src,/<PageTopBar title=\{section==='home'\?undefined:currentTitle\}/);
- assert.match(home,/<Card onLayout/);assert.match(home,/<CardTitle>\{monthLabel\}/);
+ assert.match(src,/<PageTopBar title=\{section==='home'\?monthLabel:currentTitle\}/);
+ assert.match(home,/<Card onLayout/);assert.doesNotMatch(home,/monthLabel|<CardTitle|paddingTop:/);assert.match(home,/<BudgetAtmosphere[^>]*\/>\s*\{scopes.length\?<AccountCarousel/);
  assert.match(src,/budgetHeaderMonth\(data,day,prefs.paydaySchedule,projection\)/);
  assert.equal((src.match(/<BudgetDonut /g)||[]).length,1);
 });

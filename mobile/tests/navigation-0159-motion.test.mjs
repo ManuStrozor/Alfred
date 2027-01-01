@@ -18,7 +18,7 @@ function seam(initialSystem=false){
  useEffect(fn,deps){const n=i++,current=state,last=current[n];if(different(last,deps)){effects.push(()=>{last?.cleanup?.();current[n]={deps,cleanup:fn()}});}},
  useLayoutEffect(fn,deps){React.useEffect(fn,deps);}};
  const Animated={View:'AnimatedView',ScrollView:'AnimatedScrollView',Value:class{constructor(v){this.v=v}stopAnimation(){calls.push('stopValue')}setValue(v){calls.push(['value',v]);this.v=v}interpolate(config){return config}},timing(_,config){calls.push(['timing',config]);return {start(){calls.push('start')},stop(){calls.push('stopAnimation')}}},event:()=>()=>{}};
- const rn={Animated,Easing:{out:fn=>fn,cubic:()=>{}},View:'View',ScrollView:'ScrollView',useWindowDimensions:()=>({fontScale:1}),AppState:{addEventListener:(name,fn)=>{assert.equal(name,'change');resumes.push(fn);return{remove(){resumes.splice(resumes.indexOf(fn),1)}}}},AccessibilityInfo:{isReduceMotionEnabled:async()=>system,addEventListener:(name,fn)=>{assert.equal(name,'reduceMotionChanged');events.push(fn);return{remove(){events.splice(events.indexOf(fn),1)}}}}};
+ const rn={Animated,Easing:{out:fn=>({kind:"out",curve:fn}),quad:"quad"},View:'View',ScrollView:'ScrollView',useWindowDimensions:()=>({fontScale:1}),AppState:{addEventListener:(name,fn)=>{assert.equal(name,'change');resumes.push(fn);return{remove(){resumes.splice(resumes.indexOf(fn),1)}}}},AccessibilityInfo:{isReduceMotionEnabled:async()=>system,addEventListener:(name,fn)=>{assert.equal(name,'reduceMotionChanged');events.push(fn);return{remove(){events.splice(events.indexOf(fn),1)}}}}};
  const load=(path,deps)=>{
   const code=ts.transpileModule(read(path),{compilerOptions:{jsx:ts.JsxEmit.React,module:ts.ModuleKind.CommonJS,esModuleInterop:true}}).outputText,module={exports:{}};
   new Function('require','exports','module','requestAnimationFrame','cancelAnimationFrame',code)(id=>deps[id]??assert.fail('unexpected import '+id),module.exports,module,fn=>{frames.set(++nextFrame,fn);return nextFrame},id=>frames.delete(id));
@@ -39,7 +39,7 @@ const child={type:'PullSurface',props:{},children:[]};
 const paint=(h,epoch,direction,reduceMotion=false)=>h.render(h.mod.PageTransition,{motion:{epoch,direction},reduceMotion,children:child});
 const surface=tree=>tree.children[0].children[0];
 const marker=tree=>surface(tree).children[1];
-const timing=h=>h.calls.filter(c=>c[0]==='timing'&&c[1].duration===350);
+const timing=h=>h.calls.filter(c=>c[0]==='timing'&&c[1].duration===500);
 
 test('incoming page waits for a new native layout and a frame, then animates one persistent content surface natively',()=>{
  const h=seam();let tree=paint(h,0,0);
@@ -50,7 +50,7 @@ test('incoming page waits for a new native layout and a frame, then animates one
  const mark=marker(tree);assert.equal(mark.props.key,1);assert.equal(mark.props.collapsable,false);assert.equal(mark.props.pointerEvents,'none');assert.equal(mark.props.accessible,false);assert.equal(mark.props.importantForAccessibility,'no-hide-descendants');assert.equal(mark.props.style.position,'absolute');
  assert.deepEqual(surface(tree).props.style.transform[0].translateX.outputRange,[16,0]);assert.deepEqual(surface(tree).props.style.opacity.outputRange,[.55,1]);
  mark.props.onLayout();assert.equal(timing(h).length,0);assert.equal(h.frames.size,1);
- h.flushFrame();const config=timing(h)[0][1];assert.equal(config.duration,350);assert.equal(config.useNativeDriver,true);assert.equal(config.isInteraction,false);assert.equal(config.toValue,1);
+ h.flushFrame();const config=timing(h)[0][1];assert.equal(config.duration,500);assert.deepEqual(config.easing,{kind:"out",curve:"quad"});assert.equal(config.useNativeDriver,true);assert.equal(config.isInteraction,false);assert.equal(config.toValue,1);
  paint(h,1,1);mark.props.onLayout();h.flushFrame();assert.equal(timing(h).length,1); // data/scroll re-render doesn't restart motion
 });
 test('real carousel defers page entrance until the selected slide body has actually been measured',()=>{

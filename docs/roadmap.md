@@ -18,6 +18,10 @@ Voir [état vérifié](etat-actuel.md) et [contrat](chatgpt.md).
 
 Demande groupée de 2 à 100 classements sur un instantané, sélection globale ou individuelle sur Android, transaction locale atomique et reçu compté. Le plugin reste unique et les autres modifications restent unitaires. Les services et la signature sont soumis à une autorisation distincte.
 
+## 0.16.3 — présentation (Go du 01/01/2027)
+
+Flou supérieur discret pleine largeur, marge basse suffisante, boutons et titre nets ; transition de page plus lente après disposition prête ; titre du mois du cycle Budget déplacé dans la barre supérieure (sans doublon ni espace réservé dans la carte) ; remplissage commun des pochettes, terminées en bas par défaut, tri modifiable et durable. Aucun changement de calcul, de protocole ou de service.
+
 ## Automatisations ultérieures (non Go)
 
 - Étudier la publication sur événement Android en arrière-plan au-delà des événements au premier plan du candidat 0.16.0 ; quotas, autorisation opt-in et visibilité des échecs, sans promettre de temps réel.

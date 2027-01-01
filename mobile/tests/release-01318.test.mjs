@@ -80,7 +80,7 @@ test('raccordement réel RN : dimensions extérieures et un seul offset natif po
  const j=read('JalonDeux.tsx'),c=read('src/design/AccountCarousel.tsx'),b=read('src/design/BudgetIndicators.tsx');
  const card=j.slice(j.indexOf('function BudgetDonut(props'),j.indexOf('function DailyBudgetCard'));
  assert.match(card,/<Card onLayout=\{e=>setCardWidth\(e.nativeEvent.layout.width\)\}/);
- assert.ok(card.indexOf('<BudgetAtmosphere')<card.indexOf('<CardTitle>'));
+ assert.doesNotMatch(card,/<CardTitle>/); // month now lives in the page header
  assert.ok(card.indexOf('<BudgetAtmosphere')<card.indexOf('<AccountCarousel'));
  assert.match(card,/cardWidth=\{cardWidth\}/);
  assert.match(card,/offset=\{offset\}/);assert.match(card,/motionOffset=\{offset\}/);

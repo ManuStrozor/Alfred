@@ -22,7 +22,7 @@ export type BudgetRhythm='day'|'week';
 export const rhythmDays=(unit:BudgetRhythm|undefined)=>unit==='week'?7:1;
 /** Rate for display only; never used in balance, weather or goal arithmetic. */
 export const rhythmRate=(daily:number,unit:BudgetRhythm|undefined)=>Math.floor(daily*rhythmDays(unit));
-import {validUiProfile,stableUi,type UiProfile} from '../design/uiProfile.ts';
+import {validUiProfile,readableUiProfile,stableUi,type UiProfile} from '../design/uiProfile.ts';
 export type BudgetPrefs=Partial<MatchingPrefs>&{uiProfile?:UiProfile;mainAccountId?:string;budgetRhythm?:BudgetRhythm;accountRhythms?:Record<string,BudgetRhythm>;weatherThresholds?:WeatherThresholds;accountComfortThresholds?:Record<string,ComfortThresholds>;dailyGoalEuros:number;forecastHorizonMonths:number;lightTheme?:boolean;hideAmounts?:boolean;hideNavLabels?:boolean;transLimit?:number;pocketRules?:Record<string,BudgetRule>;operationRules?:Record<string,BudgetRule>;hiddenAccountIds?:string[];duplicateSavingsIds?:string[];paydaySchedule?:PaydaySchedule};
 export function validPaydaySchedule(s:unknown):s is PaydaySchedule {
  const v=s as PaydaySchedule|null;return !!v&&typeof v.accountId==="string"&&!!v.accountId&&Number.isInteger(v.dayOfMonth)&&v.dayOfMonth>=1&&v.dayOfMonth<=31&&(v.linkedCreditId===undefined||typeof v.linkedCreditId==="string");
@@ -40,7 +40,7 @@ export function budgetPrefs(json:string|null):BudgetPrefs{
  if(validWeatherThresholds(x.weatherThresholds))v.weatherThresholds=x.weatherThresholds;
  if(x.accountComfortThresholds&&typeof x.accountComfortThresholds==='object'&&!Array.isArray(x.accountComfortThresholds))v.accountComfortThresholds=Object.fromEntries(Object.entries(x.accountComfortThresholds).filter(([id,t])=>id.length>0&&id.length<200&&validComfortThresholds(t))) as Record<string,ComfortThresholds>;
  if(typeof x.mainAccountId==='string'&&x.mainAccountId.length>0&&x.mainAccountId.length<200)v.mainAccountId=x.mainAccountId;
- if(validUiProfile(x.uiProfile))v.uiProfile=stableUi({uiProfile:x.uiProfile});
+ const ui=readableUiProfile(x.uiProfile);if(ui)v.uiProfile=stableUi({uiProfile:ui});
  if(typeof x.lightTheme==="boolean")v.lightTheme=x.lightTheme;
  if(typeof x.hideAmounts==="boolean")v.hideAmounts=x.hideAmounts;
  if(typeof x.hideNavLabels==="boolean")v.hideNavLabels=x.hideNavLabels;

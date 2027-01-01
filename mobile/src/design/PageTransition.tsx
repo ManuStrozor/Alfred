@@ -1,7 +1,7 @@
 import React,{createContext,useContext,useEffect,useLayoutEffect,useMemo,useRef,useState,type ReactNode} from 'react';
 import {AccessibilityInfo,Animated,AppState,Easing,View} from 'react-native';
 export type PageMotion={epoch:number;direction:-1|0|1};
-export const PAGE_TRANSITION_MS=350;
+export const PAGE_TRANSITION_MS=500;
 export const PAGE_TRANSITION_DISTANCE=16;
 /** Do not animate before the first system preference is known; system
  * accessibility settings override Alfred's local motion preference. */
@@ -53,7 +53,7 @@ export function PageTransition({motion,reduceMotion,children}:{motion:PageMotion
     frame=undefined;
     // A child can request layout again before this frame (e.g. new width).
     if(!active||!gate.ready())return;
-    animation=Animated.timing(progress,{toValue:1,duration:PAGE_TRANSITION_MS,easing:Easing.out(Easing.cubic),useNativeDriver:true,isInteraction:false});animation.start();
+    animation=Animated.timing(progress,{toValue:1,duration:PAGE_TRANSITION_MS,easing:Easing.out(Easing.quad),useNativeDriver:true,isInteraction:false});animation.start();
    });
   });
   return()=>{active=false;unsubscribe();if(frame!==undefined)cancelAnimationFrame(frame);animation?.stop();};
