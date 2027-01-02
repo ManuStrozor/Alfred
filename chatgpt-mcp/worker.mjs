@@ -47,29 +47,27 @@ function consentPage(handle,code,waiting=false,extra,site=false,appLaunch=false)
  const manual='<p>Dans Alfred Android, ouvre la connexion ChatGPT et copie le code ci-dessous pour vérifier puis approuver cette demande. Ne valide aucun code que tu n’as pas demandé.</p><p><code>'+escape(code)+'</code></p>'+(waiting?'<p>Autorisation du téléphone encore en attente.</p>':'<p>Ce code expire dans dix minutes.</p>')+form;
  if(!site||!appLaunch)return page(prompt+manual,200,extra);
  const link=ORIGIN+APP_PATH+'/authorize#code='+encodeURIComponent(code)+'&handle='+encodeURIComponent(handle);
- return page(prompt+'<p>Vérifie et autorise la connexion dans Alfred. Ne valide aucune demande que tu n’as pas lancée.</p>'+(waiting?'<p>Autorisation du téléphone encore en attente.</p>':'')+'<p><a '+(appLaunch?'id="open-alfred" ':'')+'rel="noreferrer" href="'+escape(link)+'">Ouvrir Alfred</a></p><details><summary>Autre méthode</summary>'+manual+'</details>'+(appLaunch?'<script src="/app/chatgpt/continue.js"></script>':''),200,extra,appLaunch);
+ // A real user gesture is required by some Android browsers. Never
+ // navigate to the fallback page automatically: keep the original link visible.
+ return page(prompt+'<p>Vérifie et autorise la connexion dans Alfred. Ne valide aucune demande que tu n’as pas lancée.</p>'+(waiting?'<p>Autorisation du téléphone encore en attente.</p>':'')+'<p><a id="open-alfred" rel="noreferrer" href="'+escape(link)+'">Ouvrir Alfred</a></p><details><summary>Autre méthode</summary>'+manual+'</details>',200,extra);
 }
+
 const continuationScript=`'use strict';
 {
- const open=document.getElementById('open-alfred');
- if(location.pathname==='/authorize'&&open){
-  // One best-effort attempt; browsers that require a gesture keep the actual link.
-  location.assign(open.href);
- }else{
-  const fragment=location.hash,hadQuery=!!location.search;
-  // Erase the fragment even on failure. Never move it into a query or a new URL.
-  try { history.replaceState(null,'',location.pathname); }
-  catch { throw new Error('Retour impossible.'); }
-  const match=/^#code=([A-Za-z0-9_-]{22})&handle=([A-Za-z0-9_-]{43})$/.exec(fragment);
-  const form=document.getElementById('continue');
-  if(match&&form&&!hadQuery){
-   form.elements.namedItem('phone_code').value=match[1];
-   form.elements.namedItem('handle').value=match[2];
-   if(location.pathname==='/app/chatgpt/continue')form.submit();
-   else if(location.pathname==='/app/chatgpt/authorize'){
-    document.getElementById('manual-code').textContent=match[1];
-    form.hidden=false;
-   }
+ const fragment=location.hash,hadQuery=!!location.search;
+ // Erase the fragment even on failure. Never move it into a query or a new URL.
+ try { history.replaceState(null,'',location.pathname); }
+ catch { throw new Error('Retour impossible.'); }
+ const match=/^#code=([A-Za-z0-9_-]{22})&handle=([A-Za-z0-9_-]{43})$/.exec(fragment);
+ const form=document.getElementById('continue');
+ if(match&&form&&!hadQuery){
+  form.elements.namedItem('phone_code').value=match[1];
+  form.elements.namedItem('handle').value=match[2];
+  if(location.pathname==='/app/chatgpt/continue')form.submit();
+  else if(location.pathname==='/app/chatgpt/authorize'){
+   document.getElementById('manual-code').textContent=match[1];
+   document.getElementById('manual-method').hidden=false;
+   form.hidden=false;
   }
  }
 }`;
@@ -80,7 +78,7 @@ function appPage(req,url){
  if(path==='/.well-known/assetlinks.json')return json(APP_LINKS,200,{'Cache-Control':'public, max-age=3600'});
  if(path===APP_PATH+'/continue.js')return new Response(continuationScript,{headers:{'Content-Type':'text/javascript; charset=utf-8','Cache-Control':'no-store','Content-Security-Policy':"default-src 'none'",'X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'}});
  if(path===APP_PATH+'/continue')return page('<p>Si la connexion ne se termine pas automatiquement, reviens dans ton navigateur initial et utilise « Autre méthode » pour continuer après approbation.</p><form id="continue" method="post" action="/authorize" hidden><input type="hidden" name="phone_code"><input type="hidden" name="handle"><input type="hidden" name="decision" value="continue"></form><script src="/app/chatgpt/continue.js"></script>',200,undefined,true);
- if(path===APP_PATH+'/authorize')return page('<p>Si Alfred ne s’est pas ouvert, utilise le code ci-dessous dans Alfred Android ou retourne à la page d’autorisation dans ton navigateur et utilise « Autre méthode ».</p><form id="continue" method="post" action="/authorize" hidden><p><code id="manual-code"></code></p><input type="hidden" name="phone_code"><input type="hidden" name="handle"><button name="decision" value="continue">Continuer après approbation</button> <button name="decision" value="cancel">Annuler</button></form><script src="/app/chatgpt/continue.js"></script>',200,undefined,true);
+ if(path===APP_PATH+'/authorize')return page('<p>Si Alfred ne s’est pas ouvert, reviens à la page précédente pour utiliser « Ouvrir Alfred ». Le code manuel reste disponible en secours.</p><details id="manual-method" hidden><summary>Autre méthode</summary><form id="continue" method="post" action="/authorize" hidden><p><code id="manual-code"></code></p><input type="hidden" name="phone_code"><input type="hidden" name="handle"><button name="decision" value="continue">Continuer après approbation</button> <button name="decision" value="cancel">Annuler</button></form></details><script src="/app/chatgpt/continue.js"></script>',200,undefined,true);
  return page('<p>Retourne dans Alfred pour vérifier l’état de la connexion ChatGPT.</p>');
 }
 const defaultHandler={async fetch(req,env){

@@ -104,14 +104,14 @@ test('real Workerd OAuth + phone approval + consolidated MCP + transferred relay
   // Execute the actual served script against inert synthetic DOM/location objects.
   // Never send real device credentials or simulate a provider other than Workerd.
   function runHandoff(path,fragment,{open=null,failErase=false,query=''}={}){
-   const fields={phone_code:{value:''},handle:{value:''}},manual={textContent:''},events=[];
+   const fields={phone_code:{value:''},handle:{value:''}},manual={textContent:''},method={hidden:true,open:false},events=[];
    const form={elements:{namedItem:n=>fields[n]},hidden:true,submit(){events.push('submit');}};
    const location={hash:fragment,pathname:path,search:query,assign(v){events.push(['assign',v]);}};
-   const document={getElementById:id=>({'open-alfred':open,continue:form,'manual-code':manual})[id]};
+   const document={getElementById:id=>({'open-alfred':open,continue:form,'manual-code':manual,'manual-method':method})[id]};
    const history={replaceState(_state,_title,uri){events.push(['erase',uri]);if(failErase)throw Error('erasure failed');location.hash='';location.search='';}};
    const execute=()=>runInNewContext(handoffScript,{location,document,history});
    if(failErase)assert.throws(execute,/Retour impossible/);else execute();
-   return {events,fields,manual,form};
+   return {events,fields,manual,method,form};
   }
   const syntheticFragment='#code='+'c'.repeat(22)+'&handle='+'h'.repeat(43);
   const resumedForm=runHandoff(appPath+'/continue',syntheticFragment);
@@ -120,7 +120,9 @@ test('real Workerd OAuth + phone approval + consolidated MCP + transferred relay
   assert.equal(resumedForm.fields.handle.value,'h'.repeat(43));
   const manual=runHandoff(appPath+'/authorize',syntheticFragment);
   assert.deepEqual(manual.events,[['erase',appPath+'/authorize']]);
-  assert.equal(manual.manual.textContent,'c'.repeat(22));assert.equal(manual.form.hidden,false);
+  assert.equal(manual.manual.textContent,'c'.repeat(22));assert.equal(manual.form.hidden,false);assert.equal(manual.method.hidden,false);assert.equal(manual.method.open,false);
+  const fallbackHtml=await(await fetch(appPath+'/authorize')).text();
+  assert.match(fallbackHtml,/<details id="manual-method" hidden><summary>Autre méthode<\/summary><form/);
   for(const malformed of ['',syntheticFragment+'&code=x',syntheticFragment+'&next=https://evil.example',syntheticFragment.replace('c','%63'),syntheticFragment.slice(0,-1),syntheticFragment.replace('&handle=','&handle=x#')]){
    const result=runHandoff(appPath+'/continue',malformed);
    assert.deepEqual(result.events,[['erase',appPath+'/continue']]);
@@ -128,7 +130,7 @@ test('real Workerd OAuth + phone approval + consolidated MCP + transferred relay
   }
   assert.deepEqual(runHandoff(appPath+'/continue',syntheticFragment,{failErase:true}).events,[['erase',appPath+'/continue']]);
   assert.deepEqual(runHandoff(appPath+'/continue',syntheticFragment,{query:'?x=1'}).events,[['erase',appPath+'/continue']]);
-  assert.deepEqual(runHandoff('/authorize','',{open:{href:base+appPath+'/authorize'+syntheticFragment}}).events,[['assign',base+appPath+'/authorize'+syntheticFragment]]);
+  assert.doesNotMatch(handoffScript,/location\.assign|location\.replace/);
 
   const unauth=await rpc('tools/list');assert.equal(unauth.status,401);const metadataURL=/resource_metadata="([^"]+)"/.exec(unauth.headers.get('WWW-Authenticate'))[1];
   assert.equal(metadataURL,base+'/.well-known/oauth-protected-resource/mcp');
@@ -335,7 +337,7 @@ test('real Workerd OAuth + phone approval + consolidated MCP + transferred relay
     formData={handle:appForm.fields.handle.value,phone_code:appForm.fields.phone_code.value,decision:'continue'};
    }else{assert.doesNotMatch(externalHtml,/Ouvrir Alfred|Autre méthode/);assert.match(externalHtml,/Continuer après approbation/);}
    assert.equal(externalHtml.includes('id="open-alfred"'),allowProposals);
-   assert.equal(externalHtml.includes('<script src="/app/chatgpt/continue.js">'),allowProposals);
+   assert.doesNotMatch(externalHtml,/<script|<meta[^>]+http-equiv/i);
    const post=(values,origin=base,cookie=externalJar.header)=>fetch('/authorize',{method:'POST',headers:{Origin:origin,'Content-Type':'application/x-www-form-urlencoded',Cookie:cookie,'CF-Connecting-IP':'198.51.100.10'},body:new URLSearchParams(values)});
    // GET handoff is inert and Continue before an explicit phone decision cannot grant.
    assert.equal((await fetch(appPath+'/continue')).status,200);
