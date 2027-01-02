@@ -1,7 +1,7 @@
 name: Alfred — signature de la version Android approuvée
 on:
   push:
-    branches: [android/alfred-release-signing]
+    branches: [alfred-signing]
     paths: ['signing/release-request.json']
 permissions:
   contents: read
