@@ -20,11 +20,6 @@ Maintenir une intégration responsable, tests synthétiques et contre-vérificat
 
 - Parcours visuel validé : démarrage dans Alfred, transfert HTTPS vérifié vers le téléphone, validation explicite, finalisation OAuth dans le navigateur d’origine, retour et vérification réelle. Code manuel en secours ; aucune architecture multi-utilisateur ni nouveau service. Retour 0.16.9 : rendre la finalisation robuste après retour au premier plan, bouton explicite si le navigateur bloque le retour automatique. Déploiements Site et signature Android séparément autorisés ; autres Workers inchangés.
 
-## Lot catalogue bancaire — Go reçu (0.16.13)
-
-- Grille sans mini-cartes, logos et noms complets de petite taille ; conserver le défilement fluide et toutes les banques. Aperçu sans mini-cartes validé.
-- iBanFirst : le fournisseur renvoie un logo belge pour l’établissement français ; autoriser les chemins de logos pays valides du fournisseur dans Bank et Android, sans relâcher les autres contrôles ni revenir aux images originales. Tests locaux réussis ; compilation officielle, autorisations distinctes de déploiement Bank et signature Android, puis vérification sur téléphone.
-
 ## Prochain lot — partage sélectif de l’instantané (non Go)
 
 - Inventaire de 11 familles du contrat réel : comptes et soldes, budget/rythme, pochettes/échéances, opérations, déplacements internes, dépenses/revenus prévus, prévisionnel, cycles/répartition, règles automatiques, salaire, rappels. Un interrupteur par famille, compteurs calculés sur la projection effectivement transmissible après limites, et aperçu du périmètre avant publication. Garder les réglages indépendants de période, libellés et épargne. Aperçu validé par le propriétaire ; développement non autorisé.
