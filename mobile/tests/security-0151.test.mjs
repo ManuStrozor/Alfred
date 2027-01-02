@@ -45,7 +45,7 @@ test('0.15.1: widget failures propagate and stale projection is guarded by persi
 
 test('0.15.1: published generic taxonomy stays identical at the Site read boundary',async()=>{
  const {operationCategoryGroups}=await import('../src/data/operationMatching.ts');
- const {richRead}=await import('../../chatgpt-relay/site-v5/worker/rich.js');
+ const {richRead}=await import('../../chatgpt-mcp/relay/contracts/worker/rich.js');
  const categories=operationCategoryGroups.flatMap(([,items])=>items);
  const p={comptes:[{ref:'C1'}],scope:{libelles:false},historique:{},operations:[...categories,'Personne fictive'].map((categorie,i)=>({ref:'O'+(i+1),compte:'C1',categorie}))};
  const first=richRead('consulter_operations',{offset:0},p,{}),second=richRead('consulter_operations',{offset:25},p,{});

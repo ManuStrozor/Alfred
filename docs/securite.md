@@ -1,6 +1,6 @@
 # Sécurité, permissions et confidentialité
 
-> [Connexion ChatGPT](chatgpt.md) : instantané v2 enrichi publié volontairement, scope choisi, noms/libellés optionnels, chiffré via le relais dédié `alfred-mcp-relay`, distinct du Worker bancaire ; propositions typées soumises à confirmation locale. Aucun identifiant bancaire ni secret bancaire transmis ; la passerelle Sites conserve seulement les grants OAuth chiffrés, pas les instantanés ; le MCP déchiffre en mémoire sous consentement. Le masquage interdit émission et approbation ; il ne révoque pas les publications déjà effectuées. Voir le contrat du connecteur pour sa rétention, sa révocation et les limites des demandes.
+> [Connexion ChatGPT](chatgpt.md) : instantané v2 enrichi publié volontairement, scope choisi, noms/libellés optionnels, chiffré dans le Durable Object d’Alfred MCP, distinct du Worker Alfred Bank ; propositions typées soumises à confirmation locale. Aucun identifiant bancaire ni secret bancaire transmis ; la passerelle Sites conserve seulement les grants OAuth chiffrés, pas les instantanés ; le MCP déchiffre en mémoire sous consentement. Le masquage interdit émission et approbation ; il ne révoque pas les publications déjà effectuées. Voir le contrat du connecteur pour sa rétention, sa révocation et les limites des demandes.
 
 **Sources :** [worker.mjs](../bank-worker/worker.mjs), [privateBank.ts](../mobile/src/data/privateBank.ts), [bankReturn.ts](../mobile/src/data/bankReturn.ts), [app.json](../mobile/app.json), [wrangler.toml](../bank-worker/wrangler.toml), [bank-worker/README.md](../bank-worker/README.md).
 
@@ -14,5 +14,5 @@
 
 Tests de sécurité via [worker.test.mjs](../bank-worker/tests/worker.test.mjs), [classification-metadata.test.mjs](../bank-worker/tests/classification-metadata.test.mjs), [activation_test.py](../bank-worker/tests/activation_test.py), [bank-return.test.mjs](../mobile/tests/bank-return.test.mjs). Aucun appel réel pendant tests ; développeur ne se connecte pas à la banque pour un test. Toute preuve de sécurité doit préciser si elle est statique, testée en runtime simulé ou vérifiée en production.
 
-## Consolidation 0.15.1 (candidate)
+## Garde-fous de maintenance
 Les limites réseau, l'incertitude des consentements et les reprises sans répétition aveugle sont décrites dans [Banques](banques.md). Le hachage de preuve complète, le reçu chiffré en attente, l'expiration et la redaction rétrocompatible sont décrits dans [Connexion ChatGPT](chatgpt.md). Le widget signale les échecs, invalide durablement ses projections et garde son récepteur non exporté ([widget](widget.md)). Le build CI n'a plus de droit d'écriture sur le dépôt : seul le job de publication du binaire contrôlé reçoit ce droit, après récupération et SHA vérifié ; les actions sont épinglées au commit. Aucun secret de signature, de déploiement ou bancaire dans les tests, ni modification du flux de signature protégé.

@@ -42,7 +42,7 @@ test('real Workerd OAuth + phone approval + consolidated MCP + transferred relay
  const bundle=(await build({entryPoints:[new URL('worker.mjs',root).pathname],bundle:true,format:'esm',platform:'browser',external:['cloudflare:workers'],write:false})).outputFiles[0].text;
  const bridgeBundle=(await build({stdin:{contents:"import {createBridge} from './sites-bridge/worker.mjs'; export default {fetch(req,env){return createBridge((url,init)=>env.MCP_TEST.fetch(new Request(url,init)),()=>Date.now()+Number(req.headers.get('x-synthetic-clock-offset')||0)).fetch(req,env)}};",resolveDir:root.pathname,sourcefile:'bridge-test.mjs'},bundle:true,format:'esm',platform:'browser',write:false})).outputFiles[0].text;
  const bridgeKek=random();
- const relayCode=await readFile(new URL('../../chatgpt-relay/worker.mjs',root),'utf8').catch(()=>readFile(new URL('../chatgpt-relay/worker.mjs',root),'utf8'));
+ const relayCode=await readFile(new URL('relay/worker.mjs',root),'utf8');
  const enrollmentCode=random(),enrollmentHash=(await digest(enrollmentCode)).toString('hex');
  const closedBindings={PAIR_KEK:kek,ALFRED_RELAY_SECRET:serviceSecret,CHATGPT_REDIRECT_URI:cb};
  let mf;

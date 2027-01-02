@@ -5,9 +5,8 @@ workers_dev = true
 preview_urls = false
 [observability]
 enabled = false
-# Existing namespace transfer, NOT a new namespace. Apply exactly once to
-# the existing destination Worker with its verified live DB/KV IDs. Never
-# create the destination class before the Cloudflare transfer.
+# Historical namespace transfer already applied in production. Preserve the
+# migration tag, class and existing namespace; do not recreate or replay it.
 [[durable_objects.bindings]]
 name = "RELAY"
 class_name = "EncryptedRelay"

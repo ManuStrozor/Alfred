@@ -4,7 +4,6 @@ on:
   pull_request:
     paths:
       - 'chatgpt-mcp/**'
-      - 'chatgpt-relay/**'
       - 'mobile/src/data/**'
       - 'mobile/src/domain/**'
       - 'mobile/src/design/ChatGptConnector.tsx'
@@ -22,7 +21,6 @@ on:
       - 'main'
     paths:
       - 'chatgpt-mcp/**'
-      - 'chatgpt-relay/**'
       - 'mobile/src/data/**'
       - 'mobile/src/domain/**'
       - 'mobile/src/design/ChatGptConnector.tsx'
@@ -52,6 +50,6 @@ jobs:
         working-directory: chatgpt-mcp
       - run: npm test
         working-directory: chatgpt-mcp
-      - run: ALFRED_RELAY_MODULE=file://$PWD/chatgpt-relay/worker.mjs node --test chatgpt-relay/site-v5/worker/*.test.js
-      - run: node --test chatgpt-relay/*.test.mjs
+      - run: ALFRED_RELAY_MODULE=file://$PWD/chatgpt-mcp/relay/worker.mjs node --test chatgpt-mcp/relay/contracts/worker/*.test.js
+      - run: node --test chatgpt-mcp/relay/*.test.mjs
       - run: node --test mobile/tests/sharing-0160.test.mjs mobile/tests/mcp-0160-client.test.mjs mobile/tests/chatgpt-*-0165.test.mjs

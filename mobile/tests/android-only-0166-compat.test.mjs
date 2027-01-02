@@ -7,8 +7,8 @@ import {richSnapshot,defaultRichScope} from '../src/data/chatGptRich.ts';
 import {budgetPrefs} from '../src/data/dailyBudget.ts';
 import {emptyData} from '../src/data/repositories.ts';
 import {nextPendingSnapshot} from '../src/data/bankPending.ts';
-import {validateRich} from '../../chatgpt-relay/site-v5/worker/rich.js';
-import {parisDay,validateSnapshot} from '../../chatgpt-relay/site-v5/worker/index.js';
+import {validateRich} from '../../chatgpt-mcp/relay/contracts/worker/rich.js';
+import {parisDay,validateSnapshot} from '../../chatgpt-mcp/relay/contracts/worker/index.js';
 
 test('a legacy pending keyword association preceding activation is deliberately not reconstructible: native proof mismatch requires republication, never an old automatic assignment',async()=>{
  const id='eb:synthetic',day='2027-01-02',now=new Date('2027-01-02T10:00:00Z'),reference='A'.repeat(43),observedAt='2027-01-02T09:00:00Z';
