@@ -12,7 +12,8 @@ Dernière vérification : **2 janvier 2027**. Cette fiche décrit uniquement la 
 
 - Tests 0.16.6 : 532 tests mobiles, typage, gestes JVM et 12 tests de compatibilité MCP ; [CI MCP](https://github.com/ManuStrozor/Alfred/actions/runs/53225050059) réussie. Sur téléphone, installation, rapprochement rétroactif et cohérence du disponible et du rythme confirmés.
 - Restent à confirmer sur téléphone : transitions avec/sans ombres, gestes de réorganisation et fermeture, première notification réelle d’échéance. Les tests synthétiques ne démontrent pas le rendu physique.
-- Échéanciers MCP et correction des instantanés au changement de jour préparés, mais **reportés** et non déployés. Ne pas publier ni signer le candidat complet abandonné (build 110). Reprendre uniquement après nouveau Go ; voir [feuille de route](roadmap.md).
+- Échéanciers MCP reportés ; ne pas publier ni signer le candidat complet abandonné (build 110).
+- **Candidat 0.16.7**, code 93 : [source](https://github.com/ManuStrozor/Alfred/commit/bb48973b1bda127bf2cf9725e78d94e77d703613), [build 112](https://github.com/ManuStrozor/Alfred/actions/runs/53235343644) et [CI MCP](https://github.com/ManuStrozor/Alfred/actions/runs/53235343634) réussis. APK non signée publiée, tag et SHA256 vérifiés ; 544 tests Android, 14 MCP, 43 banque et contrôles relais/Workerd/Java verts. Signature, déploiement fusionné du MCP et Site, puis installation et renommage bancaire encore soumis aux accords distincts ; rien n'est modifié en production. Voir [feuille de route](roadmap.md).
 
 ## Historique
 
