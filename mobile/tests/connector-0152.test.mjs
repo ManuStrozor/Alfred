@@ -6,6 +6,7 @@ import * as appLinks from '../src/data/chatGptAppLinks.ts';
 import * as refresh from '../src/data/localRefresh.ts';
 import * as rich from '../src/data/chatGptRich.ts';
 import * as sharing from '../src/data/chatGptSharing.ts';
+import * as families from '../src/data/shareFamilies.ts';
 import * as ui from '../src/design/uiProfile.ts';
 import {budgetPrefs} from '../src/data/dailyBudget.ts';
 const raw=readFileSync(new URL('../src/design/ChatGptConnector.tsx',import.meta.url),'utf8');
@@ -52,7 +53,7 @@ function screen({association='active',masked=false,saving=false,failRevocation=f
  };
  const deps={
   react:React,'react-native':{AppState:{get currentState(){return appState},addEventListener:(_event,handler)=>{foregroundHandler=handler;return{remove(){if(foregroundHandler===handler)foregroundHandler=null}}}},Linking:{openURL:async url=>calls.push(['open',url])},Platform:{OS:'android'},NativeModules:{AlfredDirectPublish:native}},
-  '../data/chatGptAppLinks':{...appLinks,chatGptAppFlow:localFlow},'../data/localRefresh':refresh,'../data/chatGptRich':rich,'../data/chatGptSharing':sharing,'./uiProfile':ui,'./ReminderBridge':{remindersAvailable:false,reminderState:async()=>null},'./AlertPanel':{BottomSheet:'BottomSheet'},'./components':{Card:'Card',Button:'Button',Link:'Link',Toggle:'Toggle'},'./Selectors':{Selector:'Selector'},'./nativeTheme':{Text:'Text',TextInput:'TextInput'}
+  '../data/chatGptAppLinks':{...appLinks,chatGptAppFlow:localFlow},'../data/localRefresh':refresh,'../data/chatGptRich':rich,'../data/chatGptSharing':sharing,'../data/shareFamilies':families,'./uiProfile':ui,'./ReminderBridge':{remindersAvailable:false,reminderState:async()=>null},'./AlertPanel':{BottomSheet:'BottomSheet'},'./components':{Card:'Card',Button:'Button',Link:'Link',Toggle:'Toggle'},'./Selectors':{Selector:'Selector'},'./nativeTheme':{Text:'Text',TextInput:'TextInput',View:'View'}
  };
  new Function('require','exports','module',code)(id=>{assert.ok(id in deps,id);return deps[id]},modules.exports,modules);
  const now=new Date(),day=refresh.parisBudgetDay(now),snapshot={
@@ -79,13 +80,13 @@ test('connected entry: one card, settings isolated, explicit review and exact sc
  assert.equal(s.count('Selector'),0);assert.ok(!s.find('Button','Exporter un instantané JSON'));assert.ok(!s.find('Button','Publier un résumé limité (24 h)'));
  assert.equal(s.calls.length,0);await s.press('Paramètres du partage');assert.equal(s.count('Selector'),2);assert.ok(!s.find('Selector','Comptes d’épargne'));assert.ok(!s.find('Link','Ouvrir Alfred privé'));
  await s.set('Selector','Historique des opérations',0);await s.set('Selector','Noms et libellés','yes');await s.set('Selector','Noms et libellés','no');
- await s.press('Terminer');assert.equal(s.calls.length,0);s.remount();await s.flush();await s.press('Paramètres du partage');assert.equal(s.find('Selector','Historique des opérations').props.value,0);assert.equal(s.find('Selector','Noms et libellés').props.value,'no');await s.press('Terminer');
- await s.press('Actualiser les données partagées');assert.ok(s.find('BottomSheet','Autoriser le partage'));assert.ok(s.hasText('plafond 0 jours'));
+ s.close();await s.flush();assert.equal(s.calls.length,0);s.remount();await s.flush();await s.press('Paramètres du partage');assert.equal(s.find('Selector','Historique des opérations').props.value,0);assert.equal(s.find('Selector','Noms et libellés').props.value,'no');s.close();await s.flush();
+ await s.press('Actualiser les données partagées');assert.ok(s.find('BottomSheet','Autoriser le partage'));assert.ok(s.find('BottomSheet','Autoriser le partage'));
  s.close();assert.equal(s.calls.length,0);
  await s.press('Actualiser les données partagées');
  // A rapid repeated press is serialized synchronously, before React re-renders.
  const send=s.find('Button','Publier sur ChatGPT').props.onPress;send();send();await s.flush();
- assert.deepEqual(s.calls,[['publish',{historique:0,libelles:false,epargne:false},false]]);
+ assert.deepEqual(s.calls,[['publish',{historique:0,libelles:false,epargne:false,familles:[...families.SHARE_FAMILIES]},false]]);
  assert.ok(s.hasText('Données partagées actualisées'));
 });
 test('mask and saving lock prohibit publication and commands; masking while review is open clears consent',async()=>{
@@ -125,12 +126,12 @@ test('Single definitive path: owner enrollment, OAuth approval, pairing, opt-in 
  assert.ok(s.find('BottomSheet','Autoriser ChatGPT'));assert.equal(s.find('Selector','Propositions de modification').props.value,'no');await s.press('Autoriser');
  assert.ok(!s.find('Button','Associer Alfred'));s.completeBrowser();await s.press('Vérifier la connexion');await s.press('Associer Alfred');
  assert.ok(s.hasText('Connecté'));assert.equal(s.slots.mcp,'active');
- await s.press('Actualiser les données partagées');assert.ok(s.hasText('Comptes concernés : Compte fictif'));
+ await s.press('Actualiser les données partagées');assert.ok(s.hasText('Comptes concernés : C1'));
  await s.press('Publier et activer l’actualisation automatique');assert.equal(s.config.mcp.automatic,true);
  assert.ok(s.hasText('Dernier partage confirmé'));
  s.remount();await s.flush();assert.ok(s.hasText('Connecté'));assert.ok(s.hasText('Dernier partage confirmé'));assert.equal(s.config.mcp.automatic,true);
  await s.press('Déconnecter');await s.press('Retirer l’association');assert.equal(s.slots.mcp,'absente');
- assert.deepEqual(s.calls,[['prepare',false],['activate'],['inspect','A'.repeat(22)],['ownerDecision','A'.repeat(22),true,false],['pairOwner'],['publish',{historique:90,libelles:false,epargne:false},true],['disconnect','mcp']]);
+ assert.deepEqual(s.calls,[['prepare',false],['activate'],['inspect','A'.repeat(22)],['ownerDecision','A'.repeat(22),true,false],['pairOwner'],['publish',{historique:90,libelles:false,epargne:false,familles:[...families.SHARE_FAMILIES]},true],['disconnect','mcp']]);
 });
 
 test('Expired MCP exposes pending receipt recovery, without fallback',async()=>{

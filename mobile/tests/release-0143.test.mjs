@@ -8,8 +8,8 @@ test('direct publication remains explicit, shares the canonical projection and r
  assert.match(ui,/direct\.publishScoped\(p.json,p.proof,approvedAccounts,automatic,service\)/);
  assert.doesNotMatch(ui,/publishChatGptSnapshot|selectService|alfred-demo-budget-mcp/);
  assert.doesNotMatch(ui,/label="Publier un résumé limité|label="Exporter un instantané JSON"/);
- assert.match(ui,/if\(locked\|\|masked\|\|association!=='active'\|\|inFlight.current\|\|!configLoaded\|\|!ownerReady\|\|!start\(true,true\)\)return/);
- assert.match(ui,/if\(!richReview\|\|reviewRef.current!==richReview\|\|!start\(true,true\)\)return/);
+ assert.match(ui,/if\(locked\|\|masked\|\|stale\|\|association!=='active'\|\|inFlight.current\|\|!configLoaded\|\|!ownerReady\|\|!start\(true,true\)\)return/);
+ assert.match(ui,/if\(!richReview\|\|reviewRef.current!==richReview\)return;[\s\S]*?if\(richReview.day!==parisBudgetDay\(\)\)[\s\S]*?if\(!start\(true,true\)\)return;/);
  assert.doesNotMatch(entry,/publishChatGptAccount|publishChatGptSnapshot/);assert.match(entry,/publishChatGptRich\(await lifecycle.current.refresh\(\),scope,service,accounts,automatic\)/);
  assert.match(ui,/label=\{config.automatic\?[^\n]*'Publier sur ChatGPT'\} disabled=\{locked\|\|masked\|\|!ownerReady\|\|association!=='active'\}/);
  assert.match(ui,/secureTextEntry autoCorrect=\{false\}/);

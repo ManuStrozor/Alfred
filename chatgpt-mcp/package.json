@@ -1,6 +1,6 @@
 {
   "name": "alfred-mcp",
-  "version": "0.16.8",
+  "version": "0.16.14",
   "description": "",
   "main": "worker.mjs",
   "scripts": {

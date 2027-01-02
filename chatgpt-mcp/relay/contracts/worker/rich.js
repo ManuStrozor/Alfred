@@ -14,6 +14,12 @@ function unique(rows,p,max,check){
  demand(Array.isArray(rows)&&rows.length<=max);
  const refs=new Set();for(const r of rows){demand(posRef(r?.ref,p)&&!refs.has(r.ref)&&check(r));refs.add(r.ref);}return refs;
 }
+// The optional family list is an authenticated v2 scope, not an MCP argument.
+// Its absence is the original all-families contract; [] means none shared.
+export const SHARED_FAMILIES=Object.freeze(['comptes','budget','pochettes','operations','deplacements','previsions','previsionnel','cycles','regles','paie','rappels']);
+const selective=p=>Object.hasOwn(p.scope,'familles');
+const shared=(p,key)=>!selective(p)||p.scope.familles.includes(key);
+const familyList=v=>Array.isArray(v)&&v.length<=SHARED_FAMILIES.length&&v.every((key,i)=>SHARED_FAMILIES.includes(key)&&(i===0||SHARED_FAMILIES.indexOf(v[i-1])<SHARED_FAMILIES.indexOf(key)));
 export const BATCH_CAPABILITY='batch_classification_v1', MAX_BATCH=100, MAX_MCP_BODY=65536, MAX_BATCH_CIPHERTEXT=60000;
 export class BatchProposalError extends Error {}
 export const proposalToolName=name=>name==='proposer_modification'||name==='proposer_modifications';
@@ -25,24 +31,44 @@ export function validateRich(p,{parisDay,validateSnapshot}){
  if(p&&Object.hasOwn(p,'analyse_version')){keys.push('analyse_version');demand(p.analyse_version===1&&Object.hasOwn(p,'enrichissement'));}
  if(p&&Object.hasOwn(p,'capabilities')){keys.push('capabilities');demand(Array.isArray(p.capabilities)&&p.capabilities.length===1&&p.capabilities[0]===BATCH_CAPABILITY);}
  demand(exact(p,keys)&&p.schema_version===2&&p.devise==='EUR'&&instant(p.genere_le)&&new Date(p.genere_le).toISOString()===p.genere_le&&date(p.jour_budget)&&parisDay(Date.parse(p.genere_le))===p.jour_budget);
- demand(exact(p.scope,['historique','libelles','epargne'])&&[0,30,90,365].includes(p.scope.historique)&&typeof p.scope.libelles==='boolean'&&typeof p.scope.epargne==='boolean');
- const datedBalances=p.analyse_version===1;
- const accounts=unique(p.comptes,'C',32,r=>exact(r,['ref','nom','type','hors_budget','solde_centimes','observe_le','budget'])&&text(r.nom)&&(p.scope.libelles||r.nom===r.ref)&&type.includes(r.type)&&typeof r.hors_budget==='boolean'&&optionalMoney(r.solde_centimes)&&(r.observe_le===null||instant(r.observe_le))&&(r.budget===null||(!r.hors_budget&&r.budget.genere_le===p.genere_le&&!!validateSnapshot(r.budget,Date.parse(p.genere_le))))&&(!datedBalances||((r.observe_le===null)===(r.solde_centimes===null)&&(r.observe_le===null?r.budget===null:Date.parse(r.observe_le)<=Date.parse(p.genere_le)))));
+ const scopeKeys=['historique','libelles','epargne'];
+ if(p.scope&&Object.hasOwn(p.scope,'familles'))scopeKeys.push('familles');
+ demand(exact(p.scope,scopeKeys)&&[0,30,90,365].includes(p.scope.historique)&&typeof p.scope.libelles==='boolean'&&typeof p.scope.epargne==='boolean'&&(!selective(p)||familyList(p.scope.familles)&&p.analyse_version===1&&Object.hasOwn(p,'enrichissement')));
+ const datedBalances=p.analyse_version===1,metadata=shared(p,'comptes'),budget=shared(p,'budget');
+ const accounts=unique(p.comptes,'C',32,r=>exact(r,['ref','nom','type','hors_budget','solde_centimes','observe_le','budget'])&&
+  (metadata?text(r.nom)&&(p.scope.libelles||r.nom===r.ref)&&type.includes(r.type)&&typeof r.hors_budget==='boolean'&&optionalMoney(r.solde_centimes)&&(r.observe_le===null||instant(r.observe_le))&&(!datedBalances||((r.observe_le===null)===(r.solde_centimes===null)&&(r.observe_le===null?r.budget===null:Date.parse(r.observe_le)<=Date.parse(p.genere_le)))):r.nom===r.ref&&r.type===null&&r.hors_budget===null&&r.solde_centimes===null&&r.observe_le===null)&&
+  (r.budget===null||budget&&!r.hors_budget&&r.budget.genere_le===p.genere_le&&(shared(p,'cycles')?Array.isArray(r.budget.repartition):r.budget.repartition===null)&&!!validateSnapshot(r.budget,Date.parse(p.genere_le),{allowMissingRepartition:!shared(p,'cycles')})));
+ if(selective(p))for(const key of ['pochettes','operations','deplacements','previsions','regles','cycles'])if(!shared(p,key))demand(Array.isArray(p[key])&&p[key].length===0);
+ if(!shared(p,'paie'))demand(p.paie===null);
  const pockets=unique(p.pochettes,'P',128,r=>exact(r,['ref','compte','nom','frequence','budget_centimes','regle','finance_centimes','depense_centimes','reste_centimes','cible_centimes','epargne_centimes'])&&accounts.has(r.compte)&&text(r.nom)&&(p.scope.libelles||r.nom===r.ref)&&['once','weekly','monthly','yearly','goal'].includes(r.frequence)&&rule(r.regle)&&[r.budget_centimes,r.finance_centimes,r.depense_centimes,r.reste_centimes,r.cible_centimes,r.epargne_centimes].every(optionalMoney));
  const plans=unique(p.previsions,'F',128,r=>exact(r,['ref','compte','nom','type','montant_centimes','debut','fin','intervalle_mois','mois_actifs','regle'])&&accounts.has(r.compte)&&text(r.nom)&&(p.scope.libelles||r.nom===r.ref)&&['income','expense'].includes(r.type)&&money(r.montant_centimes)&&date(r.debut)&&(r.fin===null||date(r.fin)&&r.fin>=r.debut)&&Number.isInteger(r.intervalle_mois)&&r.intervalle_mois>=1&&r.intervalle_mois<=24&&Array.isArray(r.mois_actifs)&&r.mois_actifs.length<=12&&r.mois_actifs.every(x=>Number.isInteger(x)&&x>=1&&x<=12)&&rule(r.regle));
  unique(p.regles,'R',128,r=>exact(r,['ref','compte','nom','pochette','categorie','regle','active'])&&accounts.has(r.compte)&&text(r.nom)&&(p.scope.libelles||r.nom===r.ref)&&(r.pochette===null||pockets.has(r.pochette))&&optionalText(r.categorie)&&rule(r.regle)&&typeof r.active==='boolean');
- unique(p.operations,'O',250,r=>exact(r,['ref','compte','date','montant_centimes','libelle','categorie','regle','statut','paie','historique_seul','ignoree','pochettes'])&&accounts.has(r.compte)&&date(r.date)&&r.date<=p.jour_budget&&money(r.montant_centimes)&&optionalText(r.libelle)&&(p.scope.libelles||r.libelle===null)&&optionalText(r.categorie)&&rule(r.regle)&&['pending','booked'].includes(r.statut)&&typeof r.paie==='boolean'&&typeof r.historique_seul==='boolean'&&typeof r.ignoree==='boolean'&&Array.isArray(r.pochettes)&&r.pochettes.length<=128&&r.pochettes.every(x=>exact(x,['ref','centimes'])&&pockets.has(x.ref)&&money(x.centimes)&&x.centimes>=0));
+ unique(p.operations,'O',250,r=>exact(r,['ref','compte','date','montant_centimes','libelle','categorie','regle','statut','paie','historique_seul','ignoree','pochettes'])&&accounts.has(r.compte)&&date(r.date)&&r.date<=p.jour_budget&&money(r.montant_centimes)&&optionalText(r.libelle)&&(p.scope.libelles||r.libelle===null)&&optionalText(r.categorie)&&rule(r.regle)&&['pending','booked'].includes(r.statut)&&(shared(p,'paie')?typeof r.paie==='boolean':r.paie===null)&&typeof r.historique_seul==='boolean'&&typeof r.ignoree==='boolean'&&Array.isArray(r.pochettes)&&r.pochettes.length<=128&&r.pochettes.every(x=>exact(x,['ref','centimes'])&&pockets.has(x.ref)&&money(x.centimes)&&x.centimes>=0));
  unique(p.deplacements,'T',100,r=>exact(r,['ref','source','destination','date','montant_centimes','libelle'])&&accounts.has(r.source)&&accounts.has(r.destination)&&r.source!==r.destination&&date(r.date)&&r.date<=p.jour_budget&&money(r.montant_centimes)&&r.montant_centimes>0&&optionalText(r.libelle)&&(p.scope.libelles||r.libelle===null));
  demand(Array.isArray(p.cycles)&&p.cycles.length<=(datedBalances?448:384)&&p.cycles.every(r=>exact(r,['compte','debut','fin_exclue','mois','estime','revenus_centimes','depenses_centimes','net_centimes','operations'])&&accounts.has(r.compte)&&date(r.debut)&&date(r.fin_exclue)&&r.fin_exclue>r.debut&&/^\d{4}-\d{2}$/.test(r.mois)&&typeof r.estime==='boolean'&&[r.revenus_centimes,r.depenses_centimes,r.net_centimes].every(money)&&r.net_centimes===r.revenus_centimes-r.depenses_centimes&&Number.isSafeInteger(r.operations)&&r.operations>=0));
  demand(p.paie===null||exact(p.paie,['compte','mensuel_centimes','jour'])&&accounts.has(p.paie.compte)&&money(p.paie.mensuel_centimes)&&(p.paie.jour===null||Number.isInteger(p.paie.jour)&&p.paie.jour>=1&&p.paie.jour<=31));
  const h=p.historique;demand(exact(h,['debut','total','transmis','tronque','deplacements_total','deplacements_transmis'])&&(h.debut===null||date(h.debut))&&Number.isSafeInteger(h.total)&&h.total>=0&&h.transmis===p.operations.length&&h.total>=h.transmis&&h.tronque===(h.total>h.transmis)&&Number.isSafeInteger(h.deplacements_total)&&h.deplacements_total>=h.deplacements_transmis&&h.deplacements_transmis===p.deplacements.length);
- demand(p.comptes.length>0&&(!p.scope.historique?p.operations.length===0&&p.deplacements.length===0&&p.cycles.length===0&&h.debut===null:p.operations.every(r=>r.date>=h.debut))&&(!p.scope.epargne?p.comptes.every(a=>!['regulated_savings','bank_savings'].includes(a.type)):true));
+ demand((selective(p)||p.comptes.length>0)&&(!p.scope.historique?p.operations.length===0&&p.deplacements.length===0&&p.cycles.length===0&&h.debut===null:p.operations.every(r=>r.date>=h.debut))&&(!p.scope.epargne?p.comptes.every(a=>!['regulated_savings','bank_savings'].includes(a.type)):true));
+ if(selective(p)){const cutoff=p.scope.historique?dayOffset(p.jour_budget,1-p.scope.historique):null;demand(h.debut===cutoff&&[...p.operations,...p.deplacements].every(r=>validHistoryDate(r.date,cutoff,p.jour_budget)));}
+ if(!shared(p,'operations'))demand(h.total===0&&h.transmis===0&&!h.tronque&&!Object.hasOwn(p,'capabilities'));
+ if(!shared(p,'deplacements'))demand(h.deplacements_total===0&&h.deplacements_transmis===0);
  if(Object.hasOwn(p,'enrichissement'))validateEnrichment(p,parisDay);
+ if(!metadata){
+  demand(p.comptes.every((a,i)=>a.ref==='C'+(i+1)));
+  // Each skeleton exists solely to resolve a shared reference or budget.
+  const required=new Set(p.comptes.filter(a=>a.budget!==null).map(a=>a.ref));
+  for(const rows of [p.pochettes,p.operations,p.previsions,p.regles,p.cycles,p.enrichissement?.previsionnel??[]])for(const r of rows)required.add(r.compte);
+  for(const r of p.deplacements){required.add(r.source);required.add(r.destination);}
+  if(p.paie!==null)required.add(p.paie.compte);
+  demand(required.size===accounts.size&&[...required].every(ref=>accounts.has(ref)));
+ }
  return p;
 }
 export const actionFields={creer_pochette:['name','cents','rule'],modifier_pochette:['cents','rule'],creer_objectif:['name','cents'],modifier_objectif:['cents'],classer_operation:['rule','category'],creer_regle:['rule','category'],creer_prevision:['name','cents','kind','date','rule'],modifier_prevision:['name','cents','kind','date','rule']};
+const actionFamilies={creer_pochette:['comptes','pochettes'],modifier_pochette:['pochettes'],creer_objectif:['comptes','pochettes'],modifier_objectif:['pochettes'],classer_operation:['operations'],creer_regle:['operations','regles'],creer_prevision:['comptes','previsions'],modifier_prevision:['previsions']};
 export function validateProposal(a,p){
  const fields=actionFields[a?.action];demand(fields&&exact(a,['action','target','publication',...fields])&&a.publication===p.genere_le,'Action non autorisée ou paramètres inattendus.');
+ demand(actionFamilies[a.action].every(key=>shared(p,key)),'Famille de données non partagée : action non autorisée.');
  if(fields.includes('name'))demand(text(a.name)&&a.name.trim().length>0,'Nom invalide.');
  if(fields.includes('cents'))demand(money(a.cents)&&a.cents>0&&a.cents<=100000000,'Montant invalide.');
  if(fields.includes('rule'))demand(rule(a.rule),'Règle invalide.');
@@ -133,11 +159,13 @@ function validForecastDetail(r,p,day,cutoff,end){
   (r.jour_mois===null||intRange(r.jour_mois,1,31))&&(r.indexation_bps===null||money(r.indexation_bps))&&
   boundedArray(r.occurrences,12,v=>exact(v,['date','montant_centimes','statut'])&&detailDate(v.date,cutoff??day)&&v.date<=end&&v.date>=p.debut&&(p.fin===null||v.date<=p.fin)&&money(v.montant_centimes)&&(p.type==='income'?v.montant_centimes>=0:v.montant_centimes<=0)&&(v.statut==='rapprochee'||v.statut==='attendue'&&v.date>=day||v.statut==='echue'&&v.date<day))&&orderedDates(r.occurrences)&&bool(r.occurrences_tronquees)&&(!r.occurrences_tronquees||r.occurrences.length===12);
 }
-function validAccountDetail(r,cutoff,day,account,datedBalances,parisDay,generated){
+function validAccountDetail(r,cutoff,day,account,datedBalances,parisDay,generated,p){
  const keys=['ref','budget_initial_centimes','rythme_initial_centimes','duree_cycle_jours','origine_rythme','solde_date','rapprochement','operations_a_verifier'];
  if(datedBalances)keys.push('solde_origine');
  if(!exact(r,keys))return false;
- if(datedBalances){
+ if(!shared(p,'budget')&&[r.budget_initial_centimes,r.rythme_initial_centimes,r.duree_cycle_jours,r.origine_rythme].some(x=>x!==null))return false;
+ if(!shared(p,'comptes')&&(r.solde_date!==null||datedBalances&&r.solde_origine!==null))return false;
+ if(datedBalances&&shared(p,'comptes')){
   const source=r.solde_origine;
   if(source===null){if(account.solde_centimes!==null||r.solde_date!==null||account.budget!==null||r.budget_initial_centimes!==null||r.duree_cycle_jours!==null)return false;}
   else if(account.solde_centimes===null||account.observe_le===null||!['bancaire','liquidites_confirmees','registre_local'].includes(source)||source==='bancaire'&&r.solde_date===null||source==='registre_local'&&(r.solde_date!==null||account.observe_le!==generated)||source==='liquidites_confirmees'&&(account.type!=='checking'||account.hors_budget))return false;
@@ -147,8 +175,7 @@ function validAccountDetail(r,cutoff,day,account,datedBalances,parisDay,generate
  return optionalMoney(r.budget_initial_centimes)&&optionalPositive(r.rythme_initial_centimes)&&(r.duree_cycle_jours===null||intRange(r.duree_cycle_jours,1,366))&&(r.origine_rythme===null||['received','linked','estimated'].includes(r.origine_rythme))&&
   (r.budget_initial_centimes===null?r.origine_rythme===null&&r.rythme_initial_centimes===null:r.origine_rythme!==null&&r.duree_cycle_jours!==null&&(r.budget_initial_centimes>0?r.rythme_initial_centimes===Math.round(r.budget_initial_centimes/r.duree_cycle_jours):r.rythme_initial_centimes===null))&&
   (r.solde_date===null||date(r.solde_date)&&r.solde_date<=day)&&
-  (gap===null||exact(gap,['du','au','manquants','ambigus','ecartes'])&&validHistoryDate(gap.du,cutoff,day)&&validHistoryDate(gap.au,cutoff,day)&&gap.du<=gap.au&&[gap.manquants,gap.ambigus,gap.ecartes].every(count))&&
-  count(r.operations_a_verifier)&&(cutoff!==null||r.operations_a_verifier===0);
+  (shared(p,'operations')?(gap===null||exact(gap,['du','au','manquants','ambigus','ecartes'])&&validHistoryDate(gap.du,cutoff,day)&&validHistoryDate(gap.au,cutoff,day)&&gap.du<=gap.au&&[gap.manquants,gap.ambigus,gap.ecartes].every(count))&&count(r.operations_a_verifier)&&(cutoff!==null||r.operations_a_verifier===0):gap===null&&r.operations_a_verifier===null);
 }
 function validCycleDetail(r,base,cutoff,day,labels){
  if(!exact(r,['compte','debut','fin_exclue','debut_couverture','partiel','categories','regles']))return false;
@@ -178,15 +205,17 @@ function validHistoryDetails(r,p,cutoff,day){
 function validateEnrichment(p,parisDay){
  const e=p.enrichissement,day=p.jour_budget,labels=p.scope.libelles,cutoff=p.scope.historique?dayOffset(day,1-p.scope.historique):null,end=futureHorizon(day);
  demand(exact(e,['pochettes','previsions','comptes','cycles','regles','previsionnel','historique','rappels']));
+ if(!shared(p,'previsionnel'))demand(Array.isArray(e.previsionnel)&&e.previsionnel.length===0);
+ if(!shared(p,'rappels'))demand(e.rappels===null);
  demand(p.historique.debut===cutoff&&[...p.operations,...p.deplacements].every(r=>validHistoryDate(r.date,cutoff,day)));
  demand(keyedDetails(e.pochettes,p.pochettes,128,(r,x)=>validPocketDetail(r,x,day,end,labels)));
  demand(keyedDetails(e.previsions,p.previsions,128,(r,x)=>validForecastDetail(r,x,day,cutoff,end)));
  const datedBalances=p.analyse_version===1;
- demand(keyedDetails(e.comptes,p.comptes,32,(r,a)=>validAccountDetail(r,cutoff,day,a,datedBalances,parisDay,p.genere_le))&&(!datedBalances||e.comptes.length===p.comptes.length));
- demand(keyedDetails(e.regles,p.regles,128,r=>exact(r,['ref','critere','debut','conflits'])&&['label','mandate'].includes(r.critere)&&date(r.debut)&&count(r.conflits)&&(cutoff!==null||r.conflits===0)));
+ demand(keyedDetails(e.comptes,p.comptes,32,(r,a)=>validAccountDetail(r,cutoff,day,a,datedBalances,parisDay,p.genere_le,p))&&(!datedBalances&&!selective(p)||e.comptes.length===p.comptes.length));
+ demand(keyedDetails(e.regles,p.regles,128,r=>exact(r,['ref','critere','debut','conflits'])&&['label','mandate'].includes(r.critere)&&date(r.debut)&&(shared(p,'operations')?count(r.conflits)&&(cutoff!==null||r.conflits===0):r.conflits===null)));
  const cycles=new Map(p.cycles.map(r=>[cycleKey(r),r])),accounts=new Set(p.comptes.filter(a=>!a.hors_budget).map(a=>a.ref));
  demand(cycles.size===p.cycles.length&&(cutoff!==null||Array.isArray(e.cycles)&&e.cycles.length===0)&&boundedArray(e.cycles,datedBalances?448:384,r=>validCycleDetail(r,cycles,cutoff,day,labels))&&distinctBy(e.cycles,cycleKey));
- demand(boundedArray(e.previsionnel,224,r=>validOutlook(r,accounts,day))&&distinctBy(e.previsionnel,cycleKey));
+ demand(boundedArray(e.previsionnel,224,r=>validOutlook(r,accounts,day)&&(shared(p,'budget')||r.debut>day))&&distinctBy(e.previsionnel,cycleKey));
  for(const a of accounts)demand(e.previsionnel.filter(r=>r.compte===a).length<=7);
  demand(validHistoryDetails(e.historique,p,cutoff,day));
  demand(e.rappels===null||exact(e.rappels,['actifs','autorises','sains','delai_jours'])&&[e.rappels.actifs,e.rappels.autorises,e.rappels.sains].every(bool)&&[1,3,7].includes(e.rappels.delai_jours));
@@ -222,11 +251,77 @@ function withDetails(row,section,p){
  return {...row,details};
 }
 function richHistory(p){return p.enrichissement?{...p.historique,...p.enrichissement.historique}:p.historique;}
+// Do not expose wire placeholders as financial facts. The explicit scope (and
+// a status map for combined tools) remains present even when no rows are shared.
+function selectiveHistory(p){
+ const h=richHistory(p),ops=shared(p,'operations'),moves=shared(p,'deplacements');
+ if(!ops&&!moves)return undefined;
+ return Object.fromEntries(Object.entries(h).filter(([key])=>ops||!['total','transmis','tronque'].includes(key)).filter(([key])=>moves||!['deplacements_total','deplacements_transmis'].includes(key)));
+}
+function selectiveAccount(a,p,donut=false){
+ const metadata=shared(p,'comptes'),budget=shared(p,'budget'),ops=shared(p,'operations');
+ const row={ref:a.ref,nom:metadata?redactAccount(a).nom:a.ref};
+ if(metadata){
+  if(!donut)Object.assign(row,{type:a.type,hors_budget:a.hors_budget,solde_centimes:a.solde_centimes});
+  if(!donut||p.analyse_version===1)row.observe_le=a.observe_le;
+ }
+ if(budget){if(a.budget===null||shared(p,'cycles'))row.budget=a.budget;else{const {repartition,...totals}=a.budget;row.budget=totals;}}
+ const result=withDetails(row,'comptes',p),details=result.details;
+ if(details){
+  if(!metadata){delete details.solde_date;delete details.solde_origine;}
+  if(!budget)for(const key of ['budget_initial_centimes','rythme_initial_centimes','duree_cycle_jours','origine_rythme'])delete details[key];
+  if(!ops){delete details.rapprochement;delete details.operations_a_verifier;}
+  if(Object.keys(details).length===0)delete result.details;
+ }
+ return result;
+}
+function selectiveRows(row,key,p,maskedAliases){
+ const result=withDetails(redactCategory(row,p.scope,maskedAliases),key,p);
+ // Remove only hidden fields from a fresh row; never mutate the authenticated
+ // operation, which is also used to authorize proposals.
+ if(key==='operations'){
+  const out={...result};
+  if(!shared(p,'pochettes'))delete out.pochettes;
+  if(!shared(p,'paie'))delete out.paie;
+  return out;
+ }
+ if(key==='regles'&&!shared(p,'pochettes')){const {pochette,...other}=result;return other;}
+ return result;
+}
+function selectiveRead(name,args,p,meta,budgetMeta,maskedAliases){
+ const partages=Object.fromEntries(SHARED_FAMILIES.map(key=>[key,shared(p,key)])),base={...meta,scope:p.scope,partages};
+ if(['consulter_budget_importe','expliquer_donut_importe'].includes(name)&&exact(args,[])){
+  const donut=name==='expliquer_donut_importe',enabled=partages.budget&&(!donut||partages.cycles),history=selectiveHistory(p);
+  const result={...base,...(partages.comptes?{message_fraicheur:budgetMeta.message_fraicheur}:{}),partage:enabled};
+  // Account rows are included only if their published account/budget/quality
+  // group belongs in this combined read; bare cross-reference placeholders
+  // for unrelated families do not become an account listing.
+  if(partages.comptes||partages.budget||!donut&&partages.operations)result.comptes=p.comptes.map(a=>selectiveAccount(a,p,donut));
+  if(donut){result.message=enabled?'Répartition calculée dans Alfred à la publication, pas une estimation du jour.':partages.budget?'Répartition non partagée.':'Budget non partagé.';return result;}
+  if(partages.paie)result.paie=p.paie;
+  if(history!==undefined)result.historique=history;
+  if(partages.previsionnel&&p.enrichissement)result.previsionnel=p.enrichissement.previsionnel;
+  if(partages.rappels&&p.enrichissement)result.rappels=p.enrichissement.rappels;
+  if(!enabled)result.message='Budget non partagé.';
+  return result;
+ }
+ demand(readTools.includes(name)&&Object.keys(args).every(k=>['offset','compte'].includes(k))&&(args.offset===undefined||Number.isInteger(args.offset)&&args.offset>=0)&&(args.compte===undefined||posRef(args.compte,'C')),'Outil ou arguments non reconnus.');
+ const key={consulter_operations:'operations',consulter_deplacements:'deplacements',consulter_pochettes:'pochettes',consulter_previsions:'previsions',consulter_regles:'regles',consulter_cycles:'cycles'}[name];
+ if(!partages[key])return {...base,section:key,partage:false,total:null,message:'Non partagé.'};
+ demand(args.compte===undefined||p.comptes.some(a=>a.ref===args.compte),'Outil ou arguments non reconnus.');
+ const rows=p[key].filter(r=>args.compte===undefined||(r.compte===args.compte||key==='deplacements'&&(r.source===args.compte||r.destination===args.compte))),offset=args.offset??0;
+ return {...base,section:key,partage:true,total:rows.length,offset,suivant:offset+25<rows.length?offset+25:null,donnees:rows.slice(offset,offset+25).map(r=>{
+  const value=selectiveRows(r,key,p,maskedAliases);
+  if(key==='regles'&&!partages.operations&&value.details)delete value.details.conflits;
+  return value;
+ }),...(key==='operations'?{historique:selectiveHistory(p)}:{})};
+}
 export function richRead(name,args,p,meta,{maskedAliases=false}={}){
  // A fresh publication does not certify fresh bank data. These same local
  // calculations can use a bank observation preceding the publication's day.
  const datedBalances=p.analyse_version===1;
  const budgetMeta=datedBalances?{...meta,message_fraicheur:'Calcul local daté de la publication, sur les derniers soldes connus. Vérifie observe_le (date de lecture ou calcul du compte manuel) et details.solde_date (date bancaire, inconnue si null). details.solde_origine=liquidites_confirmees : nature non précisée par la banque, inclusion confirmée par le propriétaire dans Alfred. Une publication récente ne signifie pas une lecture bancaire récente.'}:meta;
+ if(selective(p))return selectiveRead(name,args,p,meta,budgetMeta,maskedAliases);
  if(name==='consulter_budget_importe'&&exact(args,[]))return {...budgetMeta,comptes:p.comptes.map(a=>withDetails(redactAccount(a),'comptes',p)),paie:p.paie,scope:p.scope,historique:richHistory(p),...(p.enrichissement?{previsionnel:p.enrichissement.previsionnel,rappels:p.enrichissement.rappels}:{})};
  if(name==='expliquer_donut_importe'&&exact(args,[]))return {...budgetMeta,comptes:p.comptes.map(a=>withDetails({ref:a.ref,nom:redactAccount(a).nom,...(datedBalances?{observe_le:a.observe_le}:{}),budget:a.budget},'comptes',p)),message:datedBalances?'Répartition calculée sur le dernier solde connu, pas une mesure en temps réel.':'Répartition calculée dans Alfred à la publication, pas une estimation du jour.'};
  demand(readTools.includes(name)&&Object.keys(args).every(k=>['offset','compte'].includes(k))&&(args.offset===undefined||Number.isInteger(args.offset)&&args.offset>=0)&&(args.compte===undefined||p.comptes.some(a=>a.ref===args.compte)),'Outil ou arguments non reconnus.');

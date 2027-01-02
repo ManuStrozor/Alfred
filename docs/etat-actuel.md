@@ -9,6 +9,10 @@ Dernière vérification : **2 janvier 2027**. Cette fiche décrit la production 
 - **Alfred MCP** : stockage chiffré intégré au service ; ancien relais retiré. MCP et passerelle privée mis à jour pour le parcours 0.16.8, sans nouveau service. Build Cloudflare réussi, liens Android vérifiés en HTTP 200, publication Site réussie ; correctif du premier bouton déployé, passerelle 0.16.9 publiée avec retour explicite. L’ancienne connexion doit être renouvelée ; validation sur téléphone en attente. Les droits de proposition dépendent du consentement sur le téléphone.
 - **Livraison Workers** : dépôt unique, branches `alfred-bank` et `alfred-mcp` dédiées pour chaque Worker et builds d’aperçu désactivés. Tout push de production requiert le Go explicite du propriétaire. La branche `main` est l'intégration commune ; `alfred-signing` est dédiée au workflow de signature sous approbation protégée.
 
+## Candidat en préparation
+
+- **0.16.14** (code 100) : partage sélectif de 11 familles, aperçu final et compteurs après limites, conservation des préférences, distinction partagé/non partagé et autorisations de proposition vérifiées dans Android et MCP. 597 tests Android, 20 MCP, 44 Bank, 4 activation et 29 contrats historiques (1 ancien test ignoré) réussis. 2 048 combinaisons synthétiques de familles et 96 anciens documents comparés octet pour octet ; typage vert. Compilation officielle en attente ; déploiement MCP puis signature Android soumis à accords distincts. Bank et Site inchangés.
+
 ## Vérifié et à confirmer
 
 - 586 tests Android, 44 Bank, 16 MCP et 4 activation réussis ; typage vert. [Compilation #120](https://github.com/ManuStrozor/Alfred/actions/runs/53341714530), [MCP CI #31](https://github.com/ManuStrozor/Alfred/actions/runs/53341714458) et [signature #80](https://github.com/ManuStrozor/Alfred/actions/runs/53342852173) vérifiées, y compris contrats serveur, Java et intégrité.

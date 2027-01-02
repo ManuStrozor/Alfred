@@ -292,10 +292,30 @@ public final class AlfredDirectPackage implements ReactPackage {
   private static String autoKey(DirectTransport t){return "sharing_auto_"+t.id;}
   private static String shareStatusKey(DirectTransport t){return "sharing_status_"+t.id;}
   private static String autoRetryKey(DirectTransport t){return "sharing_retry_after_"+t.id;}
+  private static final List<String> SHARE_FAMILIES=Arrays.asList("comptes","budget","pochettes","operations","deplacements","previsions","previsionnel","cycles","regles","paie","rappels");
+  /** Absence is the unchanged historical scope. Explicit selection (even all
+   * families or none) is a distinct grant, not a normalization of legacy. */
   private static JSONObject checkedScope(JSONObject s) throws Exception {
-   int history=s.getInt("historique");
-   if(s.length()!=3||!Arrays.asList(0,30,90,365).contains(history)||!(s.get("historique") instanceof Integer)||!(s.get("libelles") instanceof Boolean)||!(s.get("epargne") instanceof Boolean))throw new IllegalArgumentException();
-   return new JSONObject().put("historique",history).put("libelles",s.getBoolean("libelles")).put("epargne",s.getBoolean("epargne"));
+   int history=s.getInt("historique");boolean explicit=s.has("familles");
+   if(s.length()!=(explicit?4:3)||!Arrays.asList(0,30,90,365).contains(history)||!(s.get("historique") instanceof Integer)||!(s.get("libelles") instanceof Boolean)||!(s.get("epargne") instanceof Boolean))throw new IllegalArgumentException();
+   JSONObject result=new JSONObject().put("historique",history).put("libelles",s.getBoolean("libelles")).put("epargne",s.getBoolean("epargne"));
+   if(explicit){
+    JSONArray families=s.getJSONArray("familles"),validated=new JSONArray();int previous=-1;
+    if(families.length()>SHARE_FAMILIES.size())throw new IllegalArgumentException();
+    for(int i=0;i<families.length();i++){
+     Object family=families.get(i);if(!(family instanceof String))throw new IllegalArgumentException();
+     int index=SHARE_FAMILIES.indexOf(family);
+     if(index<=previous)throw new IllegalArgumentException();
+     previous=index;validated.put(family);
+    }
+    result.put("familles",validated);
+   }
+   return result;
+  }
+  /** Keep original published JSON order for outstanding proposal proofs. The
+   * checked copy is used for equality/consent, never replaces this record. */
+  private static JSONObject publishedScope(JSONObject data) throws Exception {
+   JSONObject scope=data.getJSONObject("rich_scope");checkedScope(scope);return scope;
   }
   private JSONObject shareScope(DirectTransport t) throws Exception {
    String raw=prefs.getString(scopeKey(t),null);
@@ -314,7 +334,7 @@ public final class AlfredDirectPackage implements ReactPackage {
   private JSONObject shareConfiguration(DirectTransport t,JSONObject data) throws Exception {
    return new JSONObject().put("scope",shareScope(t)).put("automatic",autoGranted(t,data))
     .put("lastPublished",data!=null&&data.optLong("rich_generation")>0?data.getLong("rich_generation"):JSONObject.NULL)
-    .put("publishedScope",data!=null&&data.optJSONObject("rich_scope")!=null?data.getJSONObject("rich_scope"):JSONObject.NULL)
+    .put("publishedScope",data!=null&&data.has("rich_scope")?publishedScope(data):JSONObject.NULL)
     .put("status",prefs.getString(shareStatusKey(t),"off"));
   }
   @ReactMethod public void sharingConfiguration(String expected,Promise promise){perform(promise,()->{
@@ -379,8 +399,20 @@ public final class AlfredDirectPackage implements ReactPackage {
    if(r.length()!=4||!(r.get("actifs") instanceof Boolean)||!(r.get("autorises") instanceof Boolean)||!(r.get("sains") instanceof Boolean)||!(r.get("delai_jours") instanceof Integer)||!Arrays.asList(1,3,7).contains(r.getInt("delai_jours")))throw new IllegalArgumentException();
    return r;
   }
+  /** A selective publication is only the new enriched analysis form. A
+   * disabled reminders family must not retain a previous reminder object. */
+  private static void checkSelectiveContext(JSONObject scope,boolean enriched,int analysis,Object reminders) throws Exception {
+   JSONObject checked=checkedScope(scope);
+   if(!checked.has("familles"))return;
+   if(!enriched||analysis!=1)throw new IllegalArgumentException();
+   JSONArray families=checked.getJSONArray("familles");boolean enabled=false;
+   for(int i=0;i<families.length();i++)if("rappels".equals(families.get(i)))enabled=true;
+   if(!enabled&&reminders!=JSONObject.NULL)throw new IllegalArgumentException();
+  }
   private static Object snapshotReminders(JSONObject snapshot) throws Exception {
-   return snapshot.has("enrichissement")?checkedReminders(snapshot.getJSONObject("enrichissement").get("rappels")):JSONObject.NULL;
+   Object reminders=snapshot.has("enrichissement")?checkedReminders(snapshot.getJSONObject("enrichissement").get("rappels")):JSONObject.NULL;
+   checkSelectiveContext(snapshot.getJSONObject("scope"),snapshot.has("enrichissement"),analysisVersion(snapshot),reminders);
+   return reminders;
   }
   private static int analysisVersion(JSONObject snapshot) throws Exception {
    if(!snapshot.has("analyse_version"))return 0;
@@ -388,7 +420,9 @@ public final class AlfredDirectPackage implements ReactPackage {
    return 1;
   }
   private static Object publishedReminders(JSONObject data) throws Exception {
-   return data.optBoolean("rich_enriched",false)?checkedReminders(data.get("rich_reminders")):JSONObject.NULL;
+   Object reminders=data.optBoolean("rich_enriched",false)?checkedReminders(data.get("rich_reminders")):JSONObject.NULL;
+   checkSelectiveContext(publishedScope(data),data.optBoolean("rich_enriched",false),data.optInt("rich_analysis_version",0),reminders);
+   return reminders;
   }
   private static boolean sameReminders(Object a,Object b) throws Exception {
    if(a==JSONObject.NULL||b==JSONObject.NULL)return a==b;
@@ -589,7 +623,7 @@ public final class AlfredDirectPackage implements ReactPackage {
     boolean batch="classer_operations".equals(cmd.optString("action"));JSONArray items=cmd.optJSONArray("items");
     if(batch!=(count!=0)||batch&&(items==null||items.length()!=count))throw new IllegalArgumentException();
     if(batch){data.put("reviewed_batch_id",id).put("reviewed_batch_count",count).put("reviewed_batch_digest",batchDigest(c));saveAssociation(data);}
-    promise.resolve(new JSONObject().put("command",cmd).put("scope",data.getJSONObject("rich_scope")).put("batchCapable",data.optBoolean("rich_batch_capable",false)).put("enriched",data.optBoolean("rich_enriched",false)).put("reminders",publishedReminders(data)).put("analysisVersion",data.optInt("rich_analysis_version",0)).toString());
+    promise.resolve(new JSONObject().put("command",cmd).put("scope",publishedScope(data)).put("batchCapable",data.optBoolean("rich_batch_capable",false)).put("enriched",data.optBoolean("rich_enriched",false)).put("reminders",publishedReminders(data)).put("analysisVersion",data.optInt("rich_analysis_version",0)).toString());
    }finally{Arrays.fill(key,(byte)0);if(raw!=null)Arrays.fill(raw,(byte)0);}
   });}
   @ReactMethod public void validateCommand(String id,double generation,String document,String proof,boolean commit,String expected,Promise promise){perform(promise,()->{
