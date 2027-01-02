@@ -1,0 +1,71 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {MemoryAlfredRepository} from '../src/data/repositories.ts';
+import {createTestAccount} from '../src/data/reservation.ts';
+import {saveEnvelope} from '../src/data/envelopes.ts';
+import {saveGoal} from '../src/data/goals.ts';
+import {createBudgetProjection,pendingTransaction} from '../src/data/bankPending.ts';
+import {budgetDistribution} from '../src/data/budgetDistribution.ts';
+import {budgetDebitParts} from '../src/data/budgetDebit.ts';
+import {matchesOperationClassification,unclassifiedDebitIds} from '../src/design/releveClassification.ts';
+import {operationList} from '../src/design/operationList.ts';
+const day='2027-01-03',since='2026-12-01';
+const row=(accountId,id,overrides={})=>({id,accountId,label:id,date:day,amountCents:-1000,pocketAssignments:[],status:'booked',source:'bank',...overrides});
+const asg=(pocketId,amountCents=1000)=>({pocketId,amountCents});
+async function fixture(){
+ const repo=new MemoryAlfredRepository(),id=await createTestAccount(repo,'Principal',100000,since),excluded=await createTestAccount(repo,'Hors budget',100000,since),savings=await createTestAccount(repo,'Épargne',100000,since),stale=await createTestAccount(repo,'En attente périmées',100000,since);
+ await repo.setSalary({accountId:id,monthlyCents:100000});
+ await saveEnvelope(repo,id,{id:'food',name:'Courses',budget:10000,frequency:'monthly',words:[]},day,true);
+ await saveEnvelope(repo,id,{id:'unknown',name:'Sans règle',budget:10000,frequency:'monthly',words:[]},day,true);
+ await saveGoal(repo,id,{id:'goal',name:'Objectif',target:100000,saved:0,step:10000,words:[]},day,true);
+ const d=await repo.loadAll(),schedule={accountId:id,dayOfMonth:25,linkedCreditId:'salary'},prefs={pocketRules:{food:'Besoins'},operationRules:{explicit:'Envies',explicitOverPocket:'Dette',zeroPart:'Besoins'},paydaySchedule:schedule};
+ d.accounts=d.accounts.map(a=>a.id===excluded?{...a,excludedFromBudget:true}:a.id===savings?{...a,type:'bank_savings'}:a);
+ const internal=row(id,'ignored');
+ d.transactions=[...d.transactions,row(id,'plain',{categoryId:'Transport'}),row(id,'partial',{pocketAssignments:[asg('food',600)]}),row(id,'unknownPocket',{pocketAssignments:[asg('unknown')]}),row(id,'full',{pocketAssignments:[asg('food')]}),row(id,'explicit'),row(id,'explicitOverPocket',{pocketAssignments:[asg('unknown')]}),row(id,'goal',{pocketAssignments:[{...asg('goal'),goalTransfer:true}]}),row(id,'zeroPart',{pocketAssignments:[asg('unknown',0),asg('food')]}),row(id,'linked',{forecastOccurrenceId:'flow-expense@'+day}),row(id,'transfer',{forecastOccurrenceId:'transfer-internal@'+day}),row(id,'history'),internal,row(id,'salary',{amountCents:100000,payConfirmed:true}),row(id,'credit',{amountCents:300}),row(id,'legacyPending',{status:'pending'}),row(id,'older',{date:'2026-12-02'}),row(id,'future',{date:'2027-01-05'}),row(excluded,'excluded'),row(savings,'savings')];
+ d.bankInternalMovements=[internal];d.bankHistoryOnlyIds=['history'];
+ d.recurring=[...d.recurring,{id:'flow-expense',accountId:id,label:'Prévision test',kind:'expense',amountCents:-1000,budgetRule:'Besoins',startDate:day,endDate:day,intervalMonths:1},{id:'transfer-internal',fromAccountId:id,toAccountId:excluded,kind:'transfer',amountCents:1000,label:'Interne',startDate:day,endDate:day,intervalMonths:1}];
+ const when=day+'T12:00:00Z';
+ const pending=(ch,label,cents=-1000)=>({reference:ch.repeat(43),date:day,cents,label,metadata:{}});
+ d.bankPending={[id]:{rows:[pending('U','Pending sans règle'),pending('C','Pending classée'),pending('I','Transfert ignoré'),pending('P','Crédit attente',1000)],observedAt:when,checkedAt:when,status:'complete',edits:{['r:'+'C'.repeat(43)]:{direction:'out',seenAt:when,classification:{budgetRule:'Envies',category:null,pocketId:null}},['r:'+'I'.repeat(43)]:{direction:'out',seenAt:when,decision:'exclude'}}},[stale]:{rows:[pending('S','Pending périmée')],observedAt:when,checkedAt:when,status:'unavailable',reason:'unavailable'}};
+ const project=createBudgetProjection(d,day,{schedule,excludeUnavailable:true});return {d,id,prefs,project};
+}
+test('À classer partage les parts positives du donut, prévision, règle explicite, pochette et objectif',async()=>{
+ const {d,id,prefs,project}=await fixture(),selected=unclassifiedDebitIds(d,project,prefs);
+ const byLabel=Object.fromEntries(project.pending.map(r=>[r.label,r.id]));
+ assert.deepEqual([...selected].sort(),['plain','partial','unknownPocket','older',byLabel['Pending sans règle']].sort());
+ const before=structuredClone(d),result=budgetDistribution(d,day,prefs.pocketRules,prefs.operationRules,prefs.paydaySchedule,id,project),details=result.ruleDetails['À classer'];
+ const fromDonut=new Map();for(const slice of details)for(const part of slice.parts.filter(p=>p.kind==='operation'))fromDonut.set(part.id.slice('operation:'.length),(fromDonut.get(part.id.slice('operation:'.length))??0)+part.amount);
+ assert.deepEqual([...fromDonut.keys()].sort(),[...selected].filter(x=>x!=='older').sort());
+ assert.equal(fromDonut.get('partial'),400);assert.equal(fromDonut.get('plain'),1000);assert.equal(fromDonut.get('unknownPocket'),1000);
+ assert.deepEqual(d,before,'classification and donut are read-only');
+});
+test('parts : aucune part zéro ne rend une dépense à classer, excédent non assigné et objectif prioritaire',async()=>{
+ const {d,id,prefs}=await fixture(),pockets=new Map(d.pockets.map(p=>[p.id,p]));
+ const parts=t=>budgetDebitParts(d,t,pockets,prefs.pocketRules,prefs.operationRules);
+ assert.deepEqual(parts(row(id,'zero',{pocketAssignments:[asg('unknown',0),asg('food',1500)]})),[{amount:1000,rule:'Besoins',pocketId:'food'}]);
+ assert.deepEqual(parts(row(id,'partial',{pocketAssignments:[asg('food',600)]})),[{amount:600,rule:'Besoins',pocketId:'food'},{amount:400,rule:'À classer'}]);
+ assert.deepEqual(parts(row(id,'explicitOverPocket',{pocketAssignments:[asg('goal',500),asg('unknown',200)]})),[{amount:500,rule:'Épargne',pocketId:'goal'},{amount:200,rule:'Dette',pocketId:'unknown'},{amount:300,rule:'Dette'}]);
+});
+test('Sans catégorie reste indépendant et À classer respecte compte, période, type et recherche du relevé',async()=>{
+ const {d,prefs,project,id}=await fixture(),ids=unclassifiedDebitIds(d,project,prefs),all=[...project.booked,...project.pending.filter(p=>!p.ignored).map(pendingTransaction)],matches=(t,state)=>matchesOperationClassification(t,state,ids);
+ assert.equal(matches(all.find(t=>t.id==='plain'),'unclassified'),true);assert.equal(matches(all.find(t=>t.id==='plain'),'no-category'),false);
+ assert.equal(matches(all.find(t=>t.id==='full'),'unclassified'),false);assert.equal(matches(all.find(t=>t.id==='full'),'no-category'),true);
+ assert.equal(matches({...all[0],categoryId:'  '},'no-category'),true);assert.equal(matches(all[0],'all'),true);
+ const filtered=operationList(all,id,'debits','',{},day).filter(t=>matches(t,'unclassified'));
+ assert.equal(filtered.length,4);assert.ok(filtered.every(t=>t.date===day&&t.accountId===id&&t.amountCents<0));
+ assert.deepEqual(operationList(all,id,'credits','',{},day).filter(t=>matches(t,'unclassified')),[]);
+ assert.deepEqual(operationList(all,id,'all','transport',{},day).filter(t=>matches(t,'unclassified')).map(t=>t.id),['plain']);
+});
+test('entrée Android : chips de classement, indicateur actif, réinitialisation et pagination existants',()=>{
+ const source=readFileSync(new URL('../JalonDeux.tsx',import.meta.url),'utf8'),history=source.slice(source.indexOf('function History(props:'),source.indexOf('function PayPeriod('));
+ assert.match(history,/useState<OperationClassification>\('all'\)/);
+ assert.match(history,/\['all','Tout'\],\['unclassified','À classer'\],\['no-category','Sans catégorie'\]/);
+ assert.match(history,/unclassifiedDebitIds\(data,props.projection,props.prefs\)/);
+ assert.match(history,/matchesOperationClassification\(t,classification,unclassifiedIds\)/);
+ assert.match(history,/filterActive=\{filters\|\|mode!=='all'\|\|classification!=='all'/);
+ assert.match(history,/setClassification\(id\);reset\(\)/);
+ assert.match(history,/if\(id==='ignored'\)setClassification\('all'\)/);
+ assert.match(history,/label="Réinitialiser"[^\n]*setClassification\('all'\)/);
+ assert.match(history,/txs=\{txs.slice\(0,limit\)\}/);
+});

@@ -45,7 +45,7 @@ test('one automatic rules menu route contains the two synchronized cards, existi
  assert.match(section,/AccountCard title="Classement automatique" \{\.\.\.accountProps\}.*<AutomaticMatching key=\{id\}/);
  assert.match(section,/AccountCard title="Déplacements internes" \{\.\.\.accountProps\}.*<BankRules key=\{row.account.id\}/);
  assert.match(src,/MatchingPage \{\.\.\.props\} part="rules"/);assert.match(src,/MatchingPage \{\.\.\.props\} part=\{panel\}/);
- assert.match(src,/Créer un rapprochement/);assert.match(src,/Récurrences repérées/);assert.match(src,/Conserver le classement actuel/);assert.match(src,/Ajouter un filtre/);
+ assert.match(src,/Créer une règle automatique/);assert.match(src,/Récurrences repérées/);assert.match(src,/Conserver le classement actuel/);assert.match(src,/Ajouter un filtre/);
  assert.match(src,/const accountProps=\{rows,selected:scope,sync:pageSync,onPick:chooseScope\}/);
 });
 test('scoped operation warning reaches direct common bottom sheet, with explicit account and reversible ignored observations',()=>{

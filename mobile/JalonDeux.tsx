@@ -50,10 +50,11 @@ import {extras,saveCashflow,setCashflowBudgetRule,eraseCashflow,stopCashflow,lin
 import {generateOccurrences} from './src/domain/forecast';
 import * as NavigationBar from 'expo-navigation-bar';
 import {accountDailyBudget,accountRhythm,saveAccountRhythmSource,accountComfortThresholds,saveAccountComfortThresholds,budgetRules,budgetPrefs,saveBudgetPrefs,saveSalaryConfiguration,pocketRulePreferences,confirmLinkedSalary,previewSalaryAssociation,paydayExpenseBoundary,eligibleSalaryCredit,estimatedPayday,rhythmRate,type BudgetRhythm,type BudgetPrefs,type PaydaySchedule,type BudgetRule} from './src/data/dailyBudget';
-import {groupedCategories,isMatchable,matcherFrom,matchingCandidates,matcherApplicable,validCategory,type OperationMatcher} from './src/data/operationMatching';
+import {groupedCategories,isMatchable,mandateEvidence,matcherFrom,matchingCandidates,matcherApplicable,validCategory,type OperationMatcher} from './src/data/operationMatching';
 import {DEFAULT_WEATHER_THRESHOLDS,type WeatherThresholds} from './src/domain/budget';
 import {estimatePurchase} from './src/data/expenseEstimate';
 import {sections,operationList,historyStart, type Section,type OperationMode} from './src/design/operationList';
+import {matchesOperationClassification,unclassifiedDebitIds,type OperationClassification} from './src/design/releveClassification';
 import {movementFields,validCustomRule,customCandidates,isBankMovementCandidate,type CustomMovementRule} from './src/data/customMovementRules';
 import {LiveBankPanel,type BankRefreshHandle} from './LiveBankPanel';
 import {LiveRepository,openLiveRepository,recoverLiveRepository,discardLiveRepository} from './src/data/liveBank';
@@ -74,9 +75,10 @@ import { euroPortfolio, monthlyBudgetPortfolio, isSavingsAccount, reservationVie
 import { newId } from './src/data/repositories';
 import { charges, matchCharge } from './src/data/reconciliation';
 import type { BudgetFrequency, Pocket, Transaction, RecurringForecast, ForecastOccurrence } from './src/domain/types';
-import { rhythm, suggestions, envelopeFigures, saveEnvelope, resolveEnvelope, recordMatched } from './src/data/envelopes';
+import { rhythm, suggestions, envelopeFigures, saveEnvelope, previewEnvelopeImpact, resolveEnvelope, recordMatched, type EnvelopeForm } from './src/data/envelopes';
 import type { Choice } from './src/data/envelopes';
-import { goalProgress,saveTransferGoal } from './src/data/goals';
+import { goalProgress,saveTransferGoal,previewTransferGoalImpact } from './src/data/goals';
+import type {PocketImpact} from './src/data/envelopeDraft';
 import { inferFundsMonth } from './src/domain/period';
 import {cyclePages,budgetHeaderMonth,type CyclePage} from './src/design/cyclePresentation';
 import { monthKeyOf, addMonths, monthEnd,addDays,dateInMonth } from './src/domain/dates';
@@ -160,9 +162,8 @@ function PocketForm({row,data,day,save,saving,pocket,close,prefs,remove,name,pro
   const rules=words??suggestions(name).join(', '), amount=commitment?(pocket?.budgetCents??commitment.rates[0]!.amountCents):removingCommitment?(pocket?.budgetCents??previous.funded):readCents(budget);
   const commitmentAmount=commitment?commitmentRate(commitment,day):null;
   const savedCommitmentAnnual=pocket?.commitment?.frequency==='yearly';
-  const proposed:Pocket={id:key.current,name,color,icon,accountId:row.account.id,budgetFrequency:frequency,budgetCents:amount??0,schedule:dated&&ready?{rule,since:pocket?.schedule?.rule===rule?pocket.schedule.since:day}:undefined};
-  const proposedFuture=commitment||removingCommitment?0:protectedFuture(data,proposed,day,projection),oldFuture=pocket&&!commitment&&!removingCommitment?protectedFuture(data,pocket,day,projection):0;
-  const free=amount===null||commitment||removingCommitment?null:row.view.unallocatedCents+Math.max(0,previous.left)+oldFuture-Math.max(0,frequency==='yearly'?previous.left:amount-previous.spent)-proposedFuture;
+  const form=useMemo<EnvelopeForm|null>(()=>amount===null||!name.trim()||!ready?null:{id:key.current,name,budget:amount,frequency:commitment?.frequency??frequency,calendarRule:dated?rule:undefined,words:rules.split(','),icon,color,commitment:contractChanged?commitment:undefined},[amount,name,ready,commitment,frequency,dated,rule,rules,icon,color,contractChanged]);
+  const impact=useMemo(()=>previewEnvelopeImpact(data,row.account.id,form,day,!pocket,prefs.paydaySchedule),[data,row.account.id,form,day,!!pocket,prefs.paydaySchedule]);
   return <View style={{gap:12}}>
     <View style={{gap:4}}>{commitment||removingCommitment?<View style={{gap:2,alignItems:'center'}}><Text style={{fontSize:38,fontWeight:'700',textAlign:'center'}}>{pocket?formatEUR(previous.funded):'—'}</Text><Text style={s.muted}>{pocket?(savedCommitmentAnnual||pocket.budgetFrequency==='yearly')?'Objectif annuel':'Réservé':'Réserve à calculer à l’enregistrement'}</Text>{commitment&&<Text>Tarif actuel : {commitmentAmount===null?(commitment.endDate&&commitment.endDate<day?'Terminé':'Non commencé'):formatEUR(commitmentAmount)}</Text>}</View>:<InlineAmount label={frequency==='yearly'?'Objectif annuel':'Réservé'} value={budget} set={setBudget} saving={saving} summary/>}{pocket&&(contractChanged||(!commitment&&!removingCommitment&&(amount!==previous.funded||frequency!==pocket.budgetFrequency||(dated&&rule!==pocket.schedule?.rule))))&&<Text style={[s.muted,{textAlign:'center'}]}>Situation enregistrée</Text>}{pocket?<PocketDetails pocket={pocket} {...{row,data,day,save,saving,prefs,projection}}/>:commitment?null:<><Progress amount={0} total={amount??0}/><PocketSummaryLine label={frequency==='yearly'?'Mis de côté':'Restant'} cents={frequency==='yearly'?0:amount??0}/></>}</View><Appearance icon={icon} color={color} setIcon={setIcon} setColor={setColor} saving={saving}/>
     <RulePicker value={budgetRule} set={setBudgetRule} saving={saving}/>
@@ -178,9 +179,9 @@ function PocketForm({row,data,day,save,saving,pocket,close,prefs,remove,name,pro
     <CommitmentSettings value={commitment} original={pocket?.commitment} budget={budget} frequency={frequency==='weekly'||frequency==='yearly'?frequency:'monthly'} day={day} saving={saving} set={setCommitment}/>
     {removingCommitment&&<Text style={s.muted}>Le budget précédent sera rétabli à l’enregistrement.</Text>}
     <Field label="Mots à reconnaître (séparés par des virgules)" placeholder="Ex. Free, Freebox" value={rules} set={setWords}/>
-    {free!==null&&free<0&&<Text accessibilityRole="alert" style={s.warn}>Disponible après : {formatEUR(free)}. </Text>}
-    <Button label="Enregistrer la pochette" disabled={saving||amount===null||!name.trim()||!ready} onPress={async()=>{
-      if(amount!==null&&await save(async r=>saveEnvelope(r,row.account.id,{id:key.current,name,budget:amount,frequency:commitment?.frequency??frequency,calendarRule:dated?rule:undefined,words:rules.split(','),icon,color,commitment:contractChanged?commitment:undefined},day,!pocket,pocketRulePreferences(await r.getPreferencesJson(),key.current,budgetRule)),'Pochette enregistrée. Aucun débit.'))close();
+    <PocketImpactPreview impact={impact}/>
+    <Button label="Enregistrer la pochette" disabled={saving||form===null} onPress={async()=>{
+      if(form!==null&&await save(async r=>saveEnvelope(r,row.account.id,form,day,!pocket,pocketRulePreferences(await r.getPreferencesJson(),key.current,budgetRule)),'Pochette enregistrée. Aucun débit.'))close();
     }}/>{remove&&<Button label="Supprimer la pochette" destructive disabled={saving} onPress={remove}/>}</View>;
 }
 function GoalForm({row,data,day,save,saving,pocket,close,prefs,remove,name,projection}:{pocket?:Pocket;close:()=>void;prefs:BudgetPrefs;remove?:()=>void;name:string}&Shared){
@@ -189,14 +190,20 @@ function GoalForm({row,data,day,save,saving,pocket,close,prefs,remove,name,proje
  const [icon,setIcon]=useState<PocketSymbol>(pocket?pocketSymbol(pocket):'pig'),[color,setColor]=useState(pocket?pocketColor(pocket):pocketPalette[0]);
  const [words,setWords]=useState((pocket?.merchantPatterns??[]).join(', '));
  const t=readCents(target);
+ const form=useMemo(()=>!t||!name.trim()?null:{id:key.current,name,target:t,words:words.split(','),icon,color},[t,name,words,icon,color]);
+ const impact=useMemo(()=>previewTransferGoalImpact(data,row.account.id,form,day,!pocket,prefs.paydaySchedule),[data,row.account.id,form,day,!!pocket,prefs.paydaySchedule]);
  return <View style={{gap:12}}>
   <View style={{gap:4}}><InlineAmount label="Somme à atteindre" value={target} set={setTarget} saving={saving} summary/>{pocket&&t!==pocket.targetCents&&<Text style={[s.muted,{textAlign:'center'}]}>Situation enregistrée</Text>}{pocket?<PocketDetails pocket={pocket} {...{row,data,day,save,saving,prefs,projection}}/>:<><Progress amount={0} total={t??0}/><PocketSummaryLine label="Restant à constituer" cents={t??0}/></>}</View>
   <Appearance icon={icon} color={color} setIcon={setIcon} setColor={setColor} saving={saving}/>
   <Field label="Mots à reconnaître (facultatif)" placeholder="Ex. Virement épargne" value={words} set={setWords}/>
-  <Button label="Enregistrer l’objectif" disabled={saving||!name.trim()||!t} onPress={async()=>{
-   if(t&&await save(async r=>saveTransferGoal(r,row.account.id,{id:key.current,name,target:t,words:words.split(','),icon,color},day,!pocket,pocketRulePreferences(await r.getPreferencesJson(),key.current,'Épargne')),'Objectif enregistré. Aucun mouvement bancaire.'))close();
+  <PocketImpactPreview impact={impact}/>
+  <Button label="Enregistrer l’objectif" disabled={saving||form===null} onPress={async()=>{
+   if(form!==null&&await save(async r=>saveTransferGoal(r,row.account.id,form,day,!pocket,pocketRulePreferences(await r.getPreferencesJson(),key.current,'Épargne')),'Objectif enregistré. Aucun mouvement bancaire.'))close();
   }}/>{remove&&<Button label="Supprimer la pochette" destructive disabled={saving} onPress={remove}/>}
  </View>;
+}
+function PocketImpactPreview({impact}:{impact:PocketImpact|null}){
+ return <View style={{gap:6}}><Text style={s.label}>Reste disponible après enregistrement</Text>{impact===null?<Text style={s.muted}>Indisponible</Text>:<View style={[s.row,{paddingVertical:0,gap:12,flexWrap:'wrap'}]}><View style={{flexDirection:'row',alignItems:'center',gap:12}}><Text style={s.muted}>{formatEUR(impact.before)}</Text><Text style={s.muted}>→</Text></View><Text accessibilityRole={impact.after<0?'alert':undefined} style={[s.amount,impact.after<0&&{color:'#f87171'}]}>{formatEUR(impact.after)}</Text></View>}</View>;
 }
 function RulePicker({value,set,saving}:{value:BudgetRule|undefined;set:(v:BudgetRule|undefined)=>void;saving:boolean}){return <Selector label="Règle budgétaire" value={value} choices={[undefined,...budgetRules].map(rule=>({value:rule,label:rule??'Aucune'}))} set={set} disabled={saving}/>;}
 function PocketSummaryLine({label,cents}:{label:string;cents:number}){return <View style={[s.row,{paddingVertical:4,marginVertical:0}]}><Text style={s.label}>{label}</Text><Text style={[s.amount,cents<0&&{color:'#f87171'}]}>{formatEUR(cents)}</Text></View>;}
@@ -441,23 +448,23 @@ function MatcherEditor({example,existing,row,data,day,prefs,save,saving,close,ex
  const ruleId=useRef(existing?.id??newId('matcher')),current=operationData(data,day);
  const [pocket,setPocket]=useState<Choice>(existing?existing.pocketId:example?.pocketAssignments[0]?.pocketId??null);
  const [rule,setRule]=useState<BudgetRule|undefined>(existing?.budgetRule??(example?(pendingDisplay(data).find(p=>p.id===example.id)?.budgetRule??prefs.operationRules?.[example.id]):undefined));
- const [category,setCategory]=useState(existing?.category??example?.categoryId??''),[test,setTest]=useState(false),[apply,setApply]=useState(!existing&&!!example&&isMatchable(current,example));
+ const [category,setCategory]=useState(existing?.category??example?.categoryId??''),[showMatches,setShowMatches]=useState(false),[matchLimit,setMatchLimit]=useState(15),[apply,setApply]=useState(!existing&&!!example&&isMatchable(current,example));
  const goalSelected=row.view.pockets.some(p=>p.id===pocket&&p.budgetFrequency==='goal'),effectiveRule=goalSelected?'Épargne':rule;
  let draft:OperationMatcher|undefined;
  try{if(pocket!=='auto')draft=existing?{...existing,pocketId:pocket,budgetRule:effectiveRule,category:category.trim()||undefined}:example?matcherFrom(current,example,ruleId.current,day,pocket,effectiveRule,category.trim()||undefined):undefined;}catch{}
+ const criterion=existing?.criterion??(example&&mandateEvidence(current,example)?'mandate':'label');
  const matching=draft?current.transactions.filter(t=>matchingCandidates(current,t,[{...draft!,enabled:true}],true).length):[];
- return <FormPanel title={existing?'Modifier un rapprochement':'Nouveau rapprochement'} close={close} saving={saving}><List>
- <Text style={s.heading}>{existing?.label??example?.label}</Text><Text style={s.muted}>{row.account.name} · {draft?.criterion==='mandate'?'Mandat SEPA reconnu':'Libellé exact normalisé'}</Text>
- {example&&<Text style={s.amount}>{formatEUR(example.amountCents)} · {frenchDate(example.date)}</Text>}
- <Text style={s.label}>Pochette</Text><PocketSelect row={row} saving={saving} choice={pocket} set={setPocket}/>
- {!goalSelected&&<><Text style={s.label}>Règle budgétaire</Text><View style={s.chips}>{[undefined,...budgetRules].map(r=><Radio key={r??'none'} label={r??'Automatique'} selected={r===rule} disabled={saving} run={()=>setRule(r)}/>)}</View></>}
+ return <FormPanel title={existing?'Modifier la règle automatique':'Nouvelle règle automatique'} close={close} saving={saving}><List>
+ <View style={{gap:4}}><Text style={s.heading}>{existing?.label??example?.label}</Text><View style={s.row}><Text style={[s.muted,{flex:1}]}>{row.account.name}{example?' · '+frenchDate(example.date):''}</Text>{example&&<Text style={s.amount}>{formatEUR(example.amountCents)}</Text>}</View></View>
+ <View style={{gap:4}}><Text style={s.label}>Reconnaître</Text><Text>{criterion==='mandate'?'Même mandat SEPA · même compte':'Même libellé · même compte'}</Text><Text style={s.muted}>Le montant peut varier. Les conflits restent à vérifier.</Text>{criterion==='mandate'&&<Text style={s.muted}>Même libellé sans mandat confirmé : à vérifier.</Text>}</View>
+ <Selector<Choice> label="Pochette" value={pocket} choices={[{value:null,label:'Sans pochette'},...row.view.pockets.map(p=>({value:p.id,label:p.name}))]} set={setPocket} disabled={saving}/>
+ {!goalSelected&&<><Text style={s.label}>Règle budgétaire</Text><View style={s.chips}>{[undefined,...budgetRules].map(r=><Radio key={r??'none'} label={r??'Auto'} selected={r===rule} disabled={saving} run={()=>setRule(r)}/>)}</View></>}
  <CategoryPicker data={data} prefs={prefs} value={category} set={setCategory} saving={saving}/>
- <Text style={s.muted}>Même compte, montant variable. En cas de conflit, Alfred te demandera de vérifier.</Text>
  {example&&!existing&&isMatchable(current,example)&&<Toggle label="Classer aussi cette opération" selected={apply} disabled={saving} run={()=>setApply(!apply)}/>}
- <Link label={test?'Masquer le test':'Tester sur l’historique ('+matching.length+')'} disabled={saving||!draft} run={()=>setTest(!test)}/>
- {test&&<>{matching.slice(0,15).map(t=><View key={t.id} style={s.row}><Text style={{flex:1}}>{frenchDate(t.date)} · {t.label}</Text><Text style={s.amount}>{formatEUR(t.amountCents)}</Text></View>)}{matching.length>15&&<Text style={s.muted}>… et {matching.length-15} autres.</Text>}</>}
- <Button label="Enregistrer" disabled={saving||!draft||!!category.trim()&&!validCategory(category.trim())} onPress={async()=>{if(draft&&await save(r=>r.saveOperationMatcher(draft!,day,apply),'Rapprochement enregistré.'))close()}}/>
- 
+ <Link label={showMatches?'Masquer les opérations correspondantes':draft?(matching.length===1?'Voir l’opération correspondante':'Voir les '+matching.length+' opérations correspondantes'):'Voir les opérations correspondantes'} disabled={saving||!draft} run={()=>{setShowMatches(!showMatches);setMatchLimit(15)}}/>
+ {showMatches&&draft&&<><Text style={s.muted}>Aperçu uniquement : l’historique n’est pas reclassé.</Text>{!matching.length&&<EmptyState>Aucune opération correspondante.</EmptyState>}{matching.slice(0,matchLimit).map(t=><View key={t.id} style={s.row}><View style={{flex:1,minWidth:0,gap:2}}><Text>{t.label}</Text><Text style={s.muted}>{frenchDate(t.date)}{criterion==='mandate'&&!mandateEvidence(current,t)?' · Mandat à vérifier':''}</Text></View><Text style={s.amount}>{formatEUR(t.amountCents)}</Text></View>)}{matching.length>matchLimit&&<Link label="Afficher plus" run={()=>setMatchLimit(n=>n+15)}/>}</>}
+ {!draft&&<Text style={s.muted}>Le critère ou le classement n’est pas valide.</Text>}
+ <Button label="Enregistrer la règle" disabled={saving||!draft||!!category.trim()&&!validCategory(category.trim())} onPress={async()=>{if(draft&&await save(r=>r.saveOperationMatcher(draft!,day,apply),'Règle automatique enregistrée.'))close()}}/>
  </List>{extra}</FormPanel>;
 }
 function MatchingPage({data,rows,day,prefs,save,saving,scope,part,presentation,projection,extra}:{data:AlfredData;rows:Row[];day:string;prefs:BudgetPrefs;save:Save;saving:boolean;scope:string|null;part:'rules'|'suggestions'|'review';presentation:MatchingPresentation;projection:BudgetPresentationProjection;extra?:React.ReactNode}){
@@ -469,18 +476,18 @@ function MatchingPage({data,rows,day,prefs,save,saving,scope,part,presentation,p
  const debits=useMemo(()=>choose&&!example&&!editing?operationList(current.transactions.filter(t=>allowed.has(t.accountId)&&isMatchable(current,t,true)),null,'all',query).filter(t=>t.amountCents<0):[],[choose,example,editing,current,allowed,query]);
  const currentRow=rows.find(r=>r.account.id===(editing?.accountId??example?.accountId));
  const close=()=>{setExample(null);setEditing(null);setChoose(false)};
- const persist=async(next:OperationMatcher[])=>save(r=>saveBudgetPrefs(r,{operationMatchers:next}),'Rapprochements actualisés.');
+ const persist=async(next:OperationMatcher[])=>save(r=>saveBudgetPrefs(r,{operationMatchers:next}),'Règles automatiques actualisées.');
  return <>
  {part==='rules'&&<List>
- {!rules.some(r=>allowed.has(r.accountId))&&<EmptyState>Aucune règle de rapprochement.</EmptyState>}
- {rules.filter(r=>allowed.has(r.accountId)).map(r=><ListRow key={r.id} onPress={()=>setEditing(r)} disabled={saving}><View style={{flex:1}}><Text style={s.label}>{r.label}</Text><Text style={s.muted}>{data.pockets.find(p=>p.id===r.pocketId)?.name??'Sans pochette'}{r.category?' · '+r.category:''} · {r.enabled?'Actif':'Inactif'}</Text></View><Text>›</Text></ListRow>)}
+ {!rules.some(r=>allowed.has(r.accountId))&&<EmptyState>Aucune règle automatique.</EmptyState>}
+ {rules.filter(r=>allowed.has(r.accountId)).map(r=><ListRow key={r.id} onPress={()=>setEditing(r)} disabled={saving}><View style={{flex:1}}><Text style={s.label}>{r.label}</Text><Text style={s.muted}>{data.pockets.find(p=>p.id===r.pocketId)?.name??'Sans pochette'}{r.budgetRule?' · '+r.budgetRule:''}{r.category?' · '+r.category:''} · {r.enabled?'Actif':'Inactif'}</Text></View><Text>›</Text></ListRow>)}
  {extra}
- <Button label="Créer un rapprochement" disabled={saving} onPress={()=>{setChoose(true);setQuery('');setLimit(30)}}/>
+ <Button label="Créer une règle automatique" disabled={saving} onPress={()=>{setChoose(true);setQuery('');setLimit(30)}}/>
  </List>}
  {part==='suggestions'&&<List><Text style={s.muted}>{suggestions.length} récurrence(s)</Text>{!suggestions.length&&<EmptyState>Aucune récurrence repérée.</EmptyState>}{suggestions.slice(0,suggestionLimit).map(({example:t,count})=><ListRow key={t.id} accessibilityRole="button" onPress={()=>setExample(t)}><View style={{flex:1}}><Text style={s.label}>{t.label}</Text><Text style={s.muted}>{rows.find(x=>x.account.id===t.accountId)?.account.name} · {count} opérations</Text></View><Icon name="plus"/></ListRow>)}{suggestions.length>suggestionLimit&&<Link label="Afficher plus" run={()=>setSuggestionLimit(n=>n+12)}/>}</List>}
- {part==='review'&&reviewIds.some(id=>current.transactions.some(t=>t.id===id&&allowed.has(t.accountId)))&&<List>{reviewIds.map(id=>{const t=current.transactions.find(x=>x.id===id&&allowed.has(x.accountId));if(!t)return null;return <View key={id}><ListRow onPress={()=>setReview(id)} disabled={saving}><Text style={{flex:1}}>{t.label}</Text><Text>{formatEUR(t.amountCents)} ›</Text></ListRow>{review===id&&<BottomSheet title={t.label} close={()=>setReview(null)} dismissible={!saving}>{data.pockets.filter(p=>p.accountId===t.accountId&&p.budgetFrequency==='goal'&&!p.archivedAt&&isMatchable(current,t)).map(p=><Button key={'goal:'+p.id} label={'Associer le transfert à '+p.name} disabled={saving} onPress={()=>confirmAction('Confirmer le transfert d’épargne ?',t.label,()=>save(repo=>{const pending=effectivePending(data,day,projection).find(x=>x.id===id);return pending?repo.editPendingOperation(pending,{classification:pendingClassification(pending,{...t,pocketAssignments:[{pocketId:p.id,amountCents:-t.amountCents,goalTransfer:true}]},'Épargne')}):repo.saveOperationClassification(id,t.accountId,day,p.id,'Épargne',undefined);},'Transfert associé.'),false)}/>)}{matchingCandidates(current,t,rules).filter(r=>matcherApplicable(current,t,r)).map(r=><Button key={r.id} label={'Appliquer : '+(data.pockets.find(p=>p.id===r.pocketId)?.name??'Sans pochette')+(r.budgetRule?' · '+r.budgetRule:'')+(r.category?' · '+r.category:'')} disabled={saving} onPress={()=>confirmAction('Confirmer le classement ?',r.label,()=>save(repo=>repo.resolveOperationMatching(id,r.id,day),'Rapprochement confirmé.'),false)}/>)}<Link label="Conserver le classement actuel" disabled={saving} run={()=>confirmAction('Conserver le classement actuel ?',t.label,()=>save(repo=>repo.resolveOperationMatching(id,null,day),'Vérification terminée.'),false)}/></BottomSheet>}</View>})}</List>}
+ {part==='review'&&reviewIds.some(id=>current.transactions.some(t=>t.id===id&&allowed.has(t.accountId)))&&<List>{reviewIds.map(id=>{const t=current.transactions.find(x=>x.id===id&&allowed.has(x.accountId));if(!t)return null;return <View key={id}><ListRow onPress={()=>setReview(id)} disabled={saving}><Text style={{flex:1}}>{t.label}</Text><Text>{formatEUR(t.amountCents)} ›</Text></ListRow>{review===id&&<BottomSheet title={t.label} close={()=>setReview(null)} dismissible={!saving}>{data.pockets.filter(p=>p.accountId===t.accountId&&p.budgetFrequency==='goal'&&!p.archivedAt&&isMatchable(current,t)).map(p=><Button key={'goal:'+p.id} label={'Associer le transfert à '+p.name} disabled={saving} onPress={()=>confirmAction('Confirmer le transfert d’épargne ?',t.label,()=>save(repo=>{const pending=effectivePending(data,day,projection).find(x=>x.id===id);return pending?repo.editPendingOperation(pending,{classification:pendingClassification(pending,{...t,pocketAssignments:[{pocketId:p.id,amountCents:-t.amountCents,goalTransfer:true}]},'Épargne')}):repo.saveOperationClassification(id,t.accountId,day,p.id,'Épargne',undefined);},'Transfert associé.'),false)}/>)}{matchingCandidates(current,t,rules).filter(r=>matcherApplicable(current,t,r)).map(r=><Button key={r.id} label={'Appliquer : '+(data.pockets.find(p=>p.id===r.pocketId)?.name??'Sans pochette')+(r.budgetRule?' · '+r.budgetRule:'')+(r.category?' · '+r.category:'')} disabled={saving} onPress={()=>confirmAction('Confirmer le classement ?',r.label,()=>save(repo=>repo.resolveOperationMatching(id,r.id,day),'Classement confirmé.'),false)}/>)}<Link label="Conserver le classement actuel" disabled={saving} run={()=>confirmAction('Conserver le classement actuel ?',t.label,()=>save(repo=>repo.resolveOperationMatching(id,null,day),'Vérification terminée.'),false)}/></BottomSheet>}</View>})}</List>}
  {choose&&!example&&!editing&&<FormPanel title="Choisir une opération" close={close} saving={saving}><List><SearchField label="Rechercher un débit" placeholder="Netflix, abonnement…" value={query} set={v=>{setQuery(v);setLimit(30)}}/>{debits.slice(0,limit).map(t=><ListRow key={t.id} accessibilityRole="button" onPress={()=>setExample(t)}><View style={{flex:1}}><Text style={s.label}>{t.label}</Text><Text style={s.muted}>{frenchDate(t.date)} · {rows.find(x=>x.account.id===t.accountId)?.account.name}</Text></View><Text style={s.amount}>{formatEUR(t.amountCents)}</Text></ListRow>)}{!debits.length&&<Text>Aucun débit correspondant.</Text>}{debits.length>limit&&<Link label="Afficher plus" run={()=>setLimit(limit+30)}/>}</List></FormPanel>}
- {currentRow&&(example||editing)&&<MatcherEditor key={editing?.id??example!.id} example={example??undefined} existing={editing??undefined} row={currentRow} data={data} day={day} prefs={prefs} save={save} saving={saving} close={close} extra={editing?<><Button label={editing.enabled?'Désactiver':'Activer'} secondary disabled={saving} onPress={()=>confirmAction(editing.enabled?'Désactiver ce rapprochement ?':'Activer ce rapprochement ?',editing.label,async()=>{const ok=await persist(rules.map(x=>x.id===editing.id?{...x,enabled:!x.enabled}:x));if(ok)close();return ok},false)}/><Button label="Supprimer" destructive disabled={saving} onPress={()=>confirmAction('Supprimer ce rapprochement ?','Les opérations déjà classées restent inchangées.',async()=>{const ok=await persist(rules.filter(x=>x.id!==editing.id));if(ok)close();return ok})}/></>:undefined}/>}
+ {currentRow&&(example||editing)&&<MatcherEditor key={editing?.id??example!.id} example={example??undefined} existing={editing??undefined} row={currentRow} data={data} day={day} prefs={prefs} save={save} saving={saving} close={close} extra={editing?<><Button label={editing.enabled?'Désactiver':'Activer'} secondary disabled={saving} onPress={()=>confirmAction(editing.enabled?'Désactiver cette règle automatique ?':'Activer cette règle automatique ?',editing.label,async()=>{const ok=await persist(rules.map(x=>x.id===editing.id?{...x,enabled:!x.enabled}:x));if(ok)close();return ok},false)}/><Button label="Supprimer" destructive disabled={saving} onPress={()=>confirmAction('Supprimer cette règle automatique ?','Les opérations déjà classées restent inchangées.',async()=>{const ok=await persist(rules.filter(x=>x.id!==editing.id));if(ok)close();return ok})}/></>:undefined}/>}
  </>;
 }
 /** One per-account section; the two existing subordinate flows open directly
@@ -510,7 +517,7 @@ function OperationRows(props:{txs:Transaction[];rows:Row[];data:AlfredData;day:s
 }
 function History(props:Shared&{rows:Row[];prefs:BudgetPrefs;scope:string|null;projection:BudgetPresentationProjection}){
  const {data,save,saving,rows}=props;
- const [mode,setMode]=useState<OperationMode>('all'),[query,setQuery]=useState(''),[actionsEpoch,setActionsEpoch]=useState(0),[limit,setLimit]=useState(25);
+ const [mode,setMode]=useState<OperationMode>('all'),[classification,setClassification]=useState<OperationClassification>('all'),[query,setQuery]=useState(''),[actionsEpoch,setActionsEpoch]=useState(0),[limit,setLimit]=useState(25);
  const scope=props.scope;const [period,setPeriod]=useState<'all'|30|60|90|'month'>('all'),[explicitMonth,setMonth]=useState<string|null>(null),[group,setGroup]=useState(''),[filters,setFilters]=useState(false),[search,setSearch]=useState(false);
  const month=displayedMonth(props.day,explicitMonth),included=useMemo(()=>rows.filter(x=>!scope||x.account.id===scope),[rows,scope]),allowed=useMemo(()=>new Set(included.map(x=>x.account.id)),[included]);
  const owned=useMemo(()=>(mode==='ignored'?data.bankInternalMovements??[]:props.projection.booked).filter(t=>allowed.has(t.accountId)),[mode,data,props.projection,allowed]);
@@ -519,18 +526,20 @@ function History(props:Shared&{rows:Row[];prefs:BudgetPrefs;scope:string|null;pr
  const pendingInScope=useMemo(()=>provisional.filter(t=>allowed.has(t.accountId)&&(mode==='ignored'?t.ignored:!t.ignored)),[provisional,allowed,mode]),groupTransactions=useMemo(()=>[...owned,...pendingInScope.map(pendingTransaction)],[owned,pendingInScope]);
  const validGroup=!group||(group.startsWith('p:')?Object.hasOwn(names,group.slice(2)):groupTransactions.some(t=>t.categoryId===group.slice(2)));
  useEffect(()=>{if(!validGroup)setGroup('')},[validGroup]);
- const txs=useMemo(()=>operationList(groupTransactions,scope,mode,query,names,typeof period==='number'?historyStart(props.day,period):undefined).filter(t=>(period!=='month'||t.date.startsWith(month+'-'))&&(!group||!validGroup||(group.startsWith('p:')?t.pocketAssignments.some(x=>x.pocketId===group.slice(2)):t.categoryId===group.slice(2)))),[groupTransactions,scope,mode,query,names,period,props.day,month,group,validGroup]);
+ const unclassifiedIds=useMemo(()=>classification==='unclassified'?unclassifiedDebitIds(data,props.projection,props.prefs):new Set<string>(),[classification,data,props.projection,props.prefs]);
+ const txs=useMemo(()=>operationList(groupTransactions,scope,mode,query,names,typeof period==='number'?historyStart(props.day,period):undefined).filter(t=>(mode==='ignored'||matchesOperationClassification(t,classification,unclassifiedIds))&&(period!=='month'||t.date.startsWith(month+'-'))&&(!group||!validGroup||(group.startsWith('p:')?t.pocketAssignments.some(x=>x.pocketId===group.slice(2)):t.categoryId===group.slice(2)))),[groupTransactions,scope,mode,query,names,period,props.day,month,group,validGroup,classification,unclassifiedIds]);
  const pendingUnavailable=included.filter(x=>data.bankPending?.[x.account.id]?.status==='unavailable');
  const reset=()=>{setActionsEpoch(n=>n+1);setLimit(25);};
  const modes:[OperationMode,string][]=[['all','Tout'],['debits','Débits'],['credits','Crédits'],['ignored','Ignorés']];
- return <List><SearchFilterBar label={mode==='ignored'?'Opérations ignorées':''} searchActive={search||!!query} filterActive={filters||mode!=='all'||period!=='all'||!!group} onSearch={()=>{setSearch(!search);if(search){setQuery('');reset();}}} onFilter={()=>setFilters(!filters)}/>
+ return <List><SearchFilterBar label={mode==='ignored'?'Opérations ignorées':''} searchActive={search||!!query} filterActive={filters||mode!=='all'||classification!=='all'||period!=='all'||!!group} onSearch={()=>{setSearch(!search);if(search){setQuery('');reset();}}} onFilter={()=>setFilters(!filters)}/>
  {search&&<SearchField label="Rechercher une opération" value={query} set={v=>{setQuery(v);reset()}}/>}
  {filters&&<BottomSheet title="Filtres du relevé" close={()=>setFilters(false)} dismissible={!saving}>
- <Text style={s.muted}>Type</Text><View style={s.chips}>{modes.map(([id,label])=><Radio key={id} label={label} selected={mode===id} disabled={saving} run={()=>{setMode(id);setGroup('');reset()}}/>)}</View>
+ <Text style={s.muted}>Type</Text><View style={s.chips}>{modes.map(([id,label])=><Radio key={id} label={label} selected={mode===id} disabled={saving} run={()=>{setMode(id);if(id==='ignored')setClassification('all');setGroup('');reset()}}/>)}</View>
+ {mode!=='ignored'&&<><Text style={s.muted}>Classement</Text><View style={s.chips}>{([['all','Tout'],['unclassified','À classer'],['no-category','Sans catégorie']] as [OperationClassification,string][]).map(([id,label])=><Radio key={id} label={label} selected={classification===id} disabled={saving} run={()=>{setClassification(id);reset()}}/>)}</View>{classification==='unclassified'&&<Text style={s.muted}>Dépenses auxquelles il manque une règle budgétaire.</Text>}{classification==='no-category'&&<Text style={s.muted}>Opérations sans catégorie.</Text>}</>}
  <Text style={s.muted}>Période</Text><View style={s.chips}>{(['all',30,60,90,'month'] as const).map(p=><Radio key={p} label={p==='all'?'Tout':p==='month'?'Mois':p+' j'} selected={period===p} disabled={saving} run={()=>{setPeriod(p);reset()}}/>)}</View>
  {period==='month'&&<DateSelector label="Mois des opérations" mode="month" value={month} max={props.day} set={m=>{setMonth(m===monthKeyOf(props.day)?null:m);reset()}} disabled={saving}/>}
  {mode!=='ignored'&&<><Text style={s.muted}>Pochette / catégorie</Text><View style={s.chips}><PocketGrid pockets={included.flatMap(r=>r.view.pockets)} choice={group.startsWith('p:')?group.slice(2):null} set={v=>{setGroup(v?'p:'+v:'');reset()}} saving={saving} emptyLabel="Toutes les pochettes"/>{groupedCategories({...data,transactions:groupTransactions}).map(g=>({name:g.name,values:g.values.filter(c=>groupTransactions.some(t=>t.categoryId===c))})).filter(g=>g.values.length>0).map(g=><View key={g.name} style={{width:'100%',gap:4}}><Text style={s.muted}>{g.name}</Text><View style={s.chips}>{g.values.map(c=><Radio key={c} label={c} selected={group==='c:'+c} disabled={saving} run={()=>{setGroup('c:'+c);reset()}}/>)}</View></View>)}</View></>}
- <Link label="Réinitialiser" run={()=>{setMode('all');setPeriod('all');setMonth(null);setGroup('');setQuery('');reset()}}/><Link label="Fermer" run={()=>setFilters(false)}/></BottomSheet>}
+ <Link label="Réinitialiser" run={()=>{setMode('all');setClassification('all');setPeriod('all');setMonth(null);setGroup('');setQuery('');reset()}}/><Link label="Fermer" run={()=>setFilters(false)}/></BottomSheet>}
  {pendingUnavailable.length>0&&<Text style={s.muted}>En attente non vérifiées : {pendingUnavailable.map(x=>x.account.name).join(', ')}.</Text>}
  {!txs.length&&<Text style={s.muted}>Aucune opération.</Text>}
  <OperationRows key={actionsEpoch} {...props} txs={txs.slice(0,limit)} pendingRows={pendingInScope} ignored={mode==='ignored'}/>

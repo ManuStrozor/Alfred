@@ -18,7 +18,7 @@ function seam(path,deps,source,bindings={}){
  const state=[];let i=0,tree;
  const React={Fragment:'Fragment',createElement:(type,props,...children)=>({type,props:props??{},children}),
  useState(initial){const n=i++;if(!(n in state))state[n]=typeof initial==='function'?initial():initial;return [state[n],v=>{state[n]=typeof v==='function'?v(state[n]):v}]},
- useRef(initial){const n=i++;return state[n]??(state[n]={current:initial})}};
+ useRef(initial){const n=i++;return state[n]??(state[n]={current:initial})},useMemo:fn=>fn()};
  const module={exports:{}};
  const code=ts.transpileModule(source??read(path),{compilerOptions:{jsx:ts.JsxEmit.React,module:ts.ModuleKind.CommonJS,esModuleInterop:true}}).outputText;
  new Function('require','exports','module',...Object.keys(bindings),code)(id=>id==='react'?React:deps[id],module.exports,module,...Object.values(bindings));
@@ -71,7 +71,7 @@ test('cancel and optional schedule row leave parent state unchanged; early remov
 });
 test('Android entry wires exclusive optional commitment settings to atomic pocket save, goals retain existing UI, and abacus uses shared icon',()=>{
  const j=read('JalonDeux.tsx'),p=j.slice(j.indexOf('function PocketForm'),j.indexOf('function GoalForm')),g=j.slice(j.indexOf('function GoalForm'),j.indexOf('function RulePicker'));
- assert.match(p,/<CommitmentSettings value=\{commitment\}/);assert.match(p,/saveEnvelope\(r,row.account.id,\{[^}]*commitment:contractChanged\?commitment:undefined/);
+ assert.match(p,/<CommitmentSettings value=\{commitment\}/);assert.match(p,/form=useMemo<EnvelopeForm\|null>\(\(\)=>[^\n]*commitment:contractChanged\?commitment:undefined/);assert.match(p,/saveEnvelope\(r,row.account.id,form,/);
  assert.doesNotMatch(g,/CommitmentSettings|commitmentRate/);assert.match(p,/<InlineAmount label=\{frequency==='yearly'\?'Objectif annuel':'Réservé'\}/);
  assert.match(j,/\['estimate','Estimer','abacus'\]/);assert.doesNotMatch(j,/<NavIcon id="estimate"|id==='estimate'\?<.*Rect/);
  const h=seam('src/design/PocketIcons.tsx',{'react-native-svg':{__esModule:true,default:'Svg',Path:'Path',Rect:'Rect',Line:'Line',Circle:'Circle'}});
@@ -82,7 +82,7 @@ test('Android entry wires exclusive optional commitment settings to atomic pocke
 test('real PocketForm entry saves a commitment once via saveEnvelope into memory, no bank movement; regular budget still editable',async()=>{
  const r=new MemoryAlfredRepository(),accountId=await reservation.createTestAccount(r,'Fixture',100000,day);let data=await r.loadAll();let saves=0,closes=0;
  const source=read('JalonDeux.tsx'),form=source.slice(source.indexOf('function PocketForm'),source.indexOf('function GoalForm'));
- const bindings={...envelopes,...provisions,...calendar,...daily,...appearance,...money,...reservation,...commitments,newId:()=> 'fixture-pocket',euroInput:n=>(n/100).toFixed(2),s:{},View:'View',Text:'Text',InlineAmount:'InlineAmount',PocketDetails:'PocketDetails',Progress:'Progress',PocketSummaryLine:'PocketSummaryLine',Appearance:'Appearance',RulePicker:'RulePicker',Selector:'Selector',DateSelector:'DateSelector',CommitmentSettings:'CommitmentSettings',Field:'Field',Button:'Button'};
+ const bindings={...envelopes,...provisions,...calendar,...daily,...appearance,...money,...reservation,...commitments,newId:()=> 'fixture-pocket',euroInput:n=>(n/100).toFixed(2),s:{},View:'View',Text:'Text',InlineAmount:'InlineAmount',PocketDetails:'PocketDetails',Progress:'Progress',PocketSummaryLine:'PocketSummaryLine',PocketImpactPreview:'PocketImpactPreview',useMemo:fn=>fn(),Appearance:'Appearance',RulePicker:'RulePicker',Selector:'Selector',DateSelector:'DateSelector',CommitmentSettings:'CommitmentSettings',Field:'Field',Button:'Button'};
  const h=seam('JalonDeux.tsx',{},'import React,{useState,useRef} from "react"; export '+form,bindings);
  const props={row:reservation.euroPortfolio(data,day).rows[0],data,day,saving:false,prefs:{},name:'Abonnement fixture',close:()=>closes++,save:async(fn)=>{saves++;await fn(r);return true}};
  const render=()=>h.render(h.mod.PocketForm,props);render();assert.ok(h.find('InlineAmount','Réservé'));assert.ok(h.find('Selector','Fréquence du budget'));
