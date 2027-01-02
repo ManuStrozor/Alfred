@@ -20,6 +20,10 @@ Maintenir une intégration responsable, tests synthétiques et contre-vérificat
 
 - Parcours visuel validé : démarrage dans Alfred, transfert HTTPS vérifié vers le téléphone, validation explicite, finalisation OAuth dans le navigateur d’origine, retour et vérification réelle. Code manuel en secours ; aucune architecture multi-utilisateur ni nouveau service. Retour 0.16.9 : rendre la finalisation robuste après retour au premier plan, bouton explicite si le navigateur bloque le retour automatique. Déploiements Site et signature Android séparément autorisés ; autres Workers inchangés.
 
+## Prochain lot — diagnostic du catalogue bancaire, Go à confirmer
+
+- 0.16.11 : le propriétaire constate la fluidité lorsque de nombreux logos sont absents, mais des saccades quand ils sont affichés. L’image originale est envoyée au composant Android sans réduction côté fournisseur ; essais sur logos publics : Revolut 5 431 × 1 200, 105 334 octets, miniature officielle 192 × 42, 1 662 octets ; LCL 1 000 × 742, 207 359 octets, miniature 192 × 142, 3 704 octets. Employer le suffixe documenté Enable Banking/Uploadcare `-/preview/<largeur>x<hauteur>/` construit localement après validation stricte de l’URL originale (bornes de résolution, proportions conservées, aucune URL arbitraire, aucun Worker supplémentaire). Demander une miniature adaptée à la densité de l’écran, garder le nom pour les logos indisponibles, conserver grille virtualisée, gestes et recherche. Mesures publiques établies, gain de fluidité sur téléphone à confirmer ; aucun changement visuel intentionnel. [Documentation officielle](https://enablebanking.com/docs/api/reference/#aspspdata).
+
 ## Pistes non validées
 
 - Pistes d'audit non validées : filtre « Non classées », aperçu d'impact d'une pochette, meilleure présentation du classement automatique. La limitation de données Trade Republic est documentée par Enable Banking ; ne pas inventer d'opération ou de libellé et ne pas changer son import sans nouvelle preuve.
