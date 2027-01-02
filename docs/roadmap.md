@@ -8,37 +8,13 @@ Un comptable personnel supervisé : Alfred possède les données locales et prod
 
 ## Qualité continue
 
-Les consolidations et corrections 0.15.x sont livrées ou candidates selon [l'état vérifié](etat-actuel.md). Maintenir une intégration responsable, tests synthétiques et contre-vérification selon les [critères qualité](livraison.md#critères-avant-livraison). Corriger les défauts sur preuves, préserver les données, séparer développement, déploiement et signature.
+Maintenir une intégration responsable, tests synthétiques et contre-vérification selon les [critères qualité](livraison.md#critères-avant-livraison). Corriger les défauts sur preuves, préserver les données, séparer développement, déploiement et signature.
 
-## 0.16.1 — connecteur privé définitif
+## Chantiers reportés (non Go)
 
-Voir [état vérifié](etat-actuel.md) et [contrat](chatgpt.md).
-
-## 0.16.2 — classement en lot (Go du 01/01/2027)
-
-Demande groupée de 2 à 100 classements sur un instantané, sélection globale ou individuelle sur Android, transaction locale atomique et reçu compté. Le plugin reste unique et les autres modifications restent unitaires. Les services et la signature sont soumis à une autorisation distincte.
-
-## 0.16.3 — présentation (Go du 01/01/2027)
-
-Flou supérieur discret pleine largeur, marge basse suffisante, boutons et titre nets ; transition de page plus lente après disposition prête ; titre du mois du cycle Budget déplacé dans la barre supérieure (sans doublon ni espace réservé dans la carte) ; remplissage commun des pochettes, terminées en bas par défaut, tri modifiable et durable. Aucun changement de calcul, de protocole ou de service.
-
-## 0.16.4 — ergonomie et rappels locaux (Go du 01/01/2027, 20:31)
-
-- Ordre personnalisé par compte, réorganisation par poignées horizontales et glisser-déposer animé, persistance automatique ; le tri par avancement reste une présentation du même ordre.
-- Rappels locaux Android des échéances de pochettes, facultatifs, délai réglable de 1, 3 ou 7 jours (3 par défaut), aucune notification répétée de la même occurrence, ouvrir la pochette concernée. Respect des permissions, confidentialité et contraintes Android.
-- Pourcentages des quatre règles du donut : légende au premier niveau, part du cycle au centre au second niveau ; montants conservés. Contraste des montants du calendrier dans les deux thèmes ; loader central discret à la place du panneau bref d’actualisation, erreurs conservées.
-- Le widget de la pile Samsung a été rétabli en retirant puis réajoutant la seule instance affectée ; cause exacte non confirmée. Sur décision de Manu, **aucun diagnostic ou correctif additionnel** sauf récidive.
-
-## 0.16.5 — instantanés enrichis (Go du 01/01/2027)
-
-Voir [contrat des instantanés](instantanes.md). Calculs locaux, échéances et tarifs, provisions, prévisionnel par cycle, rythme initial, rapprochements, règles et qualité du partage. Nouveau périmètre revu sur le téléphone, sans nouvel appairage ; MCP compatible à promouvoir avant APK après accords distincts.
-
-## 0.16.6 — Android uniquement (Go du 02/01/2027)
-
-- Rapprochement rétroactif explicite d’une opération réalisée avant la création d’une pochette avec sa première échéance pertinente, sans double comptage. Pas de transfert prévisionnel récurrent dans ce lot (écarté par le propriétaire).
-- Transition de page fluide sans fondu des ombres ni position intermédiaire observable ; stabiliser le contenu avant l’animation et respecter la réduction de mouvement.
-- Réorganisation de pochettes : en-tête fixe, liste seule défilante, glisser-déposer local et sauvegarde unique à la fermeture. Pas de bouton Terminé ; fermeture commune par poignée supérieure, appui extérieur et retour Android, distincte des poignées de ligne. Contrat transversal testé pour les panneaux.
-- Le MCP et son protocole restent ceux de 0.16.5. Le chantier d’échéanciers MCP et de calcul daté du budget/rythme, déjà préparé séparément, est reporté par décision du propriétaire. Ne pas déployer sa préversion ni activer la nouvelle capacité avant un nouveau Go. La publication et la signature restent distinctement autorisées.
+- Échéanciers de pochettes via MCP et correction des instantanés au changement de jour : travaux préparés mais non déployés. Reprendre uniquement après autorisation explicite, sur la dernière version Android, sans publier le candidat abandonné.
+- Transferts prévisionnels récurrents entre comptes : retirés du lot sur décision du propriétaire. Ne pas développer sans nouvelle demande.
+- Widget dans une pile Samsung : incident résolu en retirant puis réajoutant l’instance affectée. Aucun diagnostic ou correctif supplémentaire sauf récidive.
 
 ## Prochain lot — demandes recueillies, aucun Go de développement
 
