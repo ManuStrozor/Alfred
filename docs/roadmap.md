@@ -16,6 +16,10 @@ Maintenir une intégration responsable, tests synthétiques et contre-vérificat
 - Transferts prévisionnels récurrents entre comptes : retirés du lot sur décision du propriétaire. Ne pas développer sans nouvelle demande.
 - Widget dans une pile Samsung : incident résolu en retirant puis réajoutant l’instance affectée. Aucun diagnostic ou correctif supplémentaire sauf récidive.
 
+## Simplification de l’architecture ChatGPT (décision de principe, non Go)
+
+Fusionner le Worker relais `alfred-mcp-relay` dans le Worker `alfred-mcp` pour n’avoir qu’un service MCP Cloudflare : réception des publications chiffrées, stockage persistant du dernier instantané et des propositions/reçus, contrôle d’accès OAuth et déchiffrement uniquement à la lecture autorisée. Garder les circuits bancaires et ChatGPT séparés ; conserver le Site privé comme passerelle de compatibilité pour l’offre Plus/Android. Cette fusion élimine une frontière d’isolation du stockage mais conserve le chiffrement au repos, les scopes, l’autorisation/refus sur Android et la révocation. Prévoir migration et compatibilité de l’app installée, vérifier connexions et intégrité des propositions/reçus avant retrait de l’ancien service ; aucune suppression ni bascule avant validation explicite. La topologie actuelle à trois Workers reste en production jusqu’à un Go distinct et une migration validée.
+
 ## Prochain lot — demandes recueillies, aucun Go de développement
 
 - Calendrier : même rendu pour toutes les échéances, récapitulatif du jour en une seule somme nette (entrées moins sorties), sans libellé et signe moins uniquement si négatif ; couleur de texte normale selon thème. Harmoniser aussi le rendu des montants des lignes, sans distinction visuelle arbitraire selon leur origine. Règle de présentation uniquement, sans mutation des montants métier.
