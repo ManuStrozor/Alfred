@@ -20,6 +20,10 @@ Maintenir une intégration responsable, tests synthétiques et contre-vérificat
 
 - Parcours visuel validé : démarrage dans Alfred, transfert HTTPS vérifié vers le téléphone, validation explicite, finalisation OAuth dans le navigateur d’origine, retour et vérification réelle. Code manuel en secours ; aucune architecture multi-utilisateur ni nouveau service. Retour 0.16.9 : rendre la finalisation robuste après retour au premier plan, bouton explicite si le navigateur bloque le retour automatique. Déploiements Site et signature Android séparément autorisés ; autres Workers inchangés.
 
+## Prochain lot — demande recueillie, Go à confirmer
+
+- Optimiser le panneau « Ajouter une banque » (saccades constatées sur Android 0.16.10). La grille actuelle monte toutes les tuiles/logos d’un coup ; cause probable à mesurer. Afficher progressivement/virtualiser les lignes et charger les logos visibles, recherche réactive, conserver l’intégralité des résultats sans plafond, même grille et gestes de fermeture du panneau commun. Vérifier ouverture, défilement, saisie rapide et sélection sur catalogue volumineux ; aucun changement visuel ou Worker nécessaire.
+
 ## Pistes non validées
 
 - Pistes d'audit non validées : filtre « Non classées », aperçu d'impact d'une pochette, meilleure présentation du classement automatique. La limitation de données Trade Republic est documentée par Enable Banking ; ne pas inventer d'opération ou de libellé et ne pas changer son import sans nouvelle preuve.
