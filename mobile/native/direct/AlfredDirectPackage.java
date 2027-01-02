@@ -382,6 +382,11 @@ public final class AlfredDirectPackage implements ReactPackage {
   private static Object snapshotReminders(JSONObject snapshot) throws Exception {
    return snapshot.has("enrichissement")?checkedReminders(snapshot.getJSONObject("enrichissement").get("rappels")):JSONObject.NULL;
   }
+  private static int analysisVersion(JSONObject snapshot) throws Exception {
+   if(!snapshot.has("analyse_version"))return 0;
+   if(!snapshot.has("enrichissement")||!Integer.valueOf(1).equals(snapshot.get("analyse_version")))throw new IllegalArgumentException();
+   return 1;
+  }
   private static Object publishedReminders(JSONObject data) throws Exception {
    return data.optBoolean("rich_enriched",false)?checkedReminders(data.get("rich_reminders")):JSONObject.NULL;
   }
@@ -428,6 +433,9 @@ public final class AlfredDirectPackage implements ReactPackage {
    if(snapshot.has("enrichissement")!=data.optBoolean("rich_enriched",false)){
     setSharingState(target,"review",true);promise.resolve(false);return;
    }
+   if(analysisVersion(snapshot)!=data.optInt("rich_analysis_version",0)){
+    setSharingState(target,"review",true);promise.resolve(false);return;
+   }
    Object reminders=snapshotReminders(snapshot),previous=publishedReminders(data);
    long now=System.currentTimeMillis(),generation=data.optLong("rich_generation");
    if(prefs.getLong(autoRetryKey(target),0)>now){promise.resolve(false);return;}
@@ -451,7 +459,7 @@ public final class AlfredDirectPackage implements ReactPackage {
     if(raw.length>RICH_BYTES)throw new IllegalArgumentException();
     String proofDigest=hashProjection(document,proof);
     JSONObject snapshot=new JSONObject(document);String budgetDay=snapshot.optString("jour_budget");
-    boolean enriched=snapshot.has("enrichissement");Object reminders=snapshotReminders(snapshot);
+    boolean enriched=snapshot.has("enrichissement");Object reminders=snapshotReminders(snapshot);int analysis=analysisVersion(snapshot);
     long generation=generated(snapshot.optString("genere_le")),now=System.currentTimeMillis();
     if(snapshot.optInt("schema_version")!=2||!"EUR".equals(snapshot.optString("devise"))||!day().equals(budgetDay)||generation<=now-86400000L||generation>now+300000L||!DirectTransport.MCP.id.equals(data.getString("service")))throw new IllegalArgumentException();
     String pair=data.getString("pair");key=unb64(data.getString("key"));byte[] iv=new byte[12];rng.nextBytes(iv);
@@ -463,7 +471,7 @@ public final class AlfredDirectPackage implements ReactPackage {
     if(response.optLong("expires")<=now)throw new IllegalArgumentException();
     JSONArray capabilities=snapshot.optJSONArray("capabilities");
     boolean batch=capabilities!=null&&capabilities.length()==1&&BATCH_CLASSIFICATION.equals(capabilities.optString(0));
-    data.put("rich_generation",generation).put("rich_scope",snapshot.getJSONObject("scope")).put("rich_digest",proofDigest).put("rich_local_digest",localDigest(proof)).put("rich_batch_capable",batch).put("rich_enriched",enriched).put("rich_reminders",reminders);
+    data.put("rich_generation",generation).put("rich_scope",snapshot.getJSONObject("scope")).put("rich_digest",proofDigest).put("rich_local_digest",localDigest(proof)).put("rich_batch_capable",batch).put("rich_enriched",enriched).put("rich_reminders",reminders).put("rich_analysis_version",analysis);
     data.remove("reviewed_batch_id");data.remove("reviewed_batch_count");data.remove("reviewed_batch_digest");saveAssociation(data);
     return response.getLong("expires");
    }finally{Arrays.fill(raw,(byte)0);if(key!=null)Arrays.fill(key,(byte)0);}
@@ -581,7 +589,7 @@ public final class AlfredDirectPackage implements ReactPackage {
     boolean batch="classer_operations".equals(cmd.optString("action"));JSONArray items=cmd.optJSONArray("items");
     if(batch!=(count!=0)||batch&&(items==null||items.length()!=count))throw new IllegalArgumentException();
     if(batch){data.put("reviewed_batch_id",id).put("reviewed_batch_count",count).put("reviewed_batch_digest",batchDigest(c));saveAssociation(data);}
-    promise.resolve(new JSONObject().put("command",cmd).put("scope",data.getJSONObject("rich_scope")).put("batchCapable",data.optBoolean("rich_batch_capable",false)).put("enriched",data.optBoolean("rich_enriched",false)).put("reminders",publishedReminders(data)).toString());
+    promise.resolve(new JSONObject().put("command",cmd).put("scope",data.getJSONObject("rich_scope")).put("batchCapable",data.optBoolean("rich_batch_capable",false)).put("enriched",data.optBoolean("rich_enriched",false)).put("reminders",publishedReminders(data)).put("analysisVersion",data.optInt("rich_analysis_version",0)).toString());
    }finally{Arrays.fill(key,(byte)0);if(raw!=null)Arrays.fill(raw,(byte)0);}
   });}
   @ReactMethod public void validateCommand(String id,double generation,String document,String proof,boolean commit,String expected,Promise promise){perform(promise,()->{

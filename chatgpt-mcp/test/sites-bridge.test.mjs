@@ -4,6 +4,8 @@ import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
 import {createBridge,SITE,UPSTREAM} from '../sites-bridge/worker.mjs';
 import {validRedirectUri,validAuthRequest,SITES_REDIRECT_URI,READ,RESOURCE} from '../device-auth.mjs';
+const FINAL_SITE='https://alfred.levelstrawberry4.chatgpt.site';
+const RETIRED_SITE='https://alfred-passerelle-test.levelstrawberry4.chatgpt.site';
 const schema=readFileSync(new URL('../sites-bridge/drizzle/0001_bridge.sql',import.meta.url),'utf8');
 const key=()=>Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64url');
 function fixture(){
@@ -17,7 +19,7 @@ function fixture(){
   switch(new URL(url).pathname){
    case '/register':{const args=JSON.parse(init.body);return Response.json({client_id:'client-test',redirect_uris:args.redirect_uris,token_endpoint_auth_method:'none'},{status:201})}
    case '/token':{if(fail==='token')throw Error('not available');const body=Object.fromEntries(init.body);
-    assert.equal(body.resource,UPSTREAM+'/mcp');assert.equal(body.client_id,'client-test');if(body.grant_type==='authorization_code')assert.equal(body.redirect_uri,SITES_REDIRECT_URI);
+    assert.equal(body.resource,UPSTREAM+'/mcp');assert.equal(body.client_id,'client-test');if(body.grant_type==='authorization_code')assert.equal(body.redirect_uri,FINAL_SITE+'/alfred/return');else assert.equal(body.redirect_uri,undefined);
     if(beforeIssue)await beforeIssue();const credentials=auth();issued.push(credentials);return Response.json(credentials)}
    case '/mcp':{if(fail==='mcp401')return new Response(null,{status:401});const q=JSON.parse(init.body);assert.ok(init.headers.authorization.startsWith('Bearer access-'));
     if(q.method==='tools/list')return Response.json({jsonrpc:'2.0',id:q.id,result:{tools:[{name:'consulter_budget'}]}});
@@ -29,10 +31,10 @@ function fixture(){
  const req=(path,method='GET',owner='owner-a',headers={},body)=>new Request(SITE+path,{method,headers:{...(owner?{'oai-authenticated-user-id':owner}:{}),...headers},...(body!==undefined?{body}:{})});
  const form=(path,owner='owner-a',origin=SITE)=>bridge.fetch(req(path,'POST',owner,{origin,'content-type':'application/x-www-form-urlencoded'},''),env);
  const tool=(name,args={},owner='owner-a')=>bridge.fetch(req('/mcp','POST',owner,{'content-type':'application/json'},JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',params:{name,arguments:args}})),env).then(r=>r.json()).then(r=>r.result??r.error);
- const begin=async(owner='owner-a')=>{const r=await form('/alfred/start',owner);assert.equal(r.status,303);const url=new URL(r.headers.get('location')),cookie=r.headers.get('set-cookie').split(';')[0];assert.equal(url.origin,UPSTREAM);assert.equal(url.searchParams.get('redirect_uri'),SITES_REDIRECT_URI);return {query:url.searchParams,cookie}};
+ const begin=async(owner='owner-a')=>{const r=await form('/alfred/start',owner);assert.equal(r.status,303);const url=new URL(r.headers.get('location')),cookie=r.headers.get('set-cookie').split(';')[0];assert.equal(url.origin,UPSTREAM);assert.equal(url.searchParams.get('redirect_uri'),FINAL_SITE+'/alfred/return');return {query:url.searchParams,cookie}};
  const callback=(a,{owner='owner-a',state=a.query.get('state'),cookie=a.cookie,iss=UPSTREAM,code='synthetic-code'}={})=>bridge.fetch(req('/alfred/return?'+new URLSearchParams({state,iss,code}),'GET',owner,{cookie}),env);
  const link=async()=>{const a=await begin();assert.equal((await callback(a)).status,303);return a};
- return {sql,env,remote,issued,req,form,tool,begin,callback,link,bridge,setTime:x=>now=x,advance:x=>now+=x,setFail:x=>fail=x,setScope:x=>scope=x,beforeIssue:x=>beforeIssue=x};
+ return {sql,env,remote,issued,req,form,tool,begin,callback,link,bridge,restart:()=>createBridge(handle,()=>now),setTime:x=>now=x,advance:x=>now+=x,setFail:x=>fail=x,setScope:x=>scope=x,beforeIssue:x=>beforeIssue=x};
 }
 test('exact opt-in Sites redirect only; legacy unchanged; PKCE still mandatory',()=>{
  const env={CHATGPT_REDIRECT_URI:'https://chatgpt.com/connector_platform_oauth_redirect'};
@@ -40,6 +42,10 @@ test('exact opt-in Sites redirect only; legacy unchanged; PKCE still mandatory',
  assert.equal(validRedirectUri(SITES_REDIRECT_URI,env),false);
  assert.equal(validRedirectUri(SITES_REDIRECT_URI,{...env,ALFRED_SITES_REDIRECT_URI:'https://evil.example/alfred/return'}),false);
  const enabled={...env,ALFRED_SITES_REDIRECT_URI:SITES_REDIRECT_URI};
+ const retired='https://alfred-passerelle-test.levelstrawberry4.chatgpt.site/alfred/return';
+ assert.equal(SITES_REDIRECT_URI,'https://alfred.levelstrawberry4.chatgpt.site/alfred/return');
+ assert.equal(validRedirectUri(retired,enabled),false);
+ assert.equal(validRedirectUri(retired,{...env,ALFRED_SITES_REDIRECT_URI:retired}),false);
  assert.equal(validRedirectUri(SITES_REDIRECT_URI,enabled),true);
  for(const uri of [SITES_REDIRECT_URI+'?x=1',SITES_REDIRECT_URI+'/',SITES_REDIRECT_URI.replace('https://','http://'),'https://evil.example/alfred/return'])assert.equal(validRedirectUri(uri,enabled),false);
  const request={redirectUri:SITES_REDIRECT_URI,responseType:'code',codeChallengeMethod:'S256',codeChallenge:'a'.repeat(43),resource:RESOURCE,scope:[READ]};
@@ -139,7 +145,7 @@ test('native form documents share origin only; null and foreign origins rejected
 test('definitive Site advertises canonical tools only, keeps authorized legacy aliases and owner storage',async()=>{
  const f=fixture();try{
  const before=await f.bridge.fetch(f.req('/'),f.env);
- const html=await before.text();assert.match(html,/Alfred · connexion privée/);assert.doesNotMatch(html,/passerelle de test|données réelles pour la recette/);
+ const html=await before.text();assert.match(html,/Alfred · connexion privée/);assert.match(html,/name="description" content="Assistant budgétaire personnel privé, connecté à Alfred\."/);assert.doesNotMatch(html,/passerelle de test|données réelles pour la recette/);
  const list=async(bridge)=>bridge.fetch(f.req('/mcp','POST','owner-a',{'content-type':'application/json'},JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/list',params:{}})),f.env).then(r=>r.json()).then(r=>r.result.tools);
  const tools=await list(f.bridge);const names=tools.map(t=>t.name);assert.equal(new Set(names).size,names.length);assert.equal(names.length,12);
  for(const name of ['consulter_budget','consulter_operations','proposer_modification','proposer_modifications','etat_modification','tester_connexion_alfred'])assert.ok(names.includes(name));
@@ -167,5 +173,42 @@ test('batch forwarding is bounded, proposal scope protected, never automatically
  const tooLarge={...batch,items:batch.items.map(x=>({...x,category:'x'.repeat(1000)}))};
  const prior=f.remote.length;assert.equal((await f.tool('proposer_modifications',tooLarge)).code,-32000);assert.equal(f.remote.length,prior);
  f.setFail('mcp401');assert.equal((await f.tool('proposer_modifications',batch)).isError,true);assert.equal(f.remote.length,prior+1);
+ }finally{f.sql.close()}
+});
+
+
+test('clean Site slug uses one exact origin and rejects the retired host before authentication, forwarding or callback exchange',async()=>{
+ const f=fixture();try{
+ assert.equal(SITE,FINAL_SITE);
+ for(const origin of [RETIRED_SITE,'http://alfred.levelstrawberry4.chatgpt.site','https://alfred.levelstrawberry4.chatgpt.site.evil.example','https://evil.example']){
+  const headers={'oai-authenticated-user-id':'owner-a',origin,'content-type':'application/x-www-form-urlencoded'};
+  for(const [path,method,body] of [['/','GET',undefined],['/alfred/return?code=fictif&state=fictif','GET',undefined],['/alfred/start','POST',''],['/alfred/forget','POST',''],['/mcp','POST',JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/list',params:{}})]]){
+   const request=new Request(origin+path,{method,headers,...(body===undefined?{}:{body})});
+   assert.equal((await f.bridge.fetch(request,f.env)).status,400);
+  }
+  assert.equal((await f.form('/alfred/start','owner-a',origin)).status,403);
+ }
+ assert.equal(f.remote.length,0);assert.equal(f.sql.prepare('SELECT COUNT(*) AS n FROM alfred_bridge').get().n,0);
+ const a=await f.begin();assert.equal(a.query.get('redirect_uri'),FINAL_SITE+'/alfred/return');
+ const request=f.remote.find(r=>r.url.endsWith('/register'));assert.deepEqual(JSON.parse(request.init.body).redirect_uris,[FINAL_SITE+'/alfred/return']);
+ const before=f.sql.prepare('SELECT * FROM alfred_bridge').get();
+ const oldReturn=new Request(RETIRED_SITE+'/alfred/return?'+new URLSearchParams({state:a.query.get('state'),iss:UPSTREAM,code:'synthetic-code'}),{headers:{'oai-authenticated-user-id':'owner-a',cookie:a.cookie}});
+ assert.equal((await f.bridge.fetch(oldReturn,f.env)).status,400);assert.equal(f.remote.length,1);assert.deepEqual(f.sql.prepare('SELECT * FROM alfred_bridge').get(),before);
+ const maliciousHeader=await f.bridge.fetch(f.req('/alfred/start','POST','owner-a',{origin:RETIRED_SITE,'content-type':'application/x-www-form-urlencoded','x-forwarded-host':'alfred.levelstrawberry4.chatgpt.site'},''),f.env);assert.equal(maliciousHeader.status,403);
+ assert.equal((await f.callback(a)).status,303);assert.equal(f.issued.length,1);
+ }finally{f.sql.close()}
+});
+
+test('same project state and encrypted grant survive bridge restart; future refresh never carries a redirect URI',async()=>{
+ const f=fixture();try{
+ await f.link();const prior=f.sql.prepare('SELECT * FROM alfred_bridge').get();
+ const restarted=f.restart();
+ // This is the same Site-scoped owner, same database and same KEK. No
+ // code or cookie is needed to read the existing active grant on reload.
+ const check=()=>restarted.fetch(f.req('/mcp','POST','owner-a',{'content-type':'application/json'},JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'tester_connexion_alfred',arguments:{}}})),f.env).then(r=>r.json()).then(r=>r.result);
+ assert.equal((await check()).isError,false);assert.deepEqual(f.sql.prepare('SELECT * FROM alfred_bridge').get(),prior);
+ f.advance(850000);assert.equal((await check()).isError,false);assert.equal(f.issued.length,2);
+ const refresh=Object.fromEntries(f.remote.find(r=>r.url.endsWith('/token')&&r.init.body.get('grant_type')==='refresh_token').init.body);assert.equal(refresh.redirect_uri,undefined);assert.equal(refresh.resource,UPSTREAM+'/mcp');
+ const next=f.sql.prepare('SELECT * FROM alfred_bridge').get();assert.equal(next.generation,prior.generation);assert.notEqual(next.encrypted,prior.encrypted);
  }finally{f.sql.close()}
 });

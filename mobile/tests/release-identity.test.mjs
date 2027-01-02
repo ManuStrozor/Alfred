@@ -11,7 +11,7 @@ test('one Android release identity; package, lock and manifest agree',()=>{
  assert.ok(Number.isSafeInteger(app.android.versionCode)&&app.android.versionCode>=83);
  assert.equal(app.android.package,'fr.manu.alfred.banque');
  assert.equal(app.scheme,'alfred-prive');
- assert.ok(app.android.intentFilters.some(f=>f.action==='VIEW'&&f.autoVerify&&f.data.some(d=>d.scheme==='https'&&d.host==='alfred.manustrozor.workers.dev'&&d.path==='/app/return')));
+ assert.ok(app.android.intentFilters.some(f=>f.action==='VIEW'&&f.autoVerify&&f.data.some(d=>d.scheme==='https'&&d.host==='alfred-bank.manustrozor.workers.dev'&&d.path==='/app/return')));
  assert.deepEqual(Object.keys(lock.packages[''].dependencies).sort(),Object.keys(pkg.dependencies).sort());
 });
 test('mobile test discovery includes every current and future local suite',()=>{

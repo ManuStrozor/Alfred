@@ -1,8 +1,8 @@
 import test from 'node:test';import assert from 'node:assert/strict';import {readFileSync} from 'node:fs';
-import {appReturnOrigin,isBankReturn,validBankReturn,completeBankReturn} from '../src/data/bankReturn.ts';
+import {appReturnOrigin,finalBankOrigin,isBankReturn,validBankReturn,completeBankReturn} from '../src/data/bankReturn.ts';
 const marker={origin:appReturnOrigin,institution:'Test Bank',returnId:'A'.repeat(43)};
 test('wake only exact clean links, local scope required, no untrusted URL data',()=>{
- assert.ok(isBankReturn(appReturnOrigin+'/app/return'));assert.ok(isBankReturn('alfred-prive://bank-return'));
+ assert.ok(isBankReturn(appReturnOrigin+'/app/return'));assert.ok(isBankReturn(finalBankOrigin+'/app/return'));assert.ok(validBankReturn({...marker,origin:finalBankOrigin},finalBankOrigin));assert.equal(validBankReturn(marker,finalBankOrigin),false);assert.equal(isBankReturn(finalBankOrigin+'/app/return?code=x'),false);assert.ok(isBankReturn('alfred-prive://bank-return'));
  for(const u of [null,appReturnOrigin+'/app/return?state=x',appReturnOrigin+'/callback',appReturnOrigin+'/app/return#token',appReturnOrigin+'.invalid/app/return','alfred-prive://bank-return?code=x'])assert.equal(isBankReturn(u),false);
  assert.ok(validBankReturn(marker,appReturnOrigin));assert.equal(validBankReturn(marker,'https://other.invalid'),false);assert.equal(validBankReturn({...marker,returnId:'wrong'},appReturnOrigin),false);
 });
@@ -16,7 +16,7 @@ test('foreground and deep link complete only the expected paired authorization, 
  state={pending:null,connections:[]};assert.equal((await completeBankReturn(marker,status,finish)).done,true);assert.equal(calls,1);
 });
 test('actual Android entry and configuration wire cold start, foreground and exact signed App Link with manual fallback',()=>{
- const app=JSON.parse(readFileSync(new URL('../app.json',import.meta.url)));assert.deepEqual(app.expo.android.intentFilters,[{action:'VIEW',autoVerify:true,data:[{scheme:'https',host:'alfred.manustrozor.workers.dev',path:'/app/return'}],category:['BROWSABLE','DEFAULT']}]);
+ const app=JSON.parse(readFileSync(new URL('../app.json',import.meta.url)));assert.deepEqual(app.expo.android.intentFilters,['alfred-bank.manustrozor.workers.dev','alfred.manustrozor.workers.dev'].map(host=>({action:'VIEW',autoVerify:true,data:[{scheme:'https',host,path:'/app/return'}],category:['BROWSABLE','DEFAULT']})));
  const panel=readFileSync(new URL('../LiveBankPanel.tsx',import.meta.url),'utf8'),screen=readFileSync(new URL('../JalonDeux.tsx',import.meta.url),'utf8'),entry=readFileSync(new URL('../jalon2.js',import.meta.url),'utf8');
  assert.match(entry,/JalonDeux/);assert.match(screen,/<LiveBankPanel[^>]*refreshRef=\{bankRefresh\} onReturn=/);assert.match(panel,/Linking.getInitialURL/);assert.match(panel,/Linking.addEventListener\('url'/);assert.match(panel,/AppState.addEventListener\('change'/);assert.match(panel,/handledResume.current===resume/);assert.match(panel,/savedBankReturn\(x.origin\)/);assert.match(panel,/saveBankReturn\(\{origin:pair.origin,institution:name,returnId:r.returnId\}\)/);assert.match(panel,/Terminer la connexion/);
 });

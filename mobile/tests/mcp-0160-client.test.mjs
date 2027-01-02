@@ -20,7 +20,7 @@ test('Native consent is bound to the exact selected transport before accessing t
 test('Definitive mode uses the exact existing MCP slot and never reads, migrates or deletes the legacy association',()=>{
  const source=read('native/direct/AlfredDirectPackage.java'),routing=read('native/direct/DirectTransport.java');
  assert.doesNotMatch(routing,/alfred-chatgpt-relay|ALFRED1|LEGACY\(/);
- assert.match(routing,/MCP\("mcp","ALFRED2","https:\/\/alfred-mcp-relay\.manustrozor\.workers\.dev\/v1\/","sealed_mcp","AlfredDirectAssociationMcpV1"\)/);
+ assert.match(routing,/MCP\("mcp","ALFRED2","https:\/\/alfred-mcp\.manustrozor\.workers\.dev\/v1\/","sealed_mcp","AlfredDirectAssociationMcpV1"\)/);
  assert.match(routing,/if\(raw==null\|\|"legacy"\.equals\(raw\)\|\|"mcp"\.equals\(raw\)\)return MCP/);
  assert.match(source,/target\.checkStored\(association\.has\("service"\)\?association\.getString\("service"\):null\);\s*association\.put\("service",target\.id\)/);
  assert.match(source,/prefs\.getString\(target\.slot,null\)/);assert.match(source,/prefs\.edit\(\)\.putString\(target\.slot/);assert.match(source,/prefs\.edit\(\)\.remove\(target\.slot\)[\s\S]*edit.commit\(\)/);assert.match(source,/ks\.deleteEntry\(target\.alias\)/);

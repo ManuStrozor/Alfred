@@ -1,7 +1,7 @@
 import {commitmentRate} from './commitments.ts';
 import type {LocalSnapshot} from './localRefresh.ts';
 import {parisBudgetDay} from './localRefresh.ts';
-import {chatGptProjection,chatGptAccounts} from './chatGptExport.ts';
+import {chatGptProjection,chatGptAccounts,datedBankReference} from './chatGptExport.ts';
 import {stableUi} from '../design/uiProfile.ts';
 import {reservationView,isSavingsAccount} from './reservation.ts';
 import {envelopeFigures,saveEnvelope} from './envelopes.ts';
@@ -55,7 +55,7 @@ export function sharingAccountIdentity(snapshot:LocalSnapshot,scope:RichScope){
 }
 export const BATCH_CLASSIFICATION_CAPABILITY='batch_classification_v1';
 export type SharedReminderState={actifs:boolean;autorises:boolean;sains:boolean;delai_jours:1|3|7};
-export type RichPublicationDetails={enriched:boolean;reminders:SharedReminderState|null};
+export type RichPublicationDetails={enriched:boolean;reminders:SharedReminderState|null;revision?:2};
 export const legacyPublication:RichPublicationDetails={enriched:false,reminders:null};
 export function validSharedReminderState(v:unknown):v is SharedReminderState|null{
  if(v===null)return true;
@@ -65,7 +65,7 @@ export function validSharedReminderState(v:unknown):v is SharedReminderState|nul
 const utf8Length=(v:string)=>[...v].reduce((n,c)=>n+(c.codePointAt(0)!<0x80?1:c.codePointAt(0)!<0x800?2:c.codePointAt(0)!<0x10000?3:4),0);
 export function richSnapshot(snapshot:LocalSnapshot,scope:RichScope,now:Date,batchCapable=true,publication:RichPublicationDetails=legacyPublication){
  const {data:d,prefs,day}=snapshot;
- if(typeof publication.enriched!=='boolean'||!validSharedReminderState(publication.reminders))throw Error('Contexte du partage incompatible.');
+ if(typeof publication.enriched!=='boolean'||!validSharedReminderState(publication.reminders)||publication.revision!==undefined&&(publication.revision!==2||!publication.enriched))throw Error('Contexte du partage incompatible.');
  if(stableUi(prefs).hideAmounts||parisBudgetDay(now)!==day||![0,30,90,365].includes(scope.historique)||typeof scope.libelles!=='boolean'||typeof scope.epargne!=='boolean')throw Error('Partage indisponible.');
  const accounts=sharedAccounts(snapshot,scope);
  if(!accounts.length||accounts.length>32)throw Error('Nombre de comptes non pris en charge.');
@@ -86,15 +86,16 @@ export function richSnapshot(snapshot:LocalSnapshot,scope:RichScope,now:Date,bat
  // alias preserves grouping without exposing the custom text; it is valid
  // for the specific publication, like operation and account references.
  const categoryAliases=new Map([...new Set([...tx.map(t=>t.categoryId),...rules.map(r=>r.category)].filter((v):v is string=>validCategory(v)&&!canonicalOperationCategories.has(v)))].sort().map((name,i)=>[name,categoryAliasPrefix+(i+1)]));
- const eligible=new Set(chatGptAccounts(snapshot).map(a=>a.id));
+ const datedBalances=publication.revision===2,published=datedBalances?now:undefined;
+ const eligible=new Set(chatGptAccounts(snapshot,published).map(a=>a.id));
  const opRules={...prefs.operationRules,...projection.rules},payIds=salaryCreditIds(d,prefs.paydaySchedule);
  const summaries=accounts.map(a=>{
    const ref=d.bankBalanceReferences?.[a.id],connected=a.id.startsWith('eb:')||!!ref;
-   const known=ref&&ref.asOf<=day&&Number.isFinite(Date.parse(ref.observedAt))&&ref.balanceType!=='OTHR';
-   const balance=connected?(known?ref.amountCents:null):reservationView(d,a.id,day,prefs.paydaySchedule,projection).real;
-   const fresh=eligible.has(a.id)&&(!connected||known);
-   let budget=null; if(fresh)try{budget=chatGptProjection(snapshot,a.id,now,projection)}catch{}
-   return {ref:accountMap.get(a.id)!,nom:scope.libelles?displayAccountName(a.name,connected):accountMap.get(a.id)!,type:a.type,hors_budget:!!a.excludedFromBudget||isSavingsAccount(a),solde_centimes:balance,observe_le:connected?(known?ref.observedAt:null):now.toISOString(),budget};
+   const known=datedBalances?datedBankReference(snapshot,a,now)!==null:ref&&ref.asOf<=day&&Number.isFinite(Date.parse(ref.observedAt))&&ref.balanceType!=='OTHR';
+   const balance=connected?(known?ref!.amountCents:null):reservationView(d,a.id,day,prefs.paydaySchedule,projection).real;
+   const available=eligible.has(a.id)&&(!connected||known);
+   let budget=null; if(available)try{budget=chatGptProjection(snapshot,a.id,now,projection,datedBalances)}catch{}
+   return {ref:accountMap.get(a.id)!,nom:scope.libelles?displayAccountName(a.name,connected):accountMap.get(a.id)!,type:a.type,hors_budget:!!a.excludedFromBudget||isSavingsAccount(a),solde_centimes:balance,observe_le:connected?(known?ref!.observedAt:null):now.toISOString(),budget};
  });
  const pocketRows=pockets.map(p=>{const f=envelopeFigures(d,p,day,projection),g=p.budgetFrequency==='goal'?goalProgress(d,p,day,undefined,undefined,projection):null;return {ref:pocketMap.get(p.id)!,compte:accountMap.get(pocketAccount(p)!)!,nom:scope.libelles?displayText(p.name):pocketMap.get(p.id)!,frequence:p.budgetFrequency??'once',budget_centimes:p.commitment?commitmentRate(p.commitment,day):p.budgetCents??null,regle:p.budgetFrequency==='goal'?'Épargne':prefs.pocketRules?.[p.id]??null,finance_centimes:f.funded,depense_centimes:f.spent,reste_centimes:f.left,cible_centimes:g?.target??null,epargne_centimes:g?.saved??null}});
  const planRows=plans.map(f=>({ref:planMap.get(f.id)!,compte:accountMap.get(f.accountId!)!,nom:scope.libelles?displayText(f.label):planMap.get(f.id)!,type:f.kind,montant_centimes:f.amountCents,debut:f.startDate,fin:f.endDate??null,intervalle_mois:f.intervalMonths,mois_actifs:f.activeMonths??[],regle:f.budgetRule??null}));
@@ -104,9 +105,15 @@ export function richSnapshot(snapshot:LocalSnapshot,scope:RichScope,now:Date,bat
  const ruleRows=rules.map(r=>({ref:rulesMap.get(r.id)!,compte:accountMap.get(r.accountId)!,nom:scope.libelles?displayText(r.label):rulesMap.get(r.id)!,pochette:r.pocketId?pocketMap.get(r.pocketId)??null:null,categorie:sharedCategory(r.category,scope,categoryAliases),regle:r.budgetRule??null,active:r.enabled}));
  const detailedCycles=[] as ({compte:string;debut:string;fin_exclue:string}&NonNullable<ReturnType<typeof cycleDetails>>)[];
  const cycles=[] as {compte:string;debut:string;fin_exclue:string;mois:string;estime:boolean;revenus_centimes:number;depenses_centimes:number;net_centimes:number;operations:number}[];
+ // The consent window may start inside the preceding cycle. Include its
+ // clipped portion (or an explicit closing-day assignment), without changing
+ // the exact cycle selection of previously published documents.
  const n=scope.historique===365?12:scope.historique===90?3:scope.historique===30?1:0;
- for(const a of accounts)if(!a.excludedFromBudget&&!isSavingsAccount(a))for(let i=0;i<n;i++){
-  const p=budgetPeriod(d,day,prefs.paydaySchedule,i,projection),shared=publication.enriched?sharedCycleAnalysis(snapshot,a.id,p,projection,from):null;
+ for(const a of accounts)if(!a.excludedFromBudget&&!isSavingsAccount(a))for(let i=0;i<(datedBalances&&n?14:n);i++){
+  const p=budgetPeriod(d,day,prefs.paydaySchedule,i,projection);
+  if(datedBalances&&p.end<from)break;
+  if(datedBalances&&i===13&&p.from>=from)throw Error('Historique trop complexe pour cette période de partage.');
+  const shared=publication.enriched?sharedCycleAnalysis(snapshot,a.id,p,projection,from):null;
   const m=publication.enriched?shared?.analysis:monthlyAnalysis(d,p.month,a.id,day,prefs.pocketRules,prefs.operationRules,p,projection);
   if(!m)continue;const identity={compte:accountMap.get(a.id)!,debut:p.from,fin_exclue:p.end};
   cycles.push({...identity,mois:p.month,estime:p.estimated,revenus_centimes:m.income,depenses_centimes:m.expense,net_centimes:m.net,operations:m.count});
@@ -127,12 +134,12 @@ export function richSnapshot(snapshot:LocalSnapshot,scope:RichScope,now:Date,bat
  const details=publication.enriched?{
   pochettes:pockets.map(p=>({ref:pocketMap.get(p.id)!,...pocketDetails(snapshot,p,projection,scope.libelles,keywordText)})),
   previsions:plans.map(p=>({ref:planMap.get(p.id)!,...forecastDetails(snapshot,p,projection,scope.historique?from:undefined)})),
-  comptes:accounts.map(a=>({ref:accountMap.get(a.id)!,...accountDetails(snapshot,a,projection,scope.historique?from:null)})),
+  comptes:accounts.map(a=>({ref:accountMap.get(a.id)!,...accountDetails(snapshot,a,projection,scope.historique?from:null,published)})),
   cycles:detailedCycles,regles:rules.map(r=>({ref:rulesMap.get(r.id)!,critere:r.criterion,debut:r.from,conflits:reviewCounts.get(r.id)??0})),
-  previsionnel:(()=>{try{return outlookDetails(snapshot,accountMap,projection)}catch{return [];}})(),
+  previsionnel:(()=>{try{return outlookDetails(snapshot,accountMap,projection,published)}catch{return [];}})(),
   historique:historyDetails(txAll,tx,movementsAll,movements),rappels:publication.reminders
  }:undefined;
- const payload={schema_version:2,...(batchCapable?{capabilities:[BATCH_CLASSIFICATION_CAPABILITY]}:{}),devise:'EUR',genere_le:now.toISOString(),jour_budget:day,scope,comptes:summaries,pochettes:pocketRows,operations:operationRows,deplacements:movements,previsions:planRows,regles:ruleRows,cycles,paie:salary,historique:{debut:scope.historique?from:null,total:txAll.length,transmis:tx.length,tronque:txAll.length>tx.length,deplacements_total:movementsAll.length,deplacements_transmis:movements.length},...(details?{enrichissement:details}:{})};
+ const payload={schema_version:2,...(datedBalances?{analyse_version:1}:{}),...(batchCapable?{capabilities:[BATCH_CLASSIFICATION_CAPABILITY]}:{}),devise:'EUR',genere_le:now.toISOString(),jour_budget:day,scope,comptes:summaries,pochettes:pocketRows,operations:operationRows,deplacements:movements,previsions:planRows,regles:ruleRows,cycles,paie:salary,historique:{debut:scope.historique?from:null,total:txAll.length,transmis:tx.length,tronque:txAll.length>tx.length,deplacements_total:movementsAll.length,deplacements_transmis:movements.length},...(details?{enrichissement:details}:{})};
  const proof=canonicalProof({data:d,prefs,day,scope});
  if(proof.length>8000000)throw Error("Historique local trop volumineux pour sécuriser les modifications. Aucune donnée n’a été publiée.");
  let json=JSON.stringify(payload);

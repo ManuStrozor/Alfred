@@ -1,10 +1,12 @@
 export const appReturnOrigin='https://alfred.manustrozor.workers.dev';
-export const isBankReturn=(url:string|null)=>url===appReturnOrigin+'/app/return'||url==='alfred-prive://bank-return';
+export const finalBankOrigin='https://alfred-bank.manustrozor.workers.dev';
+export const supportsBankReturn=(origin:string)=>origin===appReturnOrigin||origin===finalBankOrigin;
+export const isBankReturn=(url:string|null)=>url===appReturnOrigin+'/app/return'||url===finalBankOrigin+'/app/return'||url==='alfred-prive://bank-return';
 export type BankReturn={origin:string;institution:string;returnId:string};
 export type ReturnState={pending?:{institution:string;ready:boolean;returnId?:string}|null;connections?:{institution:string;status:string}[]};
 export function validBankReturn(v:unknown,origin:string):v is BankReturn {
  const a=v as BankReturn|null;
- return !!a&&origin===appReturnOrigin&&a.origin===origin&&typeof a.institution==='string'&&a.institution.length>0&&typeof a.returnId==='string'&&/^[-\w]{43}$/.test(a.returnId);
+ return !!a&&supportsBankReturn(origin)&&a.origin===origin&&typeof a.institution==='string'&&a.institution.length>0&&typeof a.returnId==='string'&&/^[-\w]{43}$/.test(a.returnId);
 }
 // The URL is only a wake-up signal. The paired API and private local marker
 // determine which authorization can be completed.

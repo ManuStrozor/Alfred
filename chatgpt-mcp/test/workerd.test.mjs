@@ -9,7 +9,7 @@ import { budgetPrefs } from '../../mobile/src/data/dailyBudget.ts';
 import { parisBudgetDay } from '../../mobile/src/data/localRefresh.ts';
 const root=new URL('../',import.meta.url);
 const base='https://alfred-mcp.manustrozor.workers.dev',resource=base+'/mcp',relay='https://alfred-mcp-relay.manustrozor.workers.dev';
-const site='https://alfred-passerelle-test.levelstrawberry4.chatgpt.site',siteCb=site+'/alfred/return';
+const site='https://alfred.levelstrawberry4.chatgpt.site',siteCb=site+'/alfred/return';
 const cb='https://chatgpt.com/connector_platform_oauth_redirect',serviceSecret='S'.repeat(43),kek='K'.repeat(43);
 const random=()=>Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64url');
 const digest=async v=>Buffer.from(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(v)));
@@ -27,7 +27,7 @@ const richBatch=at=>{
   pockets:[],allocations:[],transfers:[],recurring:[],transactions:Array.from({length:100},(_,i)=>transaction(i)),
   bankInternalMovements:[{...transaction(100),source:'bank',label:'Déplacement fictif ignoré'}]
  }};
- return richSnapshot(snapshot,{historique:90,libelles:true,epargne:true},now,true,{enriched:true,reminders:null});
+ return richSnapshot(snapshot,{historique:90,libelles:true,epargne:true},now,true,{enriched:true,revision:2,reminders:null});
 };
 async function envelope(p,pair,key){
  const iv=crypto.getRandomValues(new Uint8Array(12)),generated=Date.parse(p.genere_le),k=await crypto.subtle.importKey('raw',Buffer.from(key,'base64url'),'AES-GCM',false,['encrypt']);
@@ -38,7 +38,7 @@ function cookieMap(){const m=new Map();return {
  receive(r){for(const raw of r.headers.getSetCookie()){const [item]=raw.split(';');const i=item.indexOf('=');const k=item.slice(0,i),v=item.slice(i+1);if(v)m.set(k,v);else m.delete(k);}},
  get header(){return [...m].map(([k,v])=>k+'='+v).join('; ');}
 };}
-test('real Workerd OAuth + Alfred phone approval + MCP + independent relay, synthetic only',{timeout:120000},async()=>{
+test('real Workerd OAuth + phone approval + consolidated MCP + transferred relay facade compatibility, synthetic only',{timeout:120000},async()=>{
  const bundle=(await build({entryPoints:[new URL('worker.mjs',root).pathname],bundle:true,format:'esm',platform:'browser',external:['cloudflare:workers'],write:false})).outputFiles[0].text;
  const bridgeBundle=(await build({stdin:{contents:"import {createBridge} from './sites-bridge/worker.mjs'; export default {fetch(req,env){return createBridge((url,init)=>env.MCP_TEST.fetch(new Request(url,init)),()=>Date.now()+Number(req.headers.get('x-synthetic-clock-offset')||0)).fetch(req,env)}};",resolveDir:root.pathname,sourcefile:'bridge-test.mjs'},bundle:true,format:'esm',platform:'browser',write:false})).outputFiles[0].text;
  const bridgeKek=random();
@@ -47,10 +47,10 @@ test('real Workerd OAuth + Alfred phone approval + MCP + independent relay, synt
  const closedBindings={PAIR_KEK:kek,ALFRED_RELAY_SECRET:serviceSecret,CHATGPT_REDIRECT_URI:cb};
  let mf;
  mf=new Miniflare(convertV4MiniflareOptions({workers:[
-  {name:'mcp',routes:['alfred-mcp.manustrozor.workers.dev/*','evil.example/*'],modules:[{type:'ESModule',path:'worker.mjs',contents:bundle}],compatibilityDate:'2026-12-30',kvNamespaces:['OAUTH_KV'],d1Databases:['DB'],serviceBindings:{MCP_RELAY:'relay'},bindings:{...closedBindings,ALFRED_SITES_REDIRECT_URI:siteCb,DEVICE_ENROLLMENT_HASH:enrollmentHash,DEVICE_ENROLLMENT_EXPIRES_AT:new Date(Date.now()+20*60000).toISOString()},outboundService:async()=>{throw Error('External identity provider forbidden');}},
-  {name:'closed',modules:[{type:'ESModule',path:'worker.mjs',contents:bundle}],compatibilityDate:'2026-12-30',kvNamespaces:['OAUTH_KV'],d1Databases:['DB'],serviceBindings:{MCP_RELAY:'relay'},bindings:closedBindings},
-  {name:'bridge',routes:['alfred-passerelle-test.levelstrawberry4.chatgpt.site/*'],modules:[{type:'ESModule',path:'bridge.mjs',contents:bridgeBundle}],compatibilityDate:'2026-12-30',d1Databases:['DB'],serviceBindings:{MCP_TEST:'mcp'},bindings:{ALFRED_BRIDGE_KEK:bridgeKek}},
-  {name:'relay',routes:['alfred-mcp-relay.manustrozor.workers.dev/*'],modules:[{type:'ESModule',path:'relay.mjs',contents:relayCode}],compatibilityDate:'2026-12-30',bindings:{SITE_SECRET:serviceSecret},durableObjects:{RELAY:{className:'EncryptedRelay',useSQLite:true}}}
+  {name:'mcp',routes:['alfred-mcp.manustrozor.workers.dev/*','evil.example/*'],modules:[{type:'ESModule',path:'worker.mjs',contents:bundle}],compatibilityDate:'2026-12-30',kvNamespaces:['OAUTH_KV'],d1Databases:['DB'],durableObjects:{RELAY:{className:'EncryptedRelay',useSQLite:true}},bindings:{...closedBindings,ALFRED_SITES_REDIRECT_URI:siteCb,DEVICE_ENROLLMENT_HASH:enrollmentHash,DEVICE_ENROLLMENT_EXPIRES_AT:new Date(Date.now()+20*60000).toISOString()},outboundService:async()=>{throw Error('External identity provider forbidden');}},
+  {name:'closed',modules:[{type:'ESModule',path:'worker.mjs',contents:bundle}],compatibilityDate:'2026-12-30',kvNamespaces:['OAUTH_KV'],d1Databases:['DB'],durableObjects:{RELAY:{className:'EncryptedRelay',useSQLite:true}},bindings:closedBindings},
+  {name:'bridge',routes:['alfred.levelstrawberry4.chatgpt.site/*'],modules:[{type:'ESModule',path:'bridge.mjs',contents:bridgeBundle}],compatibilityDate:'2026-12-30',d1Databases:['DB'],serviceBindings:{MCP_TEST:'mcp'},bindings:{ALFRED_BRIDGE_KEK:bridgeKek}},
+  {name:'relay',routes:['alfred-mcp-relay.manustrozor.workers.dev/*'],modules:[{type:'ESModule',path:'relay.mjs',contents:relayCode}],compatibilityDate:'2026-12-30',bindings:{SITE_SECRET:serviceSecret},durableObjects:{RELAY:{className:'EncryptedRelay',scriptName:'mcp'}}}
  ]}));
  try{
   const db=await mf.getD1Database('DB','mcp');
@@ -60,7 +60,14 @@ test('real Workerd OAuth + Alfred phone approval + MCP + independent relay, synt
   const siteRequest=(path,{method='GET',owner='synthetic-site-owner',headers={},body}={})=>bridge.fetch(site+path,{method,headers:{...(owner?{'oai-authenticated-user-id':owner}:{}),...headers},redirect:'manual',...(body!==undefined?{body}:{})});
   const siteTool=async(name,args={},owner='synthetic-site-owner',clockOffset=0)=>(await(await siteRequest('/mcp',{method:'POST',owner,headers:{'content-type':'application/json','x-synthetic-clock-offset':String(clockOffset)},body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',params:{name,arguments:args}})})).json()).result;
   const fetch=(path,opt={})=>worker.fetch(base+path,{redirect:'manual',...opt});
-  const relayCall=(op,data,token)=>relayWorker.fetch(relay+'/v1/'+op,{method:'POST',headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:JSON.stringify(data)});
+  const relayRequest=(op,data,token)=>({method:'POST',headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:JSON.stringify(data)});
+  const oldRelayCall=(op,data,token)=>relayWorker.fetch(relay+'/v1/'+op,relayRequest(op,data,token));
+  const newRelayCall=(op,data,token)=>worker.fetch(base+'/v1/'+op,relayRequest(op,data,token));
+  // Miniflare cannot execute a Cloudflare control-plane namespace transfer.
+  // Model the documented post-transfer forwarding binding to that SAME single
+  // SQL-backed DO. First exercise old APK routes, then switch to new APK host
+  // WITHOUT re-pairing, moving keys, changing the OAuth grant or republishing.
+  let relayCall=oldRelayCall;
   const form=(path,values,cookies)=>fetch(path,{method:'POST',headers:{Origin:base,'Content-Type':'application/x-www-form-urlencoded',...(cookies?{Cookie:cookies.header}:{})},body:new URLSearchParams(values)});
   const rpc=(method,params={},token)=>fetch('/mcp',{method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json, text/event-stream',...(token?{Authorization:'Bearer '+token}:{})},body:JSON.stringify({jsonrpc:'2.0',id:1,method,params})});
   const tool=async(name,args,token)=>(await(await rpc('tools/call',{name,arguments:args},token)).json()).result;
@@ -76,7 +83,7 @@ test('real Workerd OAuth + Alfred phone approval + MCP + independent relay, synt
   assert.deepEqual([...asm.scopes_supported].sort(),['alfred:propose','alfred:read']);
   assert.ok(meta.authorization_servers.includes(base));
   const transport=await readFile(new URL('../mobile/native/direct/DirectTransport.java',root),'utf8');
-  assert.ok(transport.includes('MCP("mcp","ALFRED2","'+relay+'/v1/"'));
+  assert.ok(transport.includes('MCP("mcp","ALFRED2","'+base+'/v1/"'));
   // Old Site identity header cannot be used to enroll or reach the new management API.
   assert.equal((await fetch('/api/direct',{headers:{'oai-authenticated-user-id':'fake'}})).status,404);
   const deviceCall=(path,method,body,deviceToken,headers={})=>fetch('/api/device/'+path,{method,headers:{'Content-Type':'application/json',...(deviceToken?{Authorization:'Bearer '+deviceToken}:{}),...headers},...(body!==undefined?{body:JSON.stringify(body)}:{})});
@@ -95,10 +102,12 @@ test('real Workerd OAuth + Alfred phone approval + MCP + independent relay, synt
   assert.deepEqual(await(await deviceCall('status','GET',undefined,ownerDevice)).json(),{association:'absente',authorized:false});
   const register=redirect_uris=>fetch('/register',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({client_name:'Synthetic test client',redirect_uris,token_endpoint_auth_method:'none',grant_types:['authorization_code','refresh_token'],response_types:['code']})});
   assert.equal((await register(['https://evil.example/return'])).status,400);
+  const retiredCallback='https://alfred-passerelle-test.levelstrawberry4.chatgpt.site/alfred/return';
+  assert.equal((await register([retiredCallback])).status,400);
   const registration=await register([cb]); assert.equal(registration.status,201,await registration.clone().text());const client=(await registration.json()).client_id;
-  async function begin(scope='alfred:read',options={}){
+  async function begin(scope='alfred:read',options={},headers={}){
    const jar=cookieMap(),verifier=random(),q=new URLSearchParams({response_type:'code',client_id:client,redirect_uri:cb,resource,scope,state:'test-state',code_challenge:await challenge(verifier),code_challenge_method:'S256',...options});
-   const r=await fetch('/authorize?'+q);if(r.status!==200)return {r};jar.receive(r);
+   const r=await fetch('/authorize?'+q,{headers});if(r.status!==200)return {r};jar.receive(r);
    const html=await r.text(),handle=/name="handle" value="([^"]+)"/.exec(html)[1],code=/name="phone_code" value="([^"]+)"/.exec(html)[1];
    assert.ok(/^[A-Za-z0-9_-]{22}$/.test(code));
    const params={handle,phone_code:code,decision:'continue'};
@@ -112,7 +121,7 @@ test('real Workerd OAuth + Alfred phone approval + MCP + independent relay, synt
    assert.equal(approved.status,200,await approved.clone().text());
    assert.equal((await deviceCall('authorization/approve','POST',{code:a.code,allowProposals},ownerDevice)).status,409);
   }
-  async function exchange(a,{wrongVerifier=false,replay=false}={}){
+  async function exchange(a,{wrongVerifier=false,replay=false,allTokens=false}={}){
    const callback=await form('/authorize',a.params,a.jar);
    assert.equal(callback.status,302,await callback.clone().text());
    const back=new URL(callback.headers.get('Location'));assert.equal(back.origin,'https://chatgpt.com');assert.equal(back.searchParams.get('state'),'test-state');
@@ -123,13 +132,45 @@ test('real Workerd OAuth + Alfred phone approval + MCP + independent relay, synt
    const tok=await exchange(a.verifier);assert.equal(tok.status,200,await tok.clone().text());const result=await tok.json();assert.ok(result.access_token);
    if(replay)assert.equal((await exchange(a.verifier)).status,400);
    assert.notEqual((await form('/authorize',a.params,a.jar)).status,302);
-   return result.access_token;
+   return allTokens?result:result.access_token;
   }
   async function grant(scope,opts={}){
    const a=await begin(scope);assert.equal(a.r.status,200);
    await approve(a,scope.includes('alfred:propose')&&!opts.narrow);
    return exchange(a,opts);
   }
+  // These synthetic records mimic clients/consents created before the Site URL
+  // was retired. A malformed request and a cookie-bound cancellation must not
+  // return an OAuth error or state to the old callback, even though library KV
+  // still knows that client. Normal current-client errors remain functional.
+  const staleKV=await mf.getKVNamespace('OAUTH_KV','mcp'),staleClientKey='client:'+client;
+  const validClientRecord=await staleKV.get(staleClientKey,'json');
+  const testIP={'CF-Connecting-IP':'198.51.100.27'};
+  const liveMalformed=await begin('alfred:read',{resource:'https://evil.example/mcp'},testIP);
+  assert.equal(liveMalformed.r.status,302);
+  assert.equal(new URL(liveMalformed.r.headers.get('Location')).origin,'https://chatgpt.com');
+  const staleConsent=await begin('alfred:read',{},testIP);
+  assert.equal(staleConsent.r.status,200);
+  const transactionHandle=staleConsent.params.handle;
+  const transactionId=(await digest(transactionHandle)).toString('hex');
+  const txKey='transaction:'+transactionId,storedTransaction=await staleKV.get(txKey);
+  const [txNonce,txCipher]=storedTransaction.split('.');
+  const txCryptoKey=await crypto.subtle.importKey('raw',await digest('oauth-transaction-key:'+transactionHandle),'AES-GCM',false,['encrypt','decrypt']);
+  const txRecord=JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:Buffer.from(txNonce,'base64url')},txCryptoKey,Buffer.from(txCipher,'base64url'))));
+  assert.equal(txRecord.request.redirectUri,cb);
+  txRecord.request.redirectUri=retiredCallback;
+  const txNewNonce=crypto.getRandomValues(new Uint8Array(12));
+  const txNewCipher=await crypto.subtle.encrypt({name:'AES-GCM',iv:txNewNonce},txCryptoKey,new TextEncoder().encode(JSON.stringify(txRecord)));
+  await staleKV.put(txKey,Buffer.from(txNewNonce).toString('base64url')+'.'+Buffer.from(txNewCipher).toString('base64url'),{expirationTtl:600});
+  await db.prepare('UPDATE device_authorizations SET redirect_uri=? WHERE handle_hash=?').bind(retiredCallback,transactionId).run();
+  await staleKV.put(staleClientKey,JSON.stringify({...validClientRecord,redirectUris:[retiredCallback]}));
+  const retiredMalformed=await begin('alfred:read',{resource:'https://evil.example/mcp',redirect_uri:retiredCallback},testIP);
+  assert.equal(retiredMalformed.r.status,403);assert.equal(retiredMalformed.r.headers.get('Location'),null);
+  const staleCancel=()=>fetch('/authorize',{method:'POST',headers:{Origin:base,'Content-Type':'application/x-www-form-urlencoded',Cookie:staleConsent.jar.header,...testIP},body:new URLSearchParams({...staleConsent.params,decision:'cancel'})});
+  const canceledStale=await staleCancel();assert.equal(canceledStale.status,403);assert.equal(canceledStale.headers.get('Location'),null);
+  assert.equal(await staleKV.get(txKey),null);assert.equal(await db.prepare('SELECT * FROM device_authorizations WHERE handle_hash=?').bind(transactionId).first(),null);
+  assert.notEqual((await staleCancel()).status,302);
+  await staleKV.put(staleClientKey,JSON.stringify(validClientRecord));
   // Wrong host, resource and PKCE method cannot begin usable approval.
   for(const options of [{redirect_uri:'https://evil.example/return'},{resource:'https://evil.example/mcp'},{code_challenge_method:'plain'}])assert.notEqual((await begin('alfred:read',options)).r.status,200);
   const pending=await begin();assert.equal((await form('/authorize',pending.params,pending.jar)).status,200);
@@ -171,6 +212,25 @@ test('real Workerd OAuth + Alfred phone approval + MCP + independent relay, synt
   assert.equal((await(await relayCall('commands',{pair},device)).json()).command,null);
   const prop=await tool('proposer_modification',args,token);assert.equal(prop.isError,false,JSON.stringify(prop));
   const command=(await(await relayCall('commands',{pair},device)).json()).command;assert.equal(command.id,prop.structuredContent.id);
+  // The old APK and new APK have the exact same pair, token and DO generation.
+  // Existing pending proposal ciphertext is unchanged; neither host may replay
+  // or supersede it automatically, and the MCP bearer grant is preserved.
+  assert.deepEqual((await(await newRelayCall('commands',{pair},device)).json()).command,command);
+  assert.equal((await newRelayCall('claim',{pair,claim})).status,401);
+  const storedState=await (await oldRelayCall('read',{pair},serviceSecret)).json();assert.deepEqual(storedState.envelope,e);assert.equal(storedState.command.id,command.id);
+  assert.equal(storedState.pair_expiry,row.pair_expiry);assert.equal(storedState.last,command.base);
+  const liveRow=await db.prepare('SELECT * FROM pairs').first();assert.equal(liveRow.pair_id,pair);assert.equal(liveRow.wrapped_key,row.wrapped_key);assert.equal(liveRow.pair_expiry,row.pair_expiry);
+  // Public merged routes cannot exercise privileged methods, even with the
+  // internal service secret and an otherwise correct shape or OAuth token.
+  for(const [op,body] of [['create',{pair,claim_hash:'a'.repeat(64)}],['read',{pair}],['revoke',{pair}],['propose',{pair,command}]]){
+   assert.equal((await newRelayCall(op,body,serviceSecret)).status,404);assert.equal((await newRelayCall(op,body,token)).status,404);
+  }
+  assert.equal((await newRelayCall('commands',{pair},token)).status,401);
+  assert.equal((await newRelayCall('commands',{pair},serviceSecret)).status,401);
+  const cors=await worker.fetch(base+'/v1/commands',{...relayRequest('commands',{pair},device),headers:{...relayRequest('commands',{pair},device).headers,Origin:'https://chatgpt.com'}});assert.ok([400,403].includes(cors.status),await cors.clone().text());assert.equal(cors.headers.get('access-control-allow-origin'),null);
+  assert.equal((await worker.fetch('https://evil.example/v1/commands',relayRequest('commands',{pair},device))).status,400);
+  relayCall=newRelayCall; // exactly the fixed URL change of the new APK
+
   // An automatic refresh cannot supersede a live proposal or move its base/watermark.
   const newer=await envelope(rich(Date.now()+2).payload,pair,key);
   assert.equal((await relayCall('publish',{pair,envelope:newer,automatic:true},device)).status,423);
@@ -185,7 +245,7 @@ test('real Workerd OAuth + Alfred phone approval + MCP + independent relay, synt
   assert.throws(()=>previewChange(projection,{...decoded,base:decoded.base-1}));
   assert.equal((await relayCall('receipt',{pair,id:command.id,status:'applied'},serviceSecret)).status,401);
   assert.equal((await relayCall('receipt',{pair,id:command.id,status:'applied'},device)).status,200);
-  assert.equal((await relayCall('receipt',{pair,id:command.id,status:'applied'},device)).status,200);
+  assert.equal((await oldRelayCall('receipt',{pair,id:command.id,status:'applied'},device)).status,200);
   assert.equal((await tool('etat_modification',{},token)).structuredContent.dernier_resultat.status,'applied');
   await new Promise(resolve=>setTimeout(resolve,1100));
   // The existing tool descriptors and Site bridge must forward the optional
@@ -241,9 +301,12 @@ test('real Workerd OAuth + Alfred phone approval + MCP + independent relay, synt
   // MCP via Sites, including >16KiB UTF-8 request and encrypted relay response.
   await new Promise(resolve=>setTimeout(resolve,1100));
   const phone=richBatch(Date.now()),bp=phone.payload;
+  assert.equal(bp.analyse_version,1); // new revision after explicit publication confirmation
   assert.equal(bp.operations.length,101);assert.equal(bp.operations.at(-1).ref,'O101');assert.equal(bp.operations.at(-1).ignoree,true);
   assert.equal(bp.operations.slice(0,100).some(x=>x.ignoree),false);
-  assert.equal((await relayCall('publish',{pair,envelope:await envelope(bp,pair,key),automatic:true},device)).status,201);
+  const largePublication={pair,envelope:await envelope(bp,pair,key)};
+  assert.ok(Buffer.byteLength(JSON.stringify(largePublication))>16384);
+  assert.equal((await relayCall('publish',largePublication,device)).status,201);
   const batchRead=await siteTool('consulter_operations');
   assert.deepEqual(batchRead.structuredContent.capabilities,['batch_classification_v1']);
   const items=bp.operations.slice(0,100).map(o=>({action:'classer_operation',target:o.ref,rule:'Besoins',category:'雪'.repeat(100)}));
@@ -283,11 +346,12 @@ test('real Workerd OAuth + Alfred phone approval + MCP + independent relay, synt
   assert.equal((await siteTool('test_consulter_budget')).isError,true);
   assert.equal(await bridgeDb.prepare('SELECT * FROM alfred_bridge').first(),null);
   assert.equal((await relayCall('commands',{pair},device)).status,401);
+  assert.equal((await oldRelayCall('commands',{pair},device)).status,401);
   assert.notEqual((await form('/authorize',oldApproval.params,oldApproval.jar)).status,302);
   assert.deepEqual(await(await deviceCall('status','GET',undefined,ownerDevice)).json(),{association:'absente',authorized:false});
   assert.deepEqual(await(await deviceCall('access','DELETE',undefined,ownerDevice)).json(),{supprime:true,relais_revoque:true});
   assert.equal((await deviceCall('pair','POST',{},ownerDevice)).status,403);
-  const fresh=await grant('alfred:read');
+  const retiring=await grant('alfred:read',{allTokens:true}),fresh=retiring.access_token;assert.ok(retiring.refresh_token);
   assert.equal((await rpc('tools/list',{},fresh)).status,200);
   assert.equal((await tool('consulter_budget',{},fresh)).isError,true);
   // Recovery is explicitly an admin re-provision of the hashed one-time secret, not a public reset.
@@ -295,8 +359,15 @@ test('real Workerd OAuth + Alfred phone approval + MCP + independent relay, synt
   const oldPair=(await second.json()).code.split('.');
   const oldRelayToken=(await(await relayCall('claim',{pair:oldPair[1],claim:oldPair[2]})).json()).token;
   const oldPending=await begin();assert.equal(oldPending.r.status,200);await approve(oldPending);
+  const oauthKV=await mf.getKVNamespace('OAUTH_KV','mcp'),clientKey='client:'+client;
+  const originalClient=await oauthKV.get(clientKey,'json');assert.deepEqual(originalClient.redirectUris,[cb]);
+  await oauthKV.put(clientKey,JSON.stringify({...originalClient,redirectUris:[retiredCallback]}));
+  assert.equal((await rpc('tools/list',{},retiring.access_token)).status,401);
+  const retiredRefresh=await form('/token',{grant_type:'refresh_token',client_id:client,refresh_token:retiring.refresh_token,resource});
+  assert.equal(retiredRefresh.status,400,await retiredRefresh.clone().text());assert.equal((await retiredRefresh.json()).error,'invalid_grant');
+  await oauthKV.put(clientKey,JSON.stringify(originalClient));
   const replacement=random(),replacementHash=(await digest(replacement)).toString('hex');
-  const recoveredEnv={...closedBindings,DB:db,DEVICE_ENROLLMENT_HASH:replacementHash,DEVICE_ENROLLMENT_EXPIRES_AT:new Date(Date.now()+20*60000).toISOString(),MCP_RELAY:{fetch:r=>relayWorker.fetch(r)}};
+  const recoveredEnv={...closedBindings,DB:db,DEVICE_ENROLLMENT_HASH:replacementHash,DEVICE_ENROLLMENT_EXPIRES_AT:new Date(Date.now()+20*60000).toISOString(),RELAY:await mf.getDurableObjectNamespace('RELAY','mcp')};
   const oauthStub={listUserGrants:async()=>({items:[]}),revokeGrant:async()=>{}};
   const nativeEnroll=env=>deviceRequest(new Request(base+'/api/device/enroll',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({enrollmentCode:replacement})}),env,oauthStub);
   assert.equal((await nativeEnroll({...recoveredEnv,DEVICE_ENROLLMENT_EXPIRES_AT:new Date(Date.now()-1000).toISOString()})).status,403);

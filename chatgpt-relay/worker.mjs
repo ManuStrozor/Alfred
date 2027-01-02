@@ -1,5 +1,5 @@
-// Independent encrypted relay. No bank bindings, no raw budget, no CORS, no logs.
-// Service secret exists only in this Worker and the private Site.
+// Encrypted relay implementation. No bank access, plaintext budget, CORS or logs.
+// Storage, singleton identity, envelope and credential formats remain unchanged.
 const DAY=86400000,PAIR_TTL=90*DAY,CLAIM_TTL=10*60000,MAX_BODY=100000,MAX_RECEIPTS=256,MAX_BATCH=100,MAX_BATCH_CIPHERTEXT=60000;
 const idOk=s=>typeof s==="string"&&/^[A-Za-z0-9_-]{22}$/.test(s);
 const secretOk=s=>typeof s==="string"&&/^[A-Za-z0-9_-]{43}$/.test(s);
@@ -12,7 +12,15 @@ function b64(a){return btoa(String.fromCharCode(...a)).replace(/\+/g,"-").replac
 function token(){return b64(crypto.getRandomValues(new Uint8Array(32)));}
 async function digest(s){return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",enc.encode(s))),x=>x.toString(16).padStart(2,"0")).join("");}
 function equal(a,b){if(typeof a!=="string"||typeof b!=="string"||a.length!==b.length)return false;let d=0;for(let i=0;i<a.length;i++)d|=a.charCodeAt(i)^b.charCodeAt(i);return d===0;}
-async function isService(r,env){const auth=r.headers.get("Authorization")||"";return secretOk(env.SITE_SECRET)&&auth.startsWith("Bearer ")&&equal(await digest(auth.slice(7)),await digest(env.SITE_SECRET));}
+// The transferred DO receives the destination MCP environment. Reuse its
+// existing ALFRED_RELAY_SECRET, which already authenticated the old service
+// binding. The pre-transfer facade still uses its existing SITE_SECRET.
+function serviceSecret(env){
+ const merged=env.ALFRED_RELAY_SECRET,legacy=env.SITE_SECRET;
+ if(merged!==undefined&&legacy!==undefined&&merged!==legacy)return undefined;
+ return merged??legacy;
+}
+async function isService(r,env){const auth=r.headers.get("Authorization")||"",secret=serviceSecret(env);return secretOk(secret)&&auth.startsWith("Bearer ")&&equal(await digest(auth.slice(7)),await digest(secret));}
 function parisDay(ms){const p=Object.fromEntries(new Intl.DateTimeFormat("en-CA",{timeZone:"Europe/Paris",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date(ms)).map(x=>[x.type,x.value]));return p.year+"-"+p.month+"-"+p.day;}
 function nextParisDay(now){const d=parisDay(now);let l=now,h=now+30*3600000;while(h-l>1){let m=Math.floor((l+h)/2);if(parisDay(m)===d)l=m;else h=m;}return h;}
 async function bounded(r){if(Number(r.headers.get("content-length"))>MAX_BODY||!r.body)throw Error();let size=0,chunks=[];const reader=r.body.getReader();for(;;){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>MAX_BODY){await reader.cancel();throw Error();}chunks.push(value);}const all=new Uint8Array(size);let offset=0;for(const c of chunks){all.set(c,offset);offset+=c.length;}return JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(all));}
@@ -45,12 +53,15 @@ function expireCommand(p,now){
 }
 const serviceRoutes=new Set(["create","read","revoke","propose"]);
 const appRoutes=new Set(["claim","publish","disconnect","commands","receipt"]);
-export default {async fetch(r,env){
+/** Same facade for old client compatibility, private in-process calls and
+ * new public Android endpoint. Origin dispatch, not any client flag, chooses
+ * the route set; the merged HTTP handler can never invoke a service route. */
+export async function relayRequest(r,env,mode){
  const path=new URL(r.url).pathname;
  if(r.method!=="POST"||!path.startsWith("/v1/"))return fail(404);
  const op=path.slice(4);
- if(!serviceRoutes.has(op)&&!appRoutes.has(op))return fail(404);
- if(!secretOk(env.SITE_SECRET)||!env.RELAY)return fail(503);
+ if(mode==='service'?!serviceRoutes.has(op):mode==='app'?!appRoutes.has(op):mode==='legacy'?!serviceRoutes.has(op)&&!appRoutes.has(op):true)return fail(404);
+ if(!secretOk(serviceSecret(env))||!env.RELAY)return fail(503);
  if(serviceRoutes.has(op)&&!await isService(r,env))return fail(401);
  if(appRoutes.has(op)&&op!=="claim"&&!/^Bearer [A-Za-z0-9_-]{43}$/.test(r.headers.get("Authorization")||""))return fail(401);
  if(!r.headers.get("content-type")?.toLowerCase().startsWith("application/json")||r.headers.get("Origin"))return fail(400);
@@ -59,7 +70,10 @@ export default {async fetch(r,env){
  // One serialised SQLite DO prevents arbitrary attacker-created object IDs.
  const stub=env.RELAY.get(env.RELAY.idFromName("alfred-relay-v1"));
  return stub.fetch(new Request("https://relay.internal/"+op,{method:"POST",headers:{"Authorization":r.headers.get("Authorization")||"","Content-Type":"application/json"},body:JSON.stringify(body)}));
-}};
+}
+// Historical facade, kept for local tests and the old APK during the transfer.
+// Never deploy this wrapper once its namespace has been transferred.
+export default {fetch(r,env){return relayRequest(r,env,'legacy');}};
 export class EncryptedRelay{
  constructor(state,env){this.state=state;this.env=env;this.s=state.storage;}
  async fetch(request){try{

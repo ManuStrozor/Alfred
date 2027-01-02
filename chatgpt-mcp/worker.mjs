@@ -5,7 +5,9 @@ import { ListToolsRequestSchema, CallToolRequestSchema } from '@modelcontextprot
 import { tools } from '../chatgpt-relay/site-v5/worker/index.js';
 import { batchTool, proposalToolName, MAX_MCP_BODY, BatchProposalError } from '../chatgpt-relay/site-v5/worker/rich.js';
 import { bodyJSON, json, callTool, purgeData, keyOK } from './core.mjs';
-import { READ, PROPOSE, ORIGIN, RESOURCE, activeOwner, ownerPropsValid, validRedirectUri, validAuthRequest, createPhoneAuthorization, browserAuthorization, consumePhoneAuthorization, markAuthorized, deviceConfigOK, deviceRequest, withinRateLimit, purgeDeviceAuth } from './device-auth.mjs';
+import {relayRequest} from '../chatgpt-relay/worker.mjs';
+export {EncryptedRelay} from '../chatgpt-relay/worker.mjs';
+import { READ, PROPOSE, ORIGIN, RESOURCE, activeOwner, ownerPropsValid, activeRedirectClient, validRedirectUri, validAuthRequest, createPhoneAuthorization, browserAuthorization, consumePhoneAuthorization, markAuthorized, deviceConfigOK, deviceRequest, withinRateLimit, purgeDeviceAuth } from './device-auth.mjs';
 const activeTools=[...tools,batchTool];
 
 const escape=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
@@ -55,8 +57,15 @@ const defaultHandler={async fetch(req,env){
     const denied=await oauth.denyConsent(req,handle);
     const canceled=await env.DB.prepare('DELETE FROM device_authorizations WHERE handle_hash=? AND owner=? AND epoch=? RETURNING handle_hash').bind(row.handle_hash,row.owner,row.epoch).first();
     if(!canceled)return page('<p>Cette demande a déjà été terminée. Vérifie la connexion dans Alfred Android.</p>',409);
-    return new Response(null,{status:302,headers:denied.headers});
+    // A cookie-bound consent may predate a callback policy change. Consume it
+    // as usual but never forward even an OAuth error to a retired callback.
+    if(!validAuthRequest(denied.request,env)||denied.request.redirectUri!==row.redirect_uri||denied.request.clientId!==row.client_id||!await activeRedirectClient(env,row.client_id)){
+     const safeHeaders=new Headers(denied.headers);safeHeaders.delete('Location');
+     return page('<p>Autorisation annulée. Recommence depuis la connexion actuelle.</p>',403,safeHeaders);
+    }
+    return redirect(denied.redirectTo,denied.headers);
    }
+   if(!validRedirectUri(row.redirect_uri,env)||!await activeRedirectClient(env,row.client_id))throw Error('Client non autorisé.');
    if(row.decision===0)return consentPage(handle,code,true);
    const approved=await oauth.approveConsent(req,handle);
    if(!validAuthRequest(approved.request,env))throw Error('Client non autorisé.');
@@ -71,7 +80,7 @@ const defaultHandler={async fetch(req,env){
   if(path==='/'&&method==='GET')return page(prompt+'<p>Connexion et révocation depuis Alfred Android uniquement.</p>');
   return json({message:'Introuvable.'},404);
  }catch(e){
-  if(e instanceof AuthorizationError&&e.redirectTo)return redirect(e.redirectTo);
+  if(e instanceof AuthorizationError&&e.redirectTo&&validRedirectUri(e.redirectUri,env))return redirect(e.redirectTo);
   if(path.startsWith('/api/device/'))return json({message:'Action refusée ou indisponible.'},503);
   return page('<p>Action refusée ou indisponible. Recommence depuis la connexion.</p>',403);
  }
@@ -79,7 +88,7 @@ const defaultHandler={async fetch(req,env){
 
 const apiHandler={async fetch(req,env,ctx){
  const auth=ctx.auth,p=ctx.props,current=(await activeOwner(env))?.owner;
- if(!current||!await ownerPropsValid(env,p)||auth?.userId!==current||auth?.audience!==RESOURCE||!Number.isFinite(auth.expiresAt)||auth.expiresAt<=Date.now()/1000)return json({message:'Identité non autorisée.'},401,{'WWW-Authenticate':'Bearer error="invalid_token", resource_metadata="'+ORIGIN+'/.well-known/oauth-protected-resource/mcp"'});
+ if(!current||!await ownerPropsValid(env,p)||!await activeRedirectClient(env,auth?.clientId)||auth?.userId!==current||auth?.audience!==RESOURCE||!Number.isFinite(auth.expiresAt)||auth.expiresAt<=Date.now()/1000)return json({message:'Identité non autorisée.'},401,{'WWW-Authenticate':'Bearer error="invalid_token", resource_metadata="'+ORIGIN+'/.well-known/oauth-protected-resource/mcp"'});
  if(!auth.scope.includes(READ))return insufficientScope(auth,[READ]);
  if(req.headers.has('Origin') && ![ORIGIN,'https://chatgpt.com'].includes(req.headers.get('Origin')))return json({message:'Origine interdite.'},403);
  if(new URL(req.url).pathname!=='/mcp')return json({message:'Introuvable.'},404);
@@ -96,7 +105,7 @@ const apiHandler={async fetch(req,env,ctx){
  s.setRequestHandler(CallToolRequestSchema,async request=>{
   if(!activeTools.some(x=>x.name===request.params.name))return {content:[{type:'text',text:'Outil non autorisé.'}],isError:true};
   if(proposalToolName(request.params.name)&&!auth.scope.includes(PROPOSE))return {content:[{type:'text',text:'Permission de proposition requise.'}],isError:true};
-  try{const data=await callTool(env,current,request.params.name,request.params.arguments??{});if(!await ownerPropsValid(env,p))throw Error('Autorisation révoquée.');return {content:[{type:'text',text:JSON.stringify(data)}],structuredContent:data,isError:false};}
+  try{const data=await callTool(env,current,request.params.name,request.params.arguments??{});if(!await ownerPropsValid(env,p)||!await activeRedirectClient(env,auth.clientId))throw Error('Autorisation révoquée.');return {content:[{type:'text',text:JSON.stringify(data)}],structuredContent:data,isError:false};}
   catch(e){return {content:[{type:'text',text:e instanceof BatchProposalError?e.message:'Instantané absent, obsolète, association inactive ou paramètres invalides. Vérifie Alfred Android et republie si nécessaire.'}],isError:true};}
  });
  const transport=new WebStandardStreamableHTTPServerTransport({enableJsonResponse:true});
@@ -110,8 +119,8 @@ function provider(env){
   apiRoute:'/mcp',apiHandler,defaultHandler,authorizeEndpoint:'/authorize',tokenEndpoint:'/token',clientRegistrationEndpoint:'/register',
   clientIdMetadataDocumentEnabled:false,scopesSupported:[READ,PROPOSE],requiredScopes:[READ],resourceMetadata:{resource:RESOURCE,authorization_servers:[ORIGIN]},
   onError:()=>{},
-  tokenExchangeCallback:async({props,userId,resource})=>{
-   if(resource!==RESOURCE||userId!==(await activeOwner(env))?.owner||!await ownerPropsValid(env,props))throw new OAuthError('invalid_grant',{description:'Autorisation révoquée.'});
+  tokenExchangeCallback:async({props,userId,resource,clientId,env:exchangeEnv})=>{
+   if(resource!==RESOURCE||userId!==(await activeOwner(env))?.owner||!await ownerPropsValid(env,props)||!await activeRedirectClient(exchangeEnv,clientId))throw new OAuthError('invalid_grant',{description:'Autorisation révoquée.'});
   },
   accessTokenTTL:900,refreshTokenTTL:30*86400,clientRegistrationTTL:90*86400,
   clientRegistrationCallback:({clientMetadata:c})=>{
@@ -120,7 +129,7 @@ function provider(env){
  });
 }
 function configured(env){
- return env.DB&&env.OAUTH_KV&&env.MCP_RELAY&&deviceConfigOK(env)&&keyOK(env.PAIR_KEK)&&keyOK(env.ALFRED_RELAY_SECRET)&&env.PAIR_KEK!==env.ALFRED_RELAY_SECRET&&typeof env.CHATGPT_REDIRECT_URI==='string'&&/^https:\/\/chatgpt\.com\/(?:connector_platform_oauth_redirect|connector\/oauth\/[A-Za-z0-9_-]+)$/.test(env.CHATGPT_REDIRECT_URI);
+ return env.DB&&env.OAUTH_KV&&env.RELAY&&deviceConfigOK(env)&&keyOK(env.PAIR_KEK)&&keyOK(env.ALFRED_RELAY_SECRET)&&env.PAIR_KEK!==env.ALFRED_RELAY_SECRET&&typeof env.CHATGPT_REDIRECT_URI==='string'&&/^https:\/\/chatgpt\.com\/(?:connector_platform_oauth_redirect|connector\/oauth\/[A-Za-z0-9_-]+)$/.test(env.CHATGPT_REDIRECT_URI);
 }
 async function boundProtocolBody(req,max=16384){
  if(!req.body||Number(req.headers.get('content-length'))>max)throw Error('Corps invalide.');
@@ -134,7 +143,12 @@ export default {
   if(new URL(req.url).origin!==ORIGIN)return json({message:'Hôte non autorisé.'},400);
   if(!configured(env))return json({message:'Service indisponible.'},503);
   if(req.url.length>8192)return json({message:'Requête invalide.'},400);
-  if(req.method==='POST'&&new URL(req.url).pathname!=='/mcp')try{req=await boundProtocolBody(req);}catch{return json({message:'Requête invalide.'},400);}
+  const path=new URL(req.url).pathname;
+  // Android uses the existing pair credential and encrypted protocol, not an
+  // OAuth token. Only app routes are exposed. The relay enforces its original
+  // streamed 100k bound (rich snapshots exceed the OAuth form body limit).
+  if(path.startsWith('/v1/'))try{return await relayRequest(req,env,'app');}catch{return json({ok:false},503);}
+  if(req.method==='POST'&&path!=='/mcp')try{req=await boundProtocolBody(req);}catch{return json({message:'Requête invalide.'},400);}
   try{if(!await withinRateLimit(req,env))return json({message:'Trop de tentatives. Réessaie plus tard.'},429,{'Retry-After':'60'});return await provider(env).fetch(req,env,ctx);}catch{return json({message:'Service indisponible.'},503);}
  },
  async scheduled(_event,env){if(configured(env)){await purgeData(env);await purgeDeviceAuth(env);await provider(env).purgeExpiredData(env);}}

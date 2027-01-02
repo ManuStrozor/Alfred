@@ -20,16 +20,16 @@ type OwnerReview={code:string;expiresAt:string;scope:('alfred:read'|'alfred:prop
 type DirectModule={disconnectMcp:(expected:DirectService)=>Promise<string>;finishRevokedAssociation:(expected:DirectService)=>Promise<boolean>;prepareEnrollment:(regenerate:boolean,service:DirectService)=>Promise<string>;activateEnrollment:(service:DirectService)=>Promise<boolean>;sharingConfiguration:(service:DirectService)=>Promise<string>;setSharingScope:(json:string,service:DirectService)=>Promise<string>;stopAutomaticSharing:(service:DirectService)=>Promise<boolean>;pauseAutomaticSharing:(service:DirectService,review:boolean)=>Promise<boolean>;publishScoped:(json:string,proof:string,accounts:string,automatic:boolean,service:DirectService)=>Promise<number>;publishAutomatic:(json:string,proof:string,accounts:string,service:DirectService)=>Promise<boolean>;ownerStatus:(service:DirectService)=>Promise<string>;enrollOwner:(code:string,service:DirectService)=>Promise<boolean>;inspectOwnerAuthorization:(code:string,service:DirectService)=>Promise<string>;decideOwnerAuthorization:(code:string,approve:boolean,allowProposals:boolean,service:DirectService)=>Promise<boolean>;pairOwner:(service:DirectService)=>Promise<boolean>;resetOwnerPair:(service:DirectService)=>Promise<boolean>;connectionStatus:()=>Promise<string>;readCommand:(expected:DirectService)=>Promise<string|null>;validateCommand:(id:string,generation:number,json:string,proof:string,commit:boolean,expected:DirectService)=>Promise<boolean>;commandReceipt:(id:string,status:'applied'|'rejected'|'conflict',expected:DirectService)=>Promise<string>;validateBatchCommand:(id:string,generation:number,json:string,proof:string,count:number,selected:number,commit:boolean,expected:DirectService)=>Promise<boolean>;commandBatchReceipt:(id:string,status:'applied'|'rejected'|'conflict',count:number,applied:number,expected:DirectService)=>Promise<string>};
 const direct=Platform.OS==='android'?NativeModules.AlfredDirectPublish as DirectModule|undefined:undefined;
 async function enrichedPublication():Promise<RichPublicationDetails>{
- if(remindersAvailable)try{const r=await reminderState();return {enriched:true,reminders:{actifs:r.enabled,autorises:r.allowed,sains:r.healthy,delai_jours:r.lead}};}catch{}
- return {enriched:true,reminders:null};
+ if(remindersAvailable)try{const r=await reminderState();return {enriched:true,revision:2,reminders:{actifs:r.enabled,autorises:r.allowed,sains:r.healthy,delai_jours:r.lead}};}catch{}
+ return {enriched:true,revision:2,reminders:null};
 }
-function readPublicationContext(p:{enriched?:unknown;reminders?:unknown}):RichPublicationDetails{
+function readPublicationContext(p:{enriched?:unknown;reminders?:unknown;analysisVersion?:unknown}):RichPublicationDetails{
  // A legacy native module did not supply these keys. Do not select the new
  // projection when reconstructing an old pending command. Explicitly malformed
  // metadata fails closed. Rebuild key insertion order used in the document.
- if(p.enriched===undefined&&p.reminders===undefined)return legacyPublication;
- if(typeof p.enriched!=='boolean'||!validSharedReminderState(p.reminders)||!p.enriched&&p.reminders!==null)throw Error('Contexte de publication incompatible.');
- const r=p.reminders;return {enriched:p.enriched,reminders:r?{actifs:r.actifs,autorises:r.autorises,sains:r.sains,delai_jours:r.delai_jours}:null};
+ if(p.enriched===undefined&&p.reminders===undefined&&p.analysisVersion===undefined)return legacyPublication;
+ if(typeof p.enriched!=='boolean'||!validSharedReminderState(p.reminders)||!p.enriched&&p.reminders!==null||p.analysisVersion!==undefined&&p.analysisVersion!==0&&(p.analysisVersion!==1||!p.enriched))throw Error('Contexte de publication incompatible.');
+ const r=p.reminders;return {enriched:p.enriched,...(p.analysisVersion===1?{revision:2 as const}:{}),reminders:r?{actifs:r.actifs,autorises:r.autorises,sains:r.sains,delai_jours:r.delai_jours}:null};
 }
 export async function publishChatGptRich(snapshot:LocalSnapshot,scope:RichScope,service:DirectService,approvedAccounts:string,automatic:boolean){
  if(!direct)throw Error('Publication directe indisponible.');
@@ -182,7 +182,7 @@ export function ChatGptConnector({snapshot,saving,shareRevision,publishRich,appl
  const readCommands=async()=>{
   if(!direct||!guard.current.ownerReady&&guard.current.association!=='expirée'||!(guard.current.association==='active'||guard.current.association==='expirée'&&guard.current.pendingReceipts)||!start(true))return;
   try{const raw=await direct.readCommand(service);if(!raw){setMessage('Aucune demande en attente.');return;}
-   const pending=JSON.parse(raw) as {scope:RichScope;command:RequestedCommand;batchCapable:boolean;enriched?:unknown;reminders?:unknown};
+   const pending=JSON.parse(raw) as {scope:RichScope;command:RequestedCommand;batchCapable:boolean;enriched?:unknown;reminders?:unknown;analysisVersion?:unknown};
    const publication=readPublicationContext(pending);
    if(typeof pending.batchCapable!=='boolean')throw Error('Demande incompatible.');
    if(isBatch(pending.command)){

@@ -42,7 +42,7 @@ const uuid=/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i;
 const tokenRE=/^[a-zA-Z0-9_-]{43}$/;
 const methods=new Set(['status','banks','begin','finish','sync','history','revoke','cancel']);
 const headers={'Cache-Control':'no-store, private','Pragma':'no-cache','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'"};
-const appOrigin='https://alfred.manustrozor.workers.dev',appReturnPath='/app/return';
+const appOrigins=new Set(['https://alfred.manustrozor.workers.dev','https://alfred-bank.manustrozor.workers.dev']),appReturnPath='/app/return';
 const assetLinks=[{relation:['delegate_permission/common.handle_all_urls'],target:{namespace:'android_app',package_name:'fr.manu.alfred.banque',sha256_cert_fingerprints:['3B:32:A7:DB:EF:E2:3A:9B:64:3C:F9:F5:F5:7D:DA:8C:D1:D1:84:1B:5E:9A:EB:16:64:FD:1B:96:B6:01:75:F2']}}];
 const returnPage=()=>new Response('<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Retour dans Alfred</title><h1>Retour dans Alfred</h1><p>Ouvre Alfred pour vérifier la connexion bancaire.</p><p><a href="intent://bank-return#Intent;scheme=alfred-prive;package=fr.manu.alfred.banque;end">Ouvrir Alfred</a></p><p>Si le bouton ne fonctionne pas, reviens manuellement dans l’application.</p></html>',{headers:{...headers,'Content-Type':'text/html; charset=utf-8'}});
 const reply=(s,code=200)=>{
@@ -56,8 +56,8 @@ async function authenticated(r,e){const m=/^Bearer ([\w-]{43})$/.exec(r.headers.
 function www(e){const u=new URL(e.PUBLIC_ORIGIN);valid(u.protocol==='https:'&&u.href===u.origin+'/');return u.origin;}
 function route(req,e){
  const u=new URL(req.url);if(u.origin!==www(e))return null;
- if(req.method==='GET'&&u.origin===appOrigin&&!u.search&&u.pathname==='/.well-known/assetlinks.json')return 'assetlinks';
- if(req.method==='GET'&&u.origin===appOrigin&&!u.search&&u.pathname===appReturnPath)return 'appReturn';
+ if(req.method==='GET'&&appOrigins.has(u.origin)&&!u.search&&u.pathname==='/.well-known/assetlinks.json')return 'assetlinks';
+ if(req.method==='GET'&&appOrigins.has(u.origin)&&!u.search&&u.pathname===appReturnPath)return 'appReturn';
  if(req.method==='GET'&&u.pathname==='/callback'&&req.url.length<=5000&&tokenRE.test(u.searchParams.get('state')||''))return 'callback';
  if(req.method==='POST'&&!u.search&&!req.headers.get('Origin')&&req.headers.get('Content-Type')?.startsWith('application/json')&&methods.has(u.pathname.slice(5))&&u.pathname.startsWith('/api/'))return u.pathname.slice(5);
  return null;
@@ -142,7 +142,7 @@ async function begin(c,bank,arg){
  const until=Date.now()+(sec-60)*1000,state=random();
  const r=await api(c,'/auth','post',{access:{valid_until:new Date(until).toISOString(),balances:true,transactions:true},aspsp:{name:a.name,country:'FR'},state,redirect_url:c.cb,psu_type:'personal'});
  valid(/^https:\/\/(?:auth|tilisy)\.enablebanking\.com\/ais\/[^\s\\#]+$/.test(r.url),'BANK_URL');
- const deadline=Date.now()+600000,returnId=modern&&arg.appReturn===true&&www(c.env)===appOrigin?random():null;await save(c,modern?'pending_multi':'pending',{stateHash:await hash(state),bank:a.name,logo:bankLogo(a.logo),deadline,until,...(returnId?{returnId}:{})});await c.db.setAlarm(deadline+1000);return {url:r.url,...(returnId?{returnId}:{})};
+ const deadline=Date.now()+600000,returnId=modern&&arg.appReturn===true&&appOrigins.has(www(c.env))?random():null;await save(c,modern?'pending_multi':'pending',{stateHash:await hash(state),bank:a.name,logo:bankLogo(a.logo),deadline,until,...(returnId?{returnId}:{})});await c.db.setAlarm(deadline+1000);return {url:r.url,...(returnId?{returnId}:{})};
 }
 async function callback(c,q){
  const pp=await pending(c);const p=pp?.p;
@@ -375,7 +375,7 @@ export class BankOwner {
  context(){return {env:this.env,db:this.ctx.storage,cb:www(this.env)+'/callback'};}
  async alarm(){return this.serialized(async()=>{const c=this.context();await pending(c);});}
  async fetch(req){const deadline=Date.now()+RPC_MS;return this.serialized(async()=>{const c={...this.context(),deadline},action=route(req,this.env);
- if(action==='callback'){let result={ok:false,appReturn:false};try{result=await callback(c,new URL(req.url).searchParams);}catch{}if(result.appReturn&&www(c.env)===appOrigin)return new Response(null,{status:303,headers:{...headers,Location:appOrigin+appReturnPath}});return new Response(result.ok?'Retour reçu. Reviens dans Alfred pour terminer la connexion.':'Retour expiré, inconnu ou refusé. Retourne dans Alfred.',{status:result.ok?200:400,headers:{...headers,'Content-Type':'text/plain; charset=utf-8'}});}
+ if(action==='callback'){let result={ok:false,appReturn:false};try{result=await callback(c,new URL(req.url).searchParams);}catch{}if(result.appReturn&&appOrigins.has(www(c.env)))return new Response(null,{status:303,headers:{...headers,Location:www(c.env)+appReturnPath}});return new Response(result.ok?'Retour reçu. Reviens dans Alfred pour terminer la connexion.':'Retour expiré, inconnu ou refusé. Retourne dans Alfred.',{status:result.ok?200:400,headers:{...headers,'Content-Type':'text/plain; charset=utf-8'}});}
  if(!action||!await authenticated(req,this.env))return fail(401);
  try{valid(Date.now()<deadline,'TIMEOUT');const arg=await body(req);valid(Date.now()<deadline,'TIMEOUT');valid(arg&&typeof arg==='object'&&(arg.protocol===undefined||arg.protocol===2),'REQUEST');c.diagnostics=[2,3].includes(arg.reconcileVersion)&&multi(arg);let result;
  switch(action){case 'status':result=await status(c,arg);break;

@@ -18,6 +18,8 @@ test('Native automatic sharing cannot migrate snapshot schema without explicit o
  assert.match(auto,/if\(!autoGranted\(target,data\)\)\{promise.resolve\(false\);return;\}/);
  assert.match(auto,/if\(pending\(data\)\)\{promise.resolve\(false\);return;\}/);
  assert.match(auto,/if\(snapshot.has\("enrichissement"\)!=data.optBoolean\("rich_enriched",false\)\)\{\s*setSharingState\(target,"review",true\);promise.resolve\(false\);return;\s*\}/);
+ assert.match(auto,/if\(analysisVersion\(snapshot\)!=data.optInt\("rich_analysis_version",0\)\)\{\s*setSharingState\(target,"review",true\);promise.resolve\(false\);return;\s*\}/);
+ assert.ok(auto.indexOf('if(analysisVersion(snapshot)!=')<auto.indexOf('publishRichContent(data,document,proof,true)'));
  assert.ok(auto.indexOf('if(pending(data))')<auto.indexOf('publishRichContent(data,document,proof,true)'));
  assert.ok(auto.indexOf('snapshot.has("enrichissement")!=')<auto.indexOf('publishRichContent(data,document,proof,true)'));
  assert.doesNotMatch(auto,/clearAssociation\(|deleteEntry\(|flushReceipts\(|saveAssociation\(/);
@@ -34,11 +36,13 @@ test('Published metadata is authenticated locally, null-safe, and never substitu
  assert.match(publish,/String proofDigest=hashProjection\(document,proof\)/);
  assert.match(publish,/boolean enriched=snapshot.has\("enrichissement"\);Object reminders=snapshotReminders\(snapshot\)/);
  assert.match(publish,/response=request\(data,"publish",body,data.getString\("token"\)\);\s*if\(response.optLong\("expires"\)<=now\)throw new IllegalArgumentException\(\);[\s\S]*put\("rich_digest",proofDigest\)[\s\S]*put\("rich_enriched",enriched\).put\("rich_reminders",reminders\)[\s\S]*saveAssociation\(data\)/);
+ assert.match(publish,/put\("rich_analysis_version",analysis\)/);
  assert.match(source,/snapshot.has\("enrichissement"\)\?checkedReminders\(snapshot.getJSONObject\("enrichissement"\).get\("rappels"\)\):JSONObject.NULL/);
  assert.match(source,/data.optBoolean\("rich_enriched",false\)\?checkedReminders\(data.get\("rich_reminders"\)\):JSONObject.NULL/);
  assert.match(source,/r.length\(\)!=4[\s\S]*r.get\("actifs"\) instanceof Boolean[\s\S]*r.get\("autorises"\) instanceof Boolean[\s\S]*r.get\("sains"\) instanceof Boolean[\s\S]*r.get\("delai_jours"\) instanceof Integer[\s\S]*Arrays.asList\(1,3,7\).contains\(r.getInt\("delai_jours"\)\)/);
  const read=between('@ReactMethod public void readCommand(', '@ReactMethod public void validateCommand(');
  assert.match(read,/put\("enriched",data.optBoolean\("rich_enriched",false\)\).put\("reminders",publishedReminders\(data\)\)/);
+ assert.match(read,/put\("analysisVersion",data.optInt\("rich_analysis_version",0\)\)/);
  for(const body of [between('@ReactMethod public void validateCommand(', '@ReactMethod public void validateBatchCommand('), between('@ReactMethod public void validateBatchCommand(', '@ReactMethod public void commandReceipt(')]){
   assert.match(body,/generation!=data.optLong\("rich_generation"\)\|\|!hashProjection\(document,proof\).equals\(data.optString\("rich_digest"\)\)/);
   assert.match(body,/requireActiveOwnerAssociation\(selected\(\)\)/);

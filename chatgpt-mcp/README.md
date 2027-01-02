@@ -1,6 +1,8 @@
 # Alfred MCP — intégration définitive
 
-Connexion privée vérifiée : **pas de Google, pas de compte tiers et pas d’accès bancaire en écriture**. Le Site Alfred privé est la passerelle propriétaire, `alfred-mcp` le serveur d’autorité et `alfred-mcp-relay` le relais chiffré isolé. Le Worker bancaire `alfred` reste indépendant. Le Site et le relais précédents ainsi que le paquet autonome incompatibles ou redondants sont retirés ; ne pas les recréer. Voir [état vérifié](../docs/etat-actuel.md).
+Connexion privée vérifiée : **pas de Google, pas de compte tiers et pas d’accès bancaire en écriture**. Le Site Alfred privé est la passerelle propriétaire, `alfred-mcp` le serveur d’autorité intégrant le relais chiffré (transfert de namespace prévu en 0.16.7). Le Worker bancaire `alfred` reste indépendant. Le Site et le relais précédents ainsi que le paquet autonome incompatibles ou redondants sont retirés ; ne pas les recréer. Voir [état vérifié](../docs/etat-actuel.md).
+
+> Candidat 0.16.7 (pas encore déployé) : le DO chiffré est transféré dans `alfred-mcp`, la passerelle change de slug sur son projet existant. Voir [migration](RELAY-MERGE.md). La topologie ci-dessous décrit la production 0.16.5 jusqu’à validation de la bascule.
 
 ## Topologie et contrat
 
@@ -11,13 +13,11 @@ ChatGPT (plugin Alfred adossé au Site privé)
   -> https://alfred-mcp.manustrozor.workers.dev/mcp
        D1 dédiée : téléphone propriétaire, autorisations, clé AEAD enveloppée
        KV dédiée : autorisations OAuth (bibliothèque Cloudflare)
-       binding privé MCP_RELAY
-          -> alfred-mcp-relay.manustrozor.workers.dev/v1/
-             DO dédié : chiffré, watermark, commandes, reçus
-Android -> MCP HTTPS fixe (approbation propriétaire) et relais HTTPS fixe (ALFRED2)
+       binding DO local RELAY : chiffré, watermark, commandes, reçus
+Android -> alfred-mcp HTTPS fixe (/api/device + /v1/ ALFRED2)
 ```
 
-Le [relais](../chatgpt-relay/worker.mjs) est déployé uniquement sous `alfred-mcp-relay`, avec namespace DO, secret de service et configuration isolés, sans accès à Enable Banking. Le code `chatgpt-relay/site-v5/worker/` reste partagé pour les contrats, schémas, chiffrement et validations ; ce n’est plus un Site à déployer. Le Worker indépendant ne lit et ne fait jamais confiance à `oai-authenticated-user-id`, à un nom d'utilisateur fourni par un outil ou à un jeton bancaire.
+Le [relais](../chatgpt-relay/worker.mjs) conserve sa classe et son namespace DO via le transfert Cloudflare vers `alfred-mcp`, sans accès à Enable Banking. Les routes privilégiées restent internes ; les routes `/v1/` publiques n’acceptent que les commandes Android authentifiées. Le DO stocke toujours les chiffrés, non les clés. Voir [procédure de migration](RELAY-MERGE.md). Le code `chatgpt-relay/site-v5/worker/` reste partagé pour les contrats, schémas, chiffrement et validations ; ce n’est plus un Site à déployer. Le Worker indépendant ne lit et ne fait jamais confiance à `oai-authenticated-user-id`, à un nom d'utilisateur fourni par un outil ou à un jeton bancaire.
 
 Publication v2 uniquement (AES-GCM, AAD ALFRED2, 64 KiB, dernière publication consentie, pas de copie en clair en D1). Avec les noms masqués, les catégories personnalisées sont des alias bornés `Catégorie personnalisée N` (1–512), valables dans la publication ; toute autre catégorie personnalisée est masquée côté lecture. Une proposition visant un alias absent/invalide est refusée .. `ALFRED2.<pair>.<claim>.<key>.<checksum>` est un code de 10 min à usage unique ; checksum = 16 premiers octets SHA256 du code sans checksum, en base64url. Le téléphone le reçoit par une API propriétaire fixe, puis le revendique au relais ; aucune URL libre. `ALFRED1` n'est pas proposé par le client définitif ; ses tests de compatibilité restent isolés. Les pairs expirent à 90 jours, commandes à 15 min maximum ; aucun paiement ni virement. Les outils annoncent leur date/âge indépendamment de la fréquence de publication choisie. Le téléphone peut partager automatiquement après consentement explicite ; le relais refuse **423** la publication automatique v2 tant qu'une proposition active attend une décision, dans la même section sérialisée que la création de proposition. La publication manuelle conserve son comportement antérieur.
 
@@ -62,7 +62,7 @@ Sources primaires : [OAuth OpenAI](https://developers.openai.com/plugins/build/a
 
 Une seule commande à la fois, expiration 15 min au plus, AAD ALFRED-CMD2 liée à paire/id/génération/expiration. Le lot reste dans le chiffré ; seuls son nombre et les décomptes de résultat sont ajoutés aux métadonnées. Le téléphone compare le nombre annoncé au contenu déchiffré et valide les choix localement. Entrée MCP bornée à 64 Kio, chiffré de lot à 60 000 caractères base64url ; les cas Unicode/échappés trop volumineux sont refusés avant dépôt, donc réduire le lot si nécessaire. Même garde-fou de publication automatique (423) et même preuve locale avant acceptation. Un reçu compté contient `count` et `applied` (1..count pour `applied` ; 0 pour rejet ou conflit ; null pour résultat inconnu, expiration ou supersession). Les reçus ne contiennent ni références ni libellés, uniquement des compteurs. Le rejeu d'un autre décompte est refusé ; un reçu tardif authentifié ne remplace jamais une autre commande.
 
-Ce contrat est développé en 0.16.2, distinct du déploiement vérifié. Ordre de mise en service après accords distincts : **relais → MCP → passerelle du Site existant → APK**. Aucune migration D1/KV/DO, ni changement d'URL, de clé, de secret, de consentement ou de ressource ; servir l'ancien Android pendant le déploiement. La nouvelle APK republie une capacité compatible sous le consentement courant avant utilisation du lot. Ne pas déployer la nouvelle APK contre un MCP ancien. Vérifier la liste d'outils du plugin existant (et actualiser sa liste si nécessaire), le consentement, la lecture et les compteurs ; recette sur données fictives d'abord.
+Historique du déploiement 0.16.2 avant fusion du relais : **relais → MCP → passerelle du Site existant → APK**. Pour 0.16.7, suivre la procédure de migration dédiée. Aucune migration D1/KV/DO, ni changement d'URL, de clé, de secret, de consentement ou de ressource ; servir l'ancien Android pendant le déploiement. La nouvelle APK republie une capacité compatible sous le consentement courant avant utilisation du lot. Ne pas déployer la nouvelle APK contre un MCP ancien. Vérifier la liste d'outils du plugin existant (et actualiser sa liste si nécessaire), le consentement, la lecture et les compteurs ; recette sur données fictives d'abord.
 
 ## Recette locale (sans données réelles)
 
@@ -80,6 +80,6 @@ La recette Workerd vérifie aussi la découverte OAuth/MCP réelle et le snapsho
 
 ## Exploitation — autorisation séparée
 
-Les trois composants d'intégration (MCP, relais et Site) sont déjà en service. Les migrations D1 0001 et 0002 et la migration additive D1 du Site restent inchangées. Ne pas relancer le provisionnement initial du 31/12 ni les recettes ponctuelles précédentes ; [historique de la mise à niveau](UPGRADE-STAGING.md). La configuration versionnée `wrangler.toml` contient des identifiants de ressources de substitution ; toute évolution exige la recette protégée, les identifiants existants vérifiés sans créer de nouvelle ressource, et un accord explicite séparé. `relay.wrangler.toml` est l'unique configuration de relais actif. La commande de recette locale ne déploie rien.
+Les trois composants d'intégration (MCP, relais et Site) sont déjà en service. Les migrations D1 0001 et 0002 et la migration additive D1 du Site restent inchangées. Ne pas relancer le provisionnement initial du 31/12 ni les recettes ponctuelles précédentes ; [historique de la mise à niveau](UPGRADE-STAGING.md). La configuration versionnée `wrangler.toml` contient des identifiants de ressources de substitution ; toute évolution exige la recette protégée, les identifiants existants vérifiés sans créer de nouvelle ressource, et un accord explicite séparé. `relay.wrangler.toml` décrit l'ancien relais avant transfert ; ne jamais la déployer après le transfert. Le candidat intégré utilise uniquement `wrangler.toml` du MCP. La commande de recette locale ne déploie rien.
 
 La passerelle est attachée à un projet Sites et un callback OAuth exact ; conserver les deux, l'audience propriétaire, la KEK, toutes les liaisons et les données de session. Voir [recette et conditions](sites-bridge/README.md). Vérifier après chaque évolution la connexion réelle et la lecture autorisée sans mutation, sans confondre autorisation OAuth et existence d'un instantané. Le propriétaire contrôle les propositions et la révocation dans Alfred.

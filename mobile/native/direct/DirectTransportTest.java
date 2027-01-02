@@ -50,7 +50,7 @@ public final class DirectTransportTest {
   m.checkExpected("mcp");rejects(()->m.checkExpected("legacy"));rejects(()->m.checkExpected(null));
   check(m.slot.equals("sealed_mcp")&&m.alias.equals("AlfredDirectAssociationMcpV1"));
   for(String op:new String[]{"claim","publish","commands","receipt","disconnect"}){
-   URL u=m.endpoint(op);check(u.getProtocol().equals("https")&&u.getHost().equals("alfred-mcp-relay.manustrozor.workers.dev")&&u.getPath().equals("/v1/"+op)&&u.getQuery()==null);
+   URL u=m.endpoint(op);check(u.getProtocol().equals("https")&&u.getHost().equals("alfred-mcp.manustrozor.workers.dev")&&u.getPath().equals("/v1/"+op)&&u.getQuery()==null);
   }
   rejects(()->m.endpoint("https://example.invalid/"));rejects(()->m.endpoint("../claim"));rejects(()->m.endpoint("publish?elsewhere=1"));
   for(String op:new String[]{"enroll","authorization/inspect","authorization/approve","authorization/deny","pair"}){

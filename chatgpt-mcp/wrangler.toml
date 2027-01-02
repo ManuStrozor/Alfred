@@ -5,10 +5,16 @@ workers_dev = true
 preview_urls = false
 [observability]
 enabled = false
-[[services]]
-binding = "MCP_RELAY"
-service = "alfred-mcp-relay"
-# Supply distinct, newly provisioned IDs before any deployment.
+# Existing namespace transfer, NOT a new namespace. Apply exactly once to
+# the existing destination Worker with its verified live DB/KV IDs. Never
+# create the destination class before the Cloudflare transfer.
+[[durable_objects.bindings]]
+name = "RELAY"
+class_name = "EncryptedRelay"
+[[migrations]]
+tag = "v1-relay-transfer"
+transferred_classes = [{ from = "EncryptedRelay", from_script = "alfred-mcp-relay", to = "EncryptedRelay" }]
+# Substitute only the existing deployed IDs before any authorized deployment.
 [[d1_databases]]
 binding = "DB"
 database_name = "alfred-mcp-private"

@@ -2,9 +2,15 @@ import {random,hash,hex,keyOK,exact,bodyJSON,json,createPair,revokePair,retirePa
 
 export const READ='alfred:read', PROPOSE='alfred:propose';
 export const ORIGIN='https://alfred-mcp.manustrozor.workers.dev', RESOURCE=ORIGIN+'/mcp';
-// Opt-in exact callback for the owner-private Sites test bridge, never a wildcard.
-export const SITES_REDIRECT_URI='https://alfred-passerelle-test.levelstrawberry4.chatgpt.site/alfred/return';
+// Opt-in exact callback for the owner-private Alfred Site, never a wildcard.
+export const SITES_REDIRECT_URI='https://alfred.levelstrawberry4.chatgpt.site/alfred/return';
 export const validRedirectUri=(uri,env)=>typeof uri==='string'&&(uri===env.CHATGPT_REDIRECT_URI||(env.ALFRED_SITES_REDIRECT_URI===SITES_REDIRECT_URI&&uri===SITES_REDIRECT_URI));
+// A registered client from a retired Site must not retain an old grant.
+export async function activeRedirectClient(env,clientId){
+ if(typeof clientId!=='string'||!env.OAUTH_PROVIDER)return false;
+ const c=await env.OAUTH_PROVIDER.lookupClient(clientId);
+ return !!c&&Array.isArray(c.redirectUris)&&c.redirectUris.length===1&&validRedirectUri(c.redirectUris[0],env);
+}
 const DAY=86400000, AUTH_TTL=10*60000, DEVICE_TTL=365*DAY;
 const digest=async value=>hex(await hash(value));
 function sameHash(a,b){if(typeof a!=='string'||typeof b!=='string'||a.length!==b.length)return false;let diff=0;for(let i=0;i<a.length;i++)diff|=a.charCodeAt(i)^b.charCodeAt(i);return diff===0;}

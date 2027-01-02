@@ -1,5 +1,6 @@
 import { decryptEnvelope, encryptProposal, parisDay } from '../chatgpt-relay/site-v5/worker/index.js';
 import { richRead, validateProposal, validateMaskedAliasProposal, validateBatchProposal, proposalToolName } from '../chatgpt-relay/site-v5/worker/rich.js';
+import {relayRequest} from '../chatgpt-relay/worker.mjs';
 
 const te = new TextEncoder();
 const day = 86400000;
@@ -38,10 +39,12 @@ async function withPlainKey(env,row){
  const raw=await crypto.subtle.decrypt({name:'AES-GCM',iv:decode(iv),additionalData:wrapAAD(row.owner,row.pair_id)},await kek(env),decode(cipher));
  return {pair_id:row.pair_id,aead_key:b64(new Uint8Array(raw)),pair_expiry_ms:row.pair_expiry,watermark_ms:row.watermark};
 }
-// Internal service binding only. The new relay is a separate Worker/DO and secret.
+// The encrypted relay is now a local DO binding in this Worker. No network
+// hop or service route on the public origin is needed. The same service token
+// and constrained private request shape protect non-Android methods.
 async function relay(env,op,body){
- demand(keyOK(env.ALFRED_RELAY_SECRET)&&env.MCP_RELAY,'Relais indisponible.');
- const r=await env.MCP_RELAY.fetch(new Request('https://alfred-mcp-relay.manustrozor.workers.dev/v1/'+op,{method:'POST',redirect:'error',headers:{'Content-Type':'application/json','Authorization':'Bearer '+env.ALFRED_RELAY_SECRET},body:JSON.stringify(body),signal:AbortSignal.timeout(8000)}));
+ demand(keyOK(env.ALFRED_RELAY_SECRET)&&env.RELAY,'Relais indisponible.');
+ const r=await relayRequest(new Request('https://relay.internal/v1/'+op,{method:'POST',redirect:'error',headers:{'Content-Type':'application/json','Authorization':'Bearer '+env.ALFRED_RELAY_SECRET},body:JSON.stringify(body),signal:AbortSignal.timeout(8000)}),env,'service');
  if(r.status===404&&['read','revoke'].includes(op))return null;
  demand(r.ok,'Relais indisponible.');let d=await r.json();demand(d?.ok===true,'Relais indisponible.');return d;
 }

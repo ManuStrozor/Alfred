@@ -1,7 +1,10 @@
 import { tools } from '../../chatgpt-relay/site-v5/worker/index.js';
 import { batchTool, proposalToolName, MAX_MCP_BODY } from '../../chatgpt-relay/site-v5/worker/rich.js';
 
-export const SITE='https://alfred-passerelle-test.levelstrawberry4.chatgpt.site';
+// Definitive origin on the existing private Site project. Reject the old host
+// after the slug cutover; accepting it would let a future slug owner act as
+// the OAuth callback target. No dynamic Host or Origin trust.
+export const SITE='https://alfred.levelstrawberry4.chatgpt.site';
 export const UPSTREAM='https://alfred-mcp.manustrozor.workers.dev';
 const RESOURCE=UPSTREAM+'/mcp', CALLBACK=SITE+'/alfred/return';
 const READ='alfred:read', PROPOSE='alfred:propose';
@@ -29,7 +32,7 @@ const redirect=(location,clear=false,value=null)=>new Response(null,{status:303,
 // Form documents must expose only their origin so browser POSTs keep a genuine Origin header.
 // Callback/error pages and redirects continue to use no-referrer; exact Origin validation remains mandatory.
 function page(content,status=200,clear=false,formPage=false){
- return new Response('<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Alfred · connexion privée</title><style>body{font:18px system-ui;max-width:38rem;margin:3rem auto;padding:1.5rem;color:#171923;background:#f6f7fb}button{font:inherit;padding:.75rem 1rem;margin:.5rem 0;border-radius:12px;border:1px solid #6464db;background:#ececfb;color:#222}a{color:#3939ad}h1{font-size:1.6rem}</style><main><h1>Alfred · connexion privée</h1>'+content+'</main></html>',{status,headers:{...headers,...(formPage?{'referrer-policy':'strict-origin'}:{}),'content-type':'text/html; charset=utf-8','content-security-policy':"default-src 'none'; style-src 'unsafe-inline'; form-action 'self' https://alfred-mcp.manustrozor.workers.dev; base-uri 'none'; frame-ancestors 'none'",'x-frame-options':'DENY',...(clear?{'set-cookie':setCookie('',0)}:{})}});
+ return new Response('<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="Assistant budgétaire personnel privé, connecté à Alfred."><title>Alfred · connexion privée</title><style>body{font:18px system-ui;max-width:38rem;margin:3rem auto;padding:1.5rem;color:#171923;background:#f6f7fb}button{font:inherit;padding:.75rem 1rem;margin:.5rem 0;border-radius:12px;border:1px solid #6464db;background:#ececfb;color:#222}a{color:#3939ad}h1{font-size:1.6rem}</style><main><h1>Alfred · connexion privée</h1>'+content+'</main></html>',{status,headers:{...headers,...(formPage?{'referrer-policy':'strict-origin'}:{}),'content-type':'text/html; charset=utf-8','content-security-policy':"default-src 'none'; style-src 'unsafe-inline'; form-action 'self' https://alfred-mcp.manustrozor.workers.dev; base-uri 'none'; frame-ancestors 'none'",'x-frame-options':'DENY',...(clear?{'set-cookie':setCookie('',0)}:{})}});
 }
 const home='<p>Alfred consulte les données que tu choisis de partager et prépare des propositions à valider sur ton téléphone. Aucun accès bancaire direct ni instantané stocké dans cette passerelle privée.</p>';
 const reset='<form method="post" action="/alfred/forget"><button>Oublier la session de la passerelle</button></form><p>Pour révoquer réellement tous les droits de connexion, utilise « Déconnecter » dans Alfred Android.</p>';

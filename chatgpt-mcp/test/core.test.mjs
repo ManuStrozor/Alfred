@@ -10,10 +10,11 @@ test('key isolation, stale reads, replay, revocation when relay unavailable, pur
  for(const name of ['0001_mcp.sql','0002_device_auth.sql'])raw.exec(readFileSync(new URL('../migrations/'+name,import.meta.url),'utf8'));
  const DB={prepare(sql){return{bind(...params){return{async run(){return {meta:{changes:Number(raw.prepare(sql).run(...params).changes)}}},async first(){return raw.prepare(sql).get(...params)??null},async all(){return {results:raw.prepare(sql).all(...params)}}}}}},async batch(stmts){return Promise.all(stmts.map(s=>s.run()));}};
  const secret='S'.repeat(43),map=new Map(),storage={get:async k=>structuredClone(map.get(k)),put:async(k,v)=>map.set(k,structuredClone(v)),delete:async k=>map.delete(k),list:async()=>new Map([...map].map(([k,v])=>[k,structuredClone(v)])),setAlarm:async()=>{},deleteAlarm:async()=>{}};
- const object=new EncryptedRelay({storage,blockConcurrencyWhile:fn=>fn()},{SITE_SECRET:secret});
+ const object=new EncryptedRelay({storage,blockConcurrencyWhile:fn=>fn()},{ALFRED_RELAY_SECRET:secret});
  const relayEnv={SITE_SECRET:secret,RELAY:{idFromName:()=>1,get:()=>({fetch:r=>object.fetch(r)})}};
  const request=(op,body,credential)=>relay.fetch(new Request('https://relay.example/v1/'+op,{method:'POST',headers:{'Content-Type':'application/json',...(credential?{Authorization:'Bearer '+credential}:{})},body:JSON.stringify(body)}),relayEnv);
- const env={DB,PAIR_KEK:'K'.repeat(43),ALFRED_RELAY_SECRET:secret,MCP_RELAY:{fetch:r=>relay.fetch(r,relayEnv)}};
+ const env={DB,PAIR_KEK:'K'.repeat(43),ALFRED_RELAY_SECRET:secret,RELAY:relayEnv.RELAY};
+ const unavailable={idFromName:()=>1,get:()=>({fetch:async()=>{throw Error('offline');}})};
  const a='owner-a',b='owner-b',now=Date.now(),day=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Paris'}).format(new Date(now));
  try{
   const c=await createPair(env,a),[prefix,pair,claim,key]=c.code.split('.');assert.equal(prefix,'ALFRED2');
@@ -34,11 +35,11 @@ test('key isolation, stale reads, replay, revocation when relay unavailable, pur
   await assert.rejects(callTool(env,a,'consulter_budget',{},now));
   raw.prepare('UPDATE pairs SET wrapped_key=? WHERE owner=?').run(wrapped,a);
   assert.doesNotMatch(JSON.stringify([...map]),/123456|Fictif/);
-  const revoked=await revokePair({...env,MCP_RELAY:{fetch:async()=>{throw Error('offline');}}},a);assert.equal(revoked.relais_revoque,false);assert.equal(raw.prepare('SELECT * FROM pairs WHERE owner=?').get(a),undefined);
+  const revoked=await revokePair({...env,RELAY:unavailable},a);assert.equal(revoked.relais_revoque,false);assert.equal(raw.prepare('SELECT * FROM pairs WHERE owner=?').get(a),undefined);
   await assert.rejects(callTool(env,a,'consulter_budget',{},now));
   const pending=raw.prepare('SELECT * FROM revoked_pairs WHERE owner=?').get(a);
   assert.equal(pending.pair_id,pair);assert.ok(!JSON.stringify(pending).includes(key));
-  const repeat=await revokePair({...env,MCP_RELAY:{fetch:async()=>{throw Error('offline');}}},a);assert.equal(repeat.relais_revoque,false);
+  const repeat=await revokePair({...env,RELAY:unavailable},a);assert.equal(repeat.relais_revoque,false);
   assert.equal((await revokePair(env,a)).relais_revoque,true);
   assert.equal(raw.prepare('SELECT COUNT(*) AS n FROM revoked_pairs').get().n,0);
   await purgeData(env,now+91*86400000);assert.equal(raw.prepare('SELECT COUNT(*) AS n FROM pairs').get().n,0);

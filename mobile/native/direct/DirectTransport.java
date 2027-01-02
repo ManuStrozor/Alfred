@@ -5,11 +5,11 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.Arrays;
 
-/** The only authorized relay destination. Service
+/** The only authorized relay destination (same MCP origin). Service
  * IDs, encrypted storage slots and code prefixes are deliberately independent
  * of the snapshot-envelope version. Never accept a URL from a pairing code. */
 enum DirectTransport {
- MCP("mcp","ALFRED2","https://alfred-mcp-relay.manustrozor.workers.dev/v1/","sealed_mcp","AlfredDirectAssociationMcpV1");
+ MCP("mcp","ALFRED2","https://alfred-mcp.manustrozor.workers.dev/v1/","sealed_mcp","AlfredDirectAssociationMcpV1");
  final String id,prefix,relay,slot,alias;
  DirectTransport(String id,String prefix,String relay,String slot,String alias){this.id=id;this.prefix=prefix;this.relay=relay;this.slot=slot;this.alias=alias;}
  static DirectTransport selected(String raw){

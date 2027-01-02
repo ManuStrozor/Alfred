@@ -5,7 +5,7 @@ from unittest.mock import patch, Mock
 p=Path(__file__).resolve().parents[1]/'activer.py'
 spec=importlib.util.spec_from_file_location('activer',p)
 a=importlib.util.module_from_spec(spec);spec.loader.exec_module(a)
-ORIGIN='https://alfred.exemple.workers.dev'; APP='00000000-0000-0000-0000-000000000001'
+ORIGIN='https://alfred-bank.exemple.workers.dev'; APP='00000000-0000-0000-0000-000000000001'
 class Activation(unittest.TestCase):
     def invoke(self, inputs, exists=False):
         calls=[]
@@ -29,7 +29,7 @@ class Activation(unittest.TestCase):
         self.assertEqual(1,len(calls));self.assertIn('Aucun changement',msg)
     def test_confirmation_required(self):
         calls,msg=self.invoke([ORIGIN,APP,'MIGRATION','NON'])
-        self.assertEqual(1,len(calls));self.assertIn('Aucun changement',msg)
+        self.assertEqual(2,len(calls));self.assertIn('Aucun changement',msg)
     def test_wrong_target_is_rejected(self):
         calls,msg=self.invoke(['https://ailleurs.exemple.workers.dev'])
         self.assertEqual([],calls);self.assertIn('invalide',msg)

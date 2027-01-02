@@ -17,7 +17,7 @@ test('direct publication remains explicit, shares the canonical projection and r
 });
 test('native module: fixed TLS relay, claim secret and key separation, no logging, Keystore encrypted storage and strict expiry',()=>{
  const n=read('native/direct/AlfredDirectPackage.java'),c=read('native/direct/DirectCipher.java'),p=read('plugins/withAlfredDirect.js'),transport=read('native/direct/DirectTransport.java');
- assert.match(transport,/https:\/\/alfred-mcp-relay\.manustrozor\.workers\.dev\/v1\//);
+ assert.match(transport,/https:\/\/alfred-mcp\.manustrozor\.workers\.dev\/v1\//);
  assert.match(n,/c\.setInstanceFollowRedirects\(false\)/);
  assert.match(n,/AndroidKeyStore/);assert.match(n,/setKeySize\(256\)/);assert.match(n,/prefs\.edit\(\)\.putString\(target\.slot/);
  assert.match(n,/request\(target,"claim",new JSONObject\(\)\.put\("pair",parts\[1\]\)\.put\("claim",parts\[2\]\),null\)/);

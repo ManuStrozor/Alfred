@@ -26,3 +26,10 @@ Au premier plan seulement, après une lecture locale réussie et dans le périm�
 ## Compatibilité Android 0.16.6
 
 Le protocole 0.16.5 et son périmètre restent inchangés. Le rapprochement rétroactif explicite ne recrée pas une ancienne affectation automatique d’une opération en attente antérieure à l’activation. Si une demande basée sur ce document n’a plus la même empreinte, elle est rejetée sans écriture ; republier volontairement. Pas de nouvel appairage. Échéanciers MCP et calcul après changement de jour reportés.
+
+## Contrat d’analyse 0.16.7 (candidat)
+
+Le marqueur facultatif `analyse_version: 1` distingue le nouveau document enrichi des publications précédentes, sans modifier la version du chiffrement, les outils ni les capacités de proposition. Les deux formats sont lus par le MCP mis à niveau ; les preuves précédentes restent reconstructibles à l’identique. Déployer ce lecteur compatible avant l’APK ; une validation du nouveau partage est nécessaire avant la republication automatique, sans nouvel appairage.
+
+- Le budget local, le rythme et le prévisionnel courant peuvent être calculés sur un dernier solde bancaire connu d’un jour précédent. `observe_le` conserve l’instant de lecture, distinct de `details.solde_date` (date bancaire, inconnue si `null`) et de `genere_le` (publication). `details.solde_origine` distingue `bancaire`, `liquidites_confirmees` (nature du solde non précisée par la banque, inclusion explicitement confirmée dans Alfred), `registre_local` et `null` (inconnu). Une publication récente n’est pas une lecture bancaire récente. Les références impossibles ou futures demeurent inconnues, jamais remplacées par zéro.
+- Les cycles historiques incluent maintenant le fragment du premier cycle recouvert par le périmètre autorisé, y compris les opérations explicitement rattachées au jour de clôture. Les agrégats restent strictement limités à l’historique consenti. Le maximum technique passe de 12 à 14 cycles par compte pour couvrir les limites des fenêtres ; les données détaillées et leur plafond restent inchangés. Aucun indicateur de couverture bancaire continue n’est inventé.
