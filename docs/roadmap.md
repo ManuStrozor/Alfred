@@ -20,9 +20,9 @@ Maintenir une intégration responsable, tests synthétiques et contre-vérificat
 
 - Parcours visuel validé : démarrage dans Alfred, transfert HTTPS vérifié vers le téléphone, validation explicite, finalisation OAuth dans le navigateur d’origine, retour et vérification réelle. Code manuel en secours ; aucune architecture multi-utilisateur ni nouveau service. Retour 0.16.9 : rendre la finalisation robuste après retour au premier plan, bouton explicite si le navigateur bloque le retour automatique. Déploiements Site et signature Android séparément autorisés ; autres Workers inchangés.
 
-## Prochain lot — demande recueillie, Go à confirmer
+## Lot 0.16.11 — Go reçu le 2 janvier
 
-- Optimiser le panneau « Ajouter une banque » (saccades constatées sur Android 0.16.10). La grille actuelle monte toutes les tuiles/logos d’un coup ; cause probable à mesurer. Afficher progressivement/virtualiser les lignes et charger les logos visibles, recherche réactive, conserver l’intégralité des résultats sans plafond, même grille et gestes de fermeture du panneau commun. Vérifier ouverture, défilement, saisie rapide et sélection sur catalogue volumineux ; aucun changement visuel ou Worker nécessaire.
+- Optimisation du panneau « Ajouter une banque » : code candidat amélioré, même interface et résultat complet ; compilation, signature séparée et essai réel du défilement à confirmer. Voir [Banques](banques.md).
 
 ## Pistes non validées
 

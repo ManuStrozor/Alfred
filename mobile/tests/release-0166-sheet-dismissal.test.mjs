@@ -40,7 +40,11 @@ function inspect(name,source){
      if(!allowedLocks.get(name)?.has(lock))report(n,`non-standard dismissal guard: ${lock??'missing predicate'}`);
     }
     if(prop.has('ownScroll')||prop.has('beforeDismiss')||prop.has('fixedContent')){
-     if(name!=='src/design/PocketOrderPanel.tsx'||!prop.has('ownScroll')||!prop.has('beforeDismiss')||!prop.has('fixedContent'))report(n,'custom scrolling/save-on-close requires the reviewed common-sheet contract');
+     const reorder=name==='src/design/PocketOrderPanel.tsx'&&prop.has('ownScroll')&&prop.has('beforeDismiss')&&prop.has('fixedContent');
+     // Large lattice uses the exact same shared handle-only scrolling mode,
+     // without a save gate or a separate native modal. All closures remain standard.
+     const catalogue=name==='LiveBankPanel.tsx'&&prop.get('title')?.getText(file)==='"Ajouter une banque"'&&prop.has('ownScroll')&&!prop.has('beforeDismiss')&&!prop.has('fixedContent');
+     if(!reorder&&!catalogue)report(n,'custom scrolling/save-on-close requires the reviewed common-sheet contract');
     }
    }
   }
@@ -62,7 +66,7 @@ test('all bottom sheets use the common dismissal contract, with reviewed transie
  // flags disguised by a wait label, or conditions based on form completeness.
  assert.match(read('JalonDeux.tsx'),/function FormPanel[\s\S]*?return <BottomSheet title=\{title\} close=\{close\} editableTitle=\{editableTitle\} dismissible=\{!saving\}/);
  assert.match(read('JalonDeux.tsx'),/const locked=saving\|\|applying/);
- assert.match(read('LiveBankPanel.tsx'),/const disabled=busy\|\|locked/);
+ assert.match(read('LiveBankPanel.tsx'),/const disabled=busy\|\|locked/);assert.match(read('LiveBankPanel.tsx'),/<BottomSheet title="Ajouter une banque"[^\n]*ownScroll><BankCatalogGrid/);
  assert.match(read('src/design/ChatGptConnector.tsx'),/locked=saving\|\|directBusy\|\|association==='lecture'/);
  for(const name of ['DisplaySettingsPanel','ReminderSettingsPanel'])assert.match(read(`src/design/${name}.tsx`),/locked=saving\|\|applying/);
  assert.match(read('src/design/AlertPanel.tsx'),/progress=kind==='progress'/);

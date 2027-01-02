@@ -6,6 +6,10 @@ export function availableCatalogBanks<T extends {name:string}>(banks:readonly T[
 }
 
 export const BANK_GRID_GAP=8;
+// FlatList counts rows when numColumns > 1. Never cap or slice the data itself.
+export const BANK_GRID_INITIAL_ROWS=4;
+export const BANK_GRID_BATCH_ROWS=2;
+export const BANK_GRID_WINDOW=3;
 /** Four columns on an ordinary portrait phone. Allow larger touch targets and
  * readable fallback names on narrow screens or with enlarged system text. */
 export function bankGridLayout(width:number,fontScale:number){

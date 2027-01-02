@@ -29,11 +29,11 @@ test('live Android picker uses the complete grid, standard sheet and exact bank 
  const sheet=panel.slice(panel.indexOf('<BottomSheet title="Ajouter une banque"'),panel.indexOf('{connections.map(b=>'));
  const grid=panel.slice(panel.indexOf('function BankCatalogGrid'),panel.indexOf('export type LocalAccess'));
  const logo=panel.slice(panel.indexOf('function Logo'),panel.indexOf('function BankCatalogGrid'));
- assert.match(sheet,/SearchField label="Rechercher une banque" value=\{query\} set=\{search\}/);
- assert.match(sheet,/close=\{\(\)=>\{setCatalog\(false\);search\(''\)\}\} dismissible=\{!disabled\}/);
- assert.match(sheet,/BankCatalogGrid banks=\{availableCatalogBanks\(banks,connections,query\)\} disabled=\{disabled\} onSelect=\{name=>run\(\(\)=>begin\(name\)\)\}/);
+ assert.match(grid,/SearchField label="Rechercher une banque" value=\{query\} set=\{setQuery\}/);
+ assert.match(sheet,/close=\{\(\)=>\{setCatalog\(false\)\}\} dismissible=\{!disabled\} ownScroll/);
+ assert.match(sheet,/BankCatalogGrid banks=\{banks\} connections=\{connections\} disabled=\{disabled\} onSelect=\{name=>run\(\(\)=>begin\(name\)\)\}/);
  assert.doesNotMatch(sheet+grid,/\.slice\(|<Text\s|<Text>/);
- assert.match(grid,/flexWrap:'wrap'/);assert.match(grid,/banks.map\(bank=>/);
+ assert.match(grid,/<FlatList<Bank>/);assert.match(grid,/numColumns=\{layout.columns\}/);assert.match(grid,/data=\{results\}/);assert.match(grid,/availableCatalogBanks\(banks,connections,query\)/);assert.doesNotMatch(grid,/banks\.map\(/);
  assert.match(grid,/accessibilityRole="button" accessibilityLabel=\{bank.name\} accessibilityState=\{\{disabled\}\}/);
  assert.match(grid,/onPress=\{\(\)=>onSelect\(bank.name\)\}/);
  assert.match(grid,/<Logo name=\{bank.name\} value=\{bank.logo\} size=\{layout.logoSize\} identify\/>/);
