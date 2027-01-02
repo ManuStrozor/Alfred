@@ -13,6 +13,8 @@ Les pages secondaires n'affichent pas les trois onglets ; le bouton Retour à ga
 
 ## Contrats de composants
 
+- [BankBrandLogo](../mobile/src/design/BankLogo.tsx) : rendu commun des logos de comptes, connexions et catalogue ; miniatures fournisseur proportionnelles et bornées à la densité utile par [bankBrands](../mobile/src/design/bankBrands.ts), repli identifié, sans charger l’original en cas d’échec.
+
 - [components.tsx](../mobile/src/design/components.tsx) : Card (titre intérieur centré facultatif, surface commune, ombre optionnelle en paramètres), List et ListRow (espacement et zone tactile, sans séparateurs), EmptyState, Button/Link (action remplie vs consultation centrée non soulignée), Field, InlineAmount, SearchField, Radio, Toggle, IconAction. Les anciens PageHeader et FloatingMenuButton sont remplacés.
 - [AccountCarousel](../mobile/src/design/AccountCarousel.tsx) et [carouselSync](../mobile/src/design/carouselSync.ts) : pagination native, dimensions indépendantes, coordonnées fractionnelles par identifiant de compte, propriétaire unique du geste ; aucune boucle de rétroaction. Les cartes d’une même page et de même dimension partagent le bus ; le cycle est un axe distinct, sans synchronisation avec les comptes. Les carrousels par compte n’ont pas de page agrégée, les agrégats hors carrousel restent indépendants. Le décor Budget et les points suivent l'offset.
 - [AlertPanel](../mobile/src/design/AlertPanel.tsx) : une pile de panneaux, une seule modale, actions et confirmations unifiées, titre éditable compact, clavier et gestes natifs conservés.

@@ -37,6 +37,6 @@ test('live Android picker uses the complete grid, standard sheet and exact bank 
  assert.match(grid,/accessibilityRole="button" accessibilityLabel=\{bank.name\} accessibilityState=\{\{disabled\}\}/);
  assert.match(grid,/onPress=\{\(\)=>onSelect\(bank.name\)\}/);
  assert.match(grid,/<Logo name=\{bank.name\} value=\{bank.logo\} size=\{layout.logoSize\} identify\/>/);
- assert.match(logo,/logoURL\(value\)/);assert.match(logo,/onError=\{\(\)=>setFailed\(true\)\}/);assert.match(logo,/identify\?name:name.slice\(0,2\)/);
+ assert.match(logo,/<BankBrandLogo value=\{value\} size=\{size\}/);assert.match(logo,/identify\?name:name.slice\(0,2\)/);const common=readFileSync(new URL('../src/design/BankLogo.tsx',import.meta.url),'utf8');assert.match(common,/bankLogoThumbnail\(value,imageSize,PixelRatio.get\(\)\)/);assert.match(common,/resizeMethod="resize" fadeDuration=\{0\}/);
  assert.match(panel,/<Card title="Connexions bancaires">/);
 });

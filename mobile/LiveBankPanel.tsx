@@ -5,13 +5,14 @@ import {pendingDisplay,validatePendingRead} from './src/data/bankPending';
 import {observationGapLabel} from './src/data/bankReconcile';
 import {historyStart,customHistoryValid,twoYearsBefore} from './src/design/operationList';
 import React,{useEffect,useRef,useState,useImperativeHandle,useMemo,useCallback,memo} from 'react';
-import {Linking,Image,AppState,useWindowDimensions,FlatList,type ListRenderItem} from 'react-native';
+import {Linking,AppState,useWindowDimensions,FlatList,type ListRenderItem} from 'react-native';
 import {savedPair,savePair,forget,savedBankBrands,saveBankBrands,savedBankReturn,saveBankReturn,clearBankReturn,rpc,type Pair,originOK} from './src/data/privateBank';
 import {appReturnOrigin,supportsBankReturn,isBankReturn,completeBankReturn,type BankReturn} from './src/data/bankReturn';
 import {migrateBankPair} from './src/data/bankPairMigration';
 import {type LiveRepository,type Statement,type HistoricalStatement,type HistoricalImportMode,type BankAccountKind} from './src/data/liveBank';
 import {Text,TextInput,View,Pressable} from './src/design/nativeTheme';
-import {logoURL,mergeBrands,type BankBrands} from './src/design/bankBrands';
+import {mergeBrands,type BankBrands} from './src/design/bankBrands';
+import {BankBrandLogo} from './src/design/BankLogo';
 import {availableCatalogBanks,bankGridLayout,BANK_GRID_GAP,BANK_GRID_INITIAL_ROWS,BANK_GRID_BATCH_ROWS,BANK_GRID_WINDOW} from './src/design/bankCatalog';
 import {Card,Button,ListRow,EmptyState,SearchField} from './src/design/components';
 type Acct={key:string;label:string;currency:string;accountKind?:BankAccountKind};
@@ -21,10 +22,7 @@ type Pending={institution:string;ready:boolean;returnId?:string;unknown?:boolean
 const parisToday=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Paris'}).format(new Date());
 const button=(name:string,run:()=>void,disabled=false,selected?:boolean)=><Button key={name} label={name} accessibilityLabel={name==='+'?'Ajouter une banque':name==='↻'?'Synchroniser toutes les banques':name} onPress={run} disabled={disabled} selected={selected} secondary={name!=='Déconnecter'} destructive={name==='Déconnecter'}/>;
 const Logo=memo(function Logo({name,value,size=36,identify=false}:{name:string;value?:string|null;size?:number;identify?:boolean}){
- const url=logoURL(value),[failed,setFailed]=useState(false);
- useEffect(()=>setFailed(false),[url]);
- const image=!!url&&!failed;
- return <View accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{width:size,minHeight:size,...(!identify||image?{height:size}:{}),borderRadius:9,backgroundColor:image?'#ffffff':'#363655',alignItems:'center',justifyContent:'center',overflow:'hidden'}}>{image&&url?<Image accessible={false} accessibilityIgnoresInvertColors source={{uri:url}} style={{width:Math.max(1,size-5),height:Math.max(1,size-5)}} resizeMode="contain" onError={()=>setFailed(true)}/>:<Text style={{fontWeight:'700',...(identify?{fontSize:12,textAlign:'center',paddingHorizontal:4,paddingVertical:5}:{color:'#c7d2fe'})}}>{identify?name:name.slice(0,2).toUpperCase()}</Text>}</View>;
+ return <BankBrandLogo value={value} size={size} borderRadius={9} fallbackBackground="#363655" flexibleFallback={identify} fallback={<Text style={{fontWeight:'700',...(identify?{fontSize:12,textAlign:'center',paddingHorizontal:4,paddingVertical:5}:{color:'#c7d2fe'})}}>{identify?name:name.slice(0,2).toUpperCase()}</Text>}/>;
 });
 /** The shared panel owns dismissal; this single native FlatList owns scrolling.
  * It virtualizes rows (numColumns), not the provider results. Only mounted
