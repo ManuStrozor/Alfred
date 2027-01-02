@@ -40,6 +40,14 @@ Voir [contrat des instantanés](instantanes.md). Calculs locaux, échéances et 
 - Réorganisation de pochettes : en-tête fixe, liste seule défilante, glisser-déposer local et sauvegarde unique à la fermeture. Pas de bouton Terminé ; fermeture commune par poignée supérieure, appui extérieur et retour Android, distincte des poignées de ligne. Contrat transversal testé pour les panneaux.
 - Le MCP et son protocole restent ceux de 0.16.5. Le chantier d’échéanciers MCP et de calcul daté du budget/rythme, déjà préparé séparément, est reporté par décision du propriétaire. Ne pas déployer sa préversion ni activer la nouvelle capacité avant un nouveau Go. La publication et la signature restent distinctement autorisées.
 
+## Prochain lot — demandes recueillies, aucun Go de développement
+
+- Calendrier : même rendu pour toutes les échéances, récapitulatif du jour en une seule somme nette (entrées moins sorties), sans libellé et signe moins uniquement si négatif ; couleur de texte normale selon thème. Harmoniser aussi le rendu des montants des lignes, sans distinction visuelle arbitraire selon leur origine. Règle de présentation uniquement, sans mutation des montants métier.
+- Budget : permettre de consulter la décomposition du reste disponible en touchant le montant.
+- À cadrer : accès à la gestion des revenus/dépenses prévus depuis la carte Échéances (ne pas ajouter de bouton concurrent au Retour/Menu dans la barre supérieure) ; clarifier la distinction entre comptes locaux Alfred et connexions bancaires ; rendre les avertissements bancaires directement actionnables.
+- Pistes d'audit non validées : filtre « Non classées », aperçu d'impact d'une pochette, meilleure présentation du classement automatique. La limitation de données Trade Republic est documentée par Enable Banking ; ne pas inventer d'opération ou de libellé et ne pas changer son import sans nouvelle preuve.
+- Préparation de toute modification visuelle selon la [procédure de livraison](livraison.md#critères-avant-livraison) : maquette à valider avant implémentation. Corrections non visuelles regroupées, Go global et autorisations de livraison distinctes conservés.
+
 ## Automatisations ultérieures (non Go)
 
 - Étudier la publication sur événement Android en arrière-plan au-delà des événements au premier plan du candidat 0.16.0 ; quotas, autorisation opt-in et visibilité des échecs, sans promettre de temps réel.
