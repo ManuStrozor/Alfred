@@ -4,21 +4,26 @@ Dernière vérification : **2 janvier 2027**. Cette fiche décrit la production 
 
 ## Production
 
-- **Android 0.16.7** (code 93) : [APK signée](https://github.com/ManuStrozor/Alfred/releases/tag/apk-alfred-signed-0.16.7-74), installée et validée par le propriétaire. Provenance, certificat et intégrité vérifiés.
+- **Android 0.16.12** (code 98) : [APK signée](https://github.com/ManuStrozor/Alfred/releases/tag/apk-alfred-signed-0.16.12-79), certificat historique, intégrité et provenance vérifiés. Source `49465c2320a524c6e7391e96f961b59341a5988e`, SHA256 `4295d63686ae5dde16637a4b7ab000762704da67126c5875525008999092662f`. Correctif des saccades avec logos chargés : miniatures fournisseur proportionnelles et bornées à la densité, rendu commun et décodage natif, grille virtualisée conservée. Installation et fluidité confirmées par le propriétaire (114 banques proposées ; logo iBanFirst absent) ; aucun service modifié.
 - **Alfred Bank** : service bancaire AIS en lecture seule ; renommage en place et déploiement GitHub–Cloudflare réussis. Stockage bancaire conservé ; synchronisation réelle des deux comptes confirmée sur Android.
-- **Alfred MCP** : stockage chiffré intégré au service ; ancien relais retiré. Passerelle privée conservée, autorisation de lecture confirmée. Propositions non accordées. Nouvel instantané enrichi lu après la synchronisation bancaire.
+- **Alfred MCP** : stockage chiffré intégré au service ; ancien relais retiré. MCP et passerelle privée mis à jour pour le parcours 0.16.8, sans nouveau service. Build Cloudflare réussi, liens Android vérifiés en HTTP 200, publication Site réussie ; correctif du premier bouton déployé, passerelle 0.16.9 publiée avec retour explicite. L’ancienne connexion doit être renouvelée ; validation sur téléphone en attente. Les droits de proposition dépendent du consentement sur le téléphone.
 - **Livraison Workers** : dépôt unique, branches `alfred-bank` et `alfred-mcp` dédiées pour chaque Worker et builds d’aperçu désactivés. Tout push de production requiert le Go explicite du propriétaire. La branche `main` est l'intégration commune ; `alfred-signing` est dédiée au workflow de signature sous approbation protégée.
+
+## Candidat en préparation
+
+- **0.16.13** (code 99), code testé localement : grille sans mini-cartes, noms complets et validation générale des chemins de logos fournisseur, sans modifier le catalogue des établissements français. 586 tests Android, 44 Bank, 16 MCP et 4 activation réussis, typage vert ; 116/116 miniatures et URL du catalogue public validées. Compilation officielle en attente ; aucun déploiement ni signature initié.
 
 ## Vérifié et à confirmer
 
-- 544 tests Android, 14 MCP, 43 banque et contrôles relais/Workerd/Java verts pour la 0.16.7.
+- 584 tests Android et typage verts ; [compilation #119](https://github.com/ManuStrozor/Alfred/actions/runs/53338526750), [MCP CI #30](https://github.com/ManuStrozor/Alfred/actions/runs/53338526762) et [signature #79](https://github.com/ManuStrozor/Alfred/actions/runs/53339304155) vérifiées, y compris contrats serveur, Java et intégrité.
 - Rapprochement rétroactif et cohérence du disponible et du rythme confirmés.
-- Restent à confirmer sur téléphone : transitions avec/sans ombres, gestes de réorganisation et fermeture, première notification réelle d’échéance.
+- Catalogue 0.16.12 : défilement fluide confirmé. 114 banques proposées ; le logo iBanFirst est exclu par la validation du code pays de l’URL. Les logos identiques des banques régionales nécessitent leurs noms : voir la feuille de route.
+- Restent à confirmer sur téléphone : autres parcours du lot 0.16.10, finalisation de la connexion ChatGPT introduite en 0.16.9 (0.16.8 avait nécessité l'association manuelle), transitions avec/sans ombres, gestes de réorganisation et fermeture, première notification réelle d’échéance.
 - Échéanciers MCP reportés ; ne pas publier ni signer le candidat complet abandonné.
 
 ## Organisation du dépôt
 
-Le nettoyage de `main` conserve le code et les tests nécessaires, regroupe les modules du relais dans `chatgpt-mcp/` et archive la génération Web ainsi que les anciennes fiches dans Git. Cette réorganisation seule ne met pas à jour l’APK installée ni les services Cloudflare.
+Le nettoyage de `main` conserve le code et les tests nécessaires, regroupe les modules du relais dans `chatgpt-mcp/` et archive la génération Web ainsi que les anciennes fiches dans Git. Les branches de production ont ensuite été alignées sur le même contenu et les deux builds Cloudflare vérifiés. La branche de signature ne contient que son circuit protégé et sa documentation. Le MCP a ensuite été mis à jour depuis la source 0.16.8 ; Bank reste sur son code vérifié.
 
 ## Historique
 

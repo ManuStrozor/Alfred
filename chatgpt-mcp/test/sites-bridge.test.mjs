@@ -212,3 +212,37 @@ test('same project state and encrypted grant survive bridge restart; future refr
  const next=f.sql.prepare('SELECT * FROM alfred_bridge').get();assert.equal(next.generation,prior.generation);assert.notEqual(next.encrypted,prior.encrypted);
  }finally{f.sql.close()}
 });
+
+test('Android start opens only a pending browser-bound OAuth flow, verified callback returns through the existing MCP host',async()=>{
+ const f=fixture();try{
+  const noOwner=await f.bridge.fetch(f.req('/?app=1','GET',null),f.env);assert.equal(noOwner.status,403);
+  const home=await f.bridge.fetch(f.req('/?app=1'),f.env),html=await home.text();
+  assert.equal(home.status,200);assert.equal(home.headers.get('referrer-policy'),'strict-origin');
+  assert.match(html,/action="\/alfred\/start"/);assert.match(html,/name="app" value="1"/);assert.match(html,/requestSubmit/);assert.match(html,/Autre méthode/);
+  const nonce=html.match(/<script nonce="([A-Za-z0-9_-]+)">/)[1];assert.ok(home.headers.get('content-security-policy').includes("script-src 'nonce-"+nonce+"'"));
+  assert.equal(f.remote.length,0);assert.equal(f.sql.prepare('SELECT COUNT(*) AS n FROM alfred_bridge').get().n,0);
+  const form=(body,origin=SITE,owner='owner-a')=>f.bridge.fetch(f.req('/alfred/start','POST',owner,{origin,'content-type':'application/x-www-form-urlencoded'},body),f.env);
+  for(const [body,origin] of [['app=1','https://evil.example'],['app=1&app=1',SITE],['app=0',SITE],['app=1&redirect=https://evil.example',SITE]])assert.equal((await form(body,origin)).status,403);
+  assert.equal(f.remote.length,0);
+  const start=await form('app=1');assert.equal(start.status,303);const u=new URL(start.headers.get('location')),cookie=start.headers.get('set-cookie').split(';')[0];
+  assert.equal(u.origin,UPSTREAM);assert.equal(u.searchParams.get('redirect_uri'),FINAL_SITE+'/alfred/return');assert.equal(u.searchParams.get('alfred_app'),'1');assert.equal(u.searchParams.get('code_challenge_method'),'S256');
+  const a={query:u.searchParams,cookie};const before=f.sql.prepare('SELECT * FROM alfred_bridge').get();assert.equal(before.stage,'pending');
+  const repeated=await form('app=1');assert.equal(repeated.status,409);assert.deepEqual(f.sql.prepare('SELECT * FROM alfred_bridge').get(),before);
+  const invalid=await f.callback(a,{cookie:'__Host-alfred_bridge='+key()});assert.equal(invalid.status,403);assert.equal(f.issued.length,0);
+  const res=await f.callback(a),out=await res.text();assert.equal(res.status,200);assert.match(out,/ChatGPT connecté/);assert.match(out,/https:\/\/alfred-mcp\.manustrozor\.workers\.dev\/app\/chatgpt\/connected/);assert.match(out,/Revenir à Alfred/);assert.doesNotMatch(out,/window\.location\.assign|<script/);
+  assert.equal(res.headers.get('referrer-policy'),'no-referrer');assert.match(res.headers.get('set-cookie'),/Max-Age=0/);
+  const check=f.remote.at(-1);assert.equal(new URL(check.url).pathname,'/mcp');assert.equal(JSON.parse(check.init.body).method,'tools/list');
+  assert.equal((await f.callback(a)).status,403);assert.equal(f.issued.length,1);
+  assert.equal(f.sql.prepare('SELECT * FROM alfred_bridge').get().stage,'active');assert.doesNotMatch(out,/access-|refresh-|synthetic-code/);
+ }finally{f.sql.close()}
+});
+test('Android return checks existing grant; not connected on 401; no automatic deletion or scope expansion',async()=>{
+ const f=fixture();try{
+  await f.link();const prior=f.sql.prepare('SELECT * FROM alfred_bridge').get();
+  const existing=await f.bridge.fetch(f.req('/?app=1'),f.env),html=await existing.text();assert.match(html,/ChatGPT connecté/);assert.match(html,/Modifier les autorisations/);assert.doesNotMatch(html,/requestSubmit|location\.assign/);assert.deepEqual(f.sql.prepare('SELECT * FROM alfred_bridge').get(),prior);
+  const forbidden=await f.bridge.fetch(f.req('/alfred/forget','POST','owner-a',{origin:'https://evil.example','content-type':'application/x-www-form-urlencoded'},'app=1'),f.env);assert.equal(forbidden.status,403);assert.deepEqual(f.sql.prepare('SELECT * FROM alfred_bridge').get(),prior);
+  f.setFail('mcp401');const invalid=await f.bridge.fetch(f.req('/?app=1'),f.env),invalidHtml=await invalid.text();assert.doesNotMatch(invalidHtml,/ChatGPT connecté/);assert.match(invalidHtml,/name="app" value="1"/);assert.equal(f.sql.prepare('SELECT * FROM alfred_bridge').get(),undefined);
+  f.setFail(null);const start=await f.bridge.fetch(f.req('/alfred/start','POST','owner-a',{origin:SITE,'content-type':'application/x-www-form-urlencoded'},'app=1'),f.env);const u=new URL(start.headers.get('location')),a={query:u.searchParams,cookie:start.headers.get('set-cookie').split(';')[0]};
+  f.setFail('mcp401');const failed=await f.callback(a);assert.equal(failed.status,503);assert.doesNotMatch(await failed.text(),/ChatGPT connecté/);assert.equal(f.sql.prepare('SELECT * FROM alfred_bridge').get(),undefined);
+ }finally{f.sql.close()}
+});

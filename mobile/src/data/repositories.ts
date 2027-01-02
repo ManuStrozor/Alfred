@@ -1,3 +1,4 @@
+import {withoutRhythmSource} from './rhythmScopePreference.ts';
 import type {
   Account, Pocket, PocketAllocation, RecurringForecast, Transaction, Transfer,
 } from '../domain/types.ts';
@@ -216,6 +217,7 @@ export class MemoryAlfredRepository implements AlfredRepository {
         d.accounts=d.accounts.filter(a=>a.id!==id);
       }
     });
+    if(kind==='pocket'||kind==='account'){const next=withoutRhythmSource(this.preferencesJson,kind,id);if(next!==undefined)this.preferencesJson=next;}
   }
   private mutate(fn: () => void): void {
     const before = clone(this.data);

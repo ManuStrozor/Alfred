@@ -28,10 +28,10 @@ test('écrans et banque emploient les composants communs et la sélection partag
  assert.match(screen,/<AccountCard title="Transactions récentes" rows=\{visibleBudgetRows\} selected=\{homeScope\} sync=\{pageSync\}/);
  assert.match(screen,/recentPresentation\(projection,budgetIds\)/);assert.match(screen,/recentByAccount.get\(id\)/);assert.match(screen,/navigate\('operations',id\)/);
  assert.match(screen,/<PaginatedCard title="Synthèse du cycle"/);assert.match(screen,/<AccountCard title="Prévisionnel/);
- assert.match(screen,/<AccountCard title="Rapprochements automatiques"/);assert.match(screen,/<AccountCard title="Récurrences repérées"/);
+ assert.match(screen,/<AccountCard title="Classement automatique"/);assert.match(screen,/<AccountCard title="Déplacements internes"/);assert.match(screen,/MatchingPage \{\.\.\.props\} part=\{panel\}/);
  assert.match(screen,/const pageSync=useMemo\(\(\)=>createCarouselSync\(\),\[section\]\)/);
  assert.match(pager,/sync\?\.subscribe/);assert.match(pager,/framePosition/);assert.match(pager,/sync\?\.claim\(owner\)/);
- assert.match(bank,/<Card title="Banques connectées">/);assert.match(bank,/<Button key=\{name\}/);
+ assert.match(bank,/<Card title="Connexions bancaires">/);assert.match(bank,/<Button key=\{name\}/);
  assert.match(screen,/<PageTopBar title=\{section==='home'\?monthLabel:currentTitle\}/);assert.doesNotMatch(screen,/label="‹ Retour"/);
  assert.doesNotMatch(screen,/<SwipeRow/);assert.match(read("src/design/DisplaySettingsPanel.tsx"),/label="Ombres des cartes"/);
 });

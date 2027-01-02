@@ -7,6 +7,7 @@ import { batchTool, proposalToolName, MAX_MCP_BODY } from '../relay/contracts/wo
 export const SITE='https://alfred.levelstrawberry4.chatgpt.site';
 export const UPSTREAM='https://alfred-mcp.manustrozor.workers.dev';
 const RESOURCE=UPSTREAM+'/mcp', CALLBACK=SITE+'/alfred/return';
+const APP_RETURN=UPSTREAM+'/app/chatgpt/connected';
 const READ='alfred:read', PROPOSE='alfred:propose';
 const MIN=60000, DAY=86400000, PENDING=10*MIN, SESSION=30*DAY;
 const encoder=new TextEncoder(), decoder=new TextDecoder('utf-8',{fatal:true});
@@ -31,12 +32,23 @@ const toolError=message=>({content:[{type:'text',text:message}],isError:true});
 const redirect=(location,clear=false,value=null)=>new Response(null,{status:303,headers:{...headers,location,...(clear?{'set-cookie':setCookie('',0)}:value?{'set-cookie':setCookie(value,600)}:{})}});
 // Form documents must expose only their origin so browser POSTs keep a genuine Origin header.
 // Callback/error pages and redirects continue to use no-referrer; exact Origin validation remains mandatory.
-function page(content,status=200,clear=false,formPage=false){
- return new Response('<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="Assistant budgétaire personnel privé, connecté à Alfred."><title>Alfred · connexion privée</title><style>body{font:18px system-ui;max-width:38rem;margin:3rem auto;padding:1.5rem;color:#171923;background:#f6f7fb}button{font:inherit;padding:.75rem 1rem;margin:.5rem 0;border-radius:12px;border:1px solid #6464db;background:#ececfb;color:#222}a{color:#3939ad}h1{font-size:1.6rem}</style><main><h1>Alfred · connexion privée</h1>'+content+'</main></html>',{status,headers:{...headers,...(formPage?{'referrer-policy':'strict-origin'}:{}),'content-type':'text/html; charset=utf-8','content-security-policy':"default-src 'none'; style-src 'unsafe-inline'; form-action 'self' https://alfred-mcp.manustrozor.workers.dev; base-uri 'none'; frame-ancestors 'none'",'x-frame-options':'DENY',...(clear?{'set-cookie':setCookie('',0)}:{})}});
+function page(content,status=200,clear=false,formPage=false,scriptNonce=null){
+ return new Response('<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="Assistant budgétaire personnel privé, connecté à Alfred."><title>Alfred · connexion privée</title><style>body{font:18px system-ui;max-width:38rem;margin:3rem auto;padding:1.5rem;color:#171923;background:#f6f7fb}button{font:inherit;padding:.75rem 1rem;margin:.5rem 0;border-radius:12px;border:1px solid #6464db;background:#ececfb;color:#222}a{color:#3939ad}h1{font-size:1.6rem}</style><main><h1>Alfred · connexion privée</h1>'+content+'</main></html>',{status,headers:{...headers,...(formPage?{'referrer-policy':'strict-origin'}:{}),'content-type':'text/html; charset=utf-8','content-security-policy':"default-src 'none'; style-src 'unsafe-inline'; form-action 'self' https://alfred-mcp.manustrozor.workers.dev; base-uri 'none'; frame-ancestors 'none'"+(scriptNonce?"; script-src 'nonce-"+scriptNonce+"'":''),'x-frame-options':'DENY',...(clear?{'set-cookie':setCookie('',0)}:{})}});
 }
 const home='<p>Alfred consulte les données que tu choisis de partager et prépare des propositions à valider sur ton téléphone. Aucun accès bancaire direct ni instantané stocké dans cette passerelle privée.</p>';
 const reset='<form method="post" action="/alfred/forget"><button>Oublier la session de la passerelle</button></form><p>Pour révoquer réellement tous les droits de connexion, utilise « Déconnecter » dans Alfred Android.</p>';
 const startForm='<form method="post" action="/alfred/start"><button>Autoriser via Alfred</button></form>';
+// Android mode is UI-only; starting a pending OAuth transaction never grants access.
+function appStartPage(){
+ const nonce=random();
+ return page('<p>Connecte ChatGPT à Alfred. Tu confirmeras les permissions sur ton téléphone.</p><form id="alfred-start" method="post" action="/alfred/start"><input type="hidden" name="app" value="1"><button>Connecter ChatGPT</button></form><p><a href="/">Autre méthode</a></p><script nonce="'+nonce+'">document.getElementById("alfred-start").requestSubmit();</script>',200,false,true,nonce);
+}
+function appConnectedPage(clear=false,afterCallback=true){
+ const link='<p><a id="alfred-return" href="'+APP_RETURN+'">Revenir à Alfred</a></p>';
+ const renew='<form method="post" action="/alfred/forget"><input type="hidden" name="app" value="1"><button>Modifier les autorisations</button></form><p>Tu devras confirmer de nouveau sur le téléphone. Cela ne supprime aucune donnée locale.</p>';
+ return page('<p>ChatGPT connecté.</p>'+link+(afterCallback?'':renew),200,clear,!afterCallback);
+}
+function appRetryPage(clear=false){return page('<p>Impossible de vérifier la connexion. Réessaie depuis Alfred.</p><p><a href="/?app=1">Réessayer</a></p>',503,clear);}
 const failure=()=>page('<p>Autorisation refusée, expirée ou service indisponible. Recommence depuis la passerelle.</p><p><a href="/">Retour à Alfred</a></p>',403,true);
 
 async function owner(req){
@@ -66,8 +78,10 @@ async function smallForm(req){
  if(req.headers.get('origin')!==SITE||req.headers.get('sec-fetch-site')==='cross-site')throw Error('origin');
  if(!/^application\/x-www-form-urlencoded(?:;|$)/i.test(req.headers.get('content-type')||''))throw Error('content type');
  if(Number(req.headers.get('content-length'))>512)throw Error('body');
- const reader=req.body?.getReader();let size=0;if(!reader)return; // browsers may send an empty form without a stream
- for(;;){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>512){await reader.cancel();throw Error('body')}}
+ const reader=req.body?.getReader(),chunks=[];let size=0;
+ if(reader)for(;;){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>512){await reader.cancel();throw Error('body')}chunks.push(value)}
+ const bytes=new Uint8Array(size);let offset=0;for(const c of chunks){bytes.set(c,offset);offset+=c.length;}
+ return new URLSearchParams(decoder.decode(bytes));
 }
 function remoteCredentials(body,clientId,allowed,now){
  const grant=scopes(body?.scope);
@@ -94,16 +108,20 @@ export function createBridge(fetcher=fetch,clock=()=>Date.now()){
   if(res.status!==200)throw Error('token rejected');return boundedJSON(res,32768);
  }
  async function start(req,env,own,now){
-  await smallForm(req);await cleanup(env,own,now);
+  const form=await smallForm(req);const appFlow=form.get('app')==='1'&&form.getAll('app').length===1&&[...form.keys()].length===1;
+  if([...form.keys()].length!==0&&!appFlow)throw Error('form');
+  await cleanup(env,own,now);
   if(await row(env,own))return page(home+'<p>Une connexion existe ou une autorisation attend ta décision.</p>'+reset,409,false,true);
   const state=random(),browser=random(),verifier=random(),gen=random();
   const reg=await callUpstream('/register',{method:'POST',headers:{'content-type':'application/json',accept:'application/json'},body:JSON.stringify({client_name:'Alfred – connexion privée',redirect_uris:[CALLBACK],token_endpoint_auth_method:'none',grant_types:['authorization_code','refresh_token'],response_types:['code']})});
   if(reg.status!==201)throw Error('registration');
   const data=await boundedJSON(reg,32768);
   if(!opaque(data.client_id)||data.client_secret||data.token_endpoint_auth_method!=='none'||!Array.isArray(data.redirect_uris)||data.redirect_uris.length!==1||data.redirect_uris[0]!==CALLBACK)throw Error('registration contract');
-  const saved=await env.DB.prepare('INSERT OR IGNORE INTO alfred_bridge(owner_hash,generation,stage,expires_at,state_hash,browser_hash,encrypted) VALUES(?,?,?,?,?,?,?)').bind(own,gen,'pending',now+PENDING,await hash(state),await hash(browser),await seal(env,own,gen,'pending',{clientId:data.client_id,verifier})).run();
+  const saved=await env.DB.prepare('INSERT OR IGNORE INTO alfred_bridge(owner_hash,generation,stage,expires_at,state_hash,browser_hash,encrypted) VALUES(?,?,?,?,?,?,?)').bind(own,gen,'pending',now+PENDING,await hash(state),await hash(browser),await seal(env,own,gen,'pending',{clientId:data.client_id,verifier,...(appFlow?{appFlow:true}:{})})).run();
   if(saved.meta?.changes!==1)return page(home+'<p>Une autre autorisation a démarré.</p>'+reset,409,false,true);
   const query=new URLSearchParams({response_type:'code',client_id:data.client_id,redirect_uri:CALLBACK,resource:RESOURCE,scope:READ+' '+PROPOSE,state,code_challenge:await hash(verifier),code_challenge_method:'S256'});
+  // Hint only for browser UX, never used to determine scope or authorization.
+  if(appFlow)query.set('alfred_app','1');
   return redirect(UPSTREAM+'/authorize?'+query,false,browser);
  }
  async function callback(req,env,own,now,url){
@@ -122,6 +140,10 @@ export function createBridge(fetcher=fetch,clock=()=>Date.now()){
    const encrypted=await seal(env,own,claim.generation,'session',credentials);
    const out=await env.DB.prepare("UPDATE alfred_bridge SET stage='active',expires_at=?,encrypted=?,lease_until=NULL WHERE owner_hash=? AND generation=? AND stage='exchanging' AND expires_at>?").bind(current+SESSION,encrypted,own,claim.generation,current).run();
    if(out.meta?.changes!==1)throw Error('stale callback');
+   if(pending.appFlow===true){
+    const check=await proxy(env,own,'tester_connexion_alfred',{},current);
+    return check.isError?appRetryPage(true):appConnectedPage(true);
+   }
    return redirect('/',true);
   }catch{await drop(env,own,claim.generation);return failure()}
  }
@@ -186,13 +208,24 @@ export function createBridge(fetcher=fetch,clock=()=>Date.now()){
    const own=await owner(req);
    if(!own||!ready(env))return page('<p>Identité propriétaire ou configuration manquante.</p>',403);
    if(path==='/'&&req.method==='GET'){
-    await cleanup(env,own,now);const r=await row(env,own);
+    await cleanup(env,own,now);let r=await row(env,own);
+    if(url.search==='?app=1'){
+     if(r?.stage==='active'){
+      const checked=await proxy(env,own,'tester_connexion_alfred',{},now);
+      if(!checked.isError)return appConnectedPage(false,false);
+      r=await row(env,own);if(r)return appRetryPage();
+     }
+     if(!r)return appStartPage();
+     return page('<p>Une connexion est déjà en cours. Si tu as annulé la demande, réinitialise-la avant de recommencer.</p>'+reset,200,false,true);
+    }
     return page(home+(r?.stage==='active'?'<p>Autorisation enregistrée. Elle doit être vérifiée par le plugin avant toute lecture.</p>'+reset:r?'<p>Autorisation en attente ou renouvellement en cours.</p>'+reset:startForm),200,false,true);
    }
    if(path==='/alfred/start'&&req.method==='POST')return await start(req,env,own,now);
    if(path==='/alfred/return'&&req.method==='GET')return await callback(req,env,own,now,url);
    if(path==='/alfred/forget'&&req.method==='POST'){
-    await smallForm(req);await env.DB.prepare('DELETE FROM alfred_bridge WHERE owner_hash=?').bind(own).run();return redirect('/',true);
+    const form=await smallForm(req),appFlow=form.get('app')==='1'&&form.getAll('app').length===1&&[...form.keys()].length===1;
+    if([...form.keys()].length!==0&&!appFlow)throw Error('form');
+    await env.DB.prepare('DELETE FROM alfred_bridge WHERE owner_hash=?').bind(own).run();return redirect(appFlow?'/?app=1':'/',true);
    }
    return json({error:'method'},405);
   }catch{return path==='/mcp'?rpcError(null,-32000,'Service indisponible.'):failure()}

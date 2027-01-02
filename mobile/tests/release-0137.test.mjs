@@ -41,12 +41,13 @@ test('pagination : compte principal, arrondi, bornage et restauration de préfé
 
 test('entrée Android : détail unique comptes, création manuelle retirée, actions et données préservées',()=>{
  const src=read('JalonDeux.tsx'),bank=read('LiveBankPanel.tsx'),details=src.slice(src.indexOf('function AccountDetails'),src.indexOf('function Screen'));
- assert.doesNotMatch(src,/navigate\('accounts'|section==='accounts'|createTestAccount|createBook|Ajouter un compte manuel/);
+ assert.doesNotMatch(src,/createTestAccount|createBook|Ajouter un compte manuel/);
+ assert.match(src,/section==='accounts'&&data&&<Card title="Mes comptes"/);
  assert.match(src,/setAccountSheetId\(x.account.id\)/);assert.match(src,/<AccountDetails key=\{accountSheetId\}/);assert.match(details,/<BottomSheet/);assert.match(details,/<AccountDisplay/);assert.match(details,/deleteAccountCascade\(active.account.id,'SUPPRIMER'\)/);assert.match(details,/typed detail=/);
- assert.match(src,/Comptes masqués ou doublons exclus/);assert.match(src,/<BankLogo institution=\{x.account.id.startsWith\('eb:'\)\?x.account.institution/);assert.match(bank,/mergeBrands\(brandsRef.current,connections,banks\)/);assert.match(bank,/onBrands\?\.\(next\)/);assert.match(bank,/<Card title="Banques connectées"/);
+ assert.match(src,/Comptes masqués ou doublons exclus/);assert.match(src,/<BankLogo institution=\{x.account.id.startsWith\('eb:'\)\?x.account.institution/);assert.match(bank,/mergeBrands\(brandsRef.current,connections,banks\)/);assert.match(bank,/onBrands\?\.\(next\)/);assert.match(bank,/<Card title="Connexions bancaires"/);
  assert.match(src,/const tabs=\[\{id:'home',label:'Budget',icon:'navBudget'\},\{id:'pockets',label:'Pochettes',icon:'navPockets'\},\{id:'forecast',label:'Analyse',icon:'navAnalysis'\}\]/);assert.match(src,/\['Outils',\[\['estimate','Estimer','abacus'\]/);
  const menu=src.slice(src.indexOf("{section==='menu'&&"),src.indexOf("{section==='settings'&&"));
- assert.doesNotMatch(menu,/\['pockets'|\['accounts'/);
+ assert.doesNotMatch(menu,/\['pockets'/);assert.match(menu,/\['accounts','Comptes','bank'\]/);
 });
 
 test('entrée Android : carte partagée, carrousel natif, deux donuts et détail en panneau',()=>{

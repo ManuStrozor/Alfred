@@ -62,7 +62,7 @@ test('entrée Android : météo avant anneau, compte de paie seul, panneau modal
  const page=src.slice(src.indexOf('function BudgetDonutPage'),src.indexOf('function BudgetDonut(props'));
  assert.ok(page.indexOf('{weather}')<page.indexOf('<ChartRing'));
  assert.match(src,/row.account.id===id|data.salary\?\.accountId===id/);assert.match(src,/isPay&&/);
- assert.match(src,/saveAccountRhythm\(r,id,x\)/);assert.match(src,/weather-settings','Rythme et confort'/);
+ assert.match(src,/saveAccountRhythmSource\(r,id,pocket,unit\)/);assert.match(src,/weather-settings','Rythme et confort'/);
  assert.match(read('src/design/Charts.tsx'),/onPress=\{e=>\{const hit=ringHit/);assert.match(src,/onBack=\{back\}/);assert.match(src,/setRule\(null\)/);
  assert.match(panel,/<Modal transparent visible/);assert.match(panel,/navigationBarTranslucent/);assert.match(panel,/PanResponder.create/);assert.match(panel,/rgba\(0,0,0,0.58\)/);assert.match(panel,/onRequestClose=\{\(\)=>\{if\(viewport.visible\)Keyboard.dismiss\(\);else dismiss.current\?\.\(\);\}\}/);
  assert.doesNotMatch(src+bank,/Alert\.alert\(/);assert.match(src,/<AlfredMessageHost feedback=/);assert.match(bank,/showAlfredMessage/);

@@ -91,7 +91,9 @@ test('two independent authorizations, stable identities, legacy isolation, encry
 test('logo allowlist only official public brand paths',async()=>{
  const {bankLogo}=await import('../worker.mjs');
  assert.equal(bankLogo('https://enablebanking.com/brands/FR/Revolut/'),'https://enablebanking.com/brands/FR/Revolut/');
- for(const url of ['https://evil.invalid/brands/FR/Revolut/','https://enablebanking.com/cp/applications','https://enablebanking.com/brands/FR/Revolut/?token=secret','https://name:pw@enablebanking.com/brands/FR/Revolut/','https://enablebanking.com/brands/FR/a%2fb/','http://enablebanking.com/brands/FR/Revolut/'])assert.equal(bankLogo(url),null);
+ for(const c of ['BE','FI','DE','NL','GB','FR']){const raw=`https://enablebanking.com/brands/${c}/Marque%20Fictive/`;assert.equal(bankLogo(raw),raw);}
+ assert.equal(bankLogo('https://enablebanking.com/brands/BE/iBanFirst/'),'https://enablebanking.com/brands/BE/iBanFirst/');
+ for(const url of ['https://enablebanking.com/brands/BEL/Marque/','https://enablebanking.com/brands/be/Marque/','https://enablebanking.com/brands/BE/Marque/-/preview/256x256/','https://evil.invalid/brands/FR/Revolut/','https://enablebanking.com/cp/applications','https://enablebanking.com/brands/FR/Revolut/?token=secret','https://name:pw@enablebanking.com/brands/FR/Revolut/','https://enablebanking.com/brands/FR/a%2fb/','http://enablebanking.com/brands/FR/Revolut/'])assert.equal(bankLogo(url),null);
 });
 test('OTHR read capability: complete read, explicit provenance; old clients refuse; existing history fallback only with opt in, never partial',async()=>{
  const f=fixture(),base=f.obj.context.bind(f.obj);let balances=[{balance_type:'OTHR',balance_amount:{amount:'321.00',currency:'EUR'}}];
@@ -378,4 +380,14 @@ test('in-place hostname change over identical BankOwner storage preserves sessio
  assert.match(future.returnId,/^[-\w]{43}$/);
  const ret=await worker.fetch(new Request(next+'/callback?'+new URLSearchParams({state:auth.state,code:'synthetic-code'})),f.env);
  assert.equal(ret.status,303);assert.equal(ret.headers.get('Location'),next+'/app/return');
+});
+
+test('banks RPC preserves cross-border provider logos for French institutions, excludes other countries and unsafe URLs',async()=>{
+ const f=fixture(),base=f.obj.context.bind(f.obj),cross='https://enablebanking.com/brands/BE/Marque%20Fictive/';
+ f.obj.context=()=>{const c=base(),old=c.transport;c.transport=async(url,opt)=>{
+  const u=new URL(url);if(u.pathname!=='/aspsps')return old(url,opt);
+  assert.equal(u.searchParams.get('country'),'FR');assert.equal(u.searchParams.get('service'),'AIS');assert.equal(u.searchParams.get('psu_type'),'personal');
+  return Response.json({aspsps:[{name:'Banque FR',country:'FR',logo:cross},{name:'Banque FR invalide',country:'FR',logo:'https://evil.invalid/brands/BE/Marque/'},{name:'Banque BE',country:'BE',logo:cross},{name:'Banque sandbox',country:'FR',logo:cross,sandbox:true}]});
+ };return c;};
+ const r=await f.call('banks',{protocol:2});assert.equal(r.status,200);assert.deepEqual((await r.json()).institutions,[{name:'Banque FR',logo:cross},{name:'Banque FR invalide',logo:null}]);
 });

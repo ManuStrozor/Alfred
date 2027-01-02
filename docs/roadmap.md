@@ -16,11 +16,17 @@ Maintenir une intégration responsable, tests synthétiques et contre-vérificat
 - Transferts prévisionnels récurrents entre comptes : retirés du lot sur décision du propriétaire. Ne pas développer sans nouvelle demande.
 - Widget dans une pile Samsung : incident résolu en retirant puis réajoutant l’instance affectée. Aucun diagnostic ou correctif supplémentaire sauf récidive.
 
-## Prochain lot — demandes recueillies, aucun Go de développement
+## Lot connexion ChatGPT — développement approuvé
 
-- Calendrier : même rendu pour toutes les échéances, récapitulatif du jour en une seule somme nette (entrées moins sorties), sans libellé et signe moins uniquement si négatif ; couleur de texte normale selon thème. Harmoniser aussi le rendu des montants des lignes, sans distinction visuelle arbitraire selon leur origine. Règle de présentation uniquement, sans mutation des montants métier.
-- Budget : permettre de consulter la décomposition du reste disponible en touchant le montant.
-- À cadrer : accès à la gestion des revenus/dépenses prévus depuis la carte Échéances (ne pas ajouter de bouton concurrent au Retour/Menu dans la barre supérieure) ; clarifier la distinction entre comptes locaux Alfred et connexions bancaires ; rendre les avertissements bancaires directement actionnables.
+- Parcours visuel validé : démarrage dans Alfred, transfert HTTPS vérifié vers le téléphone, validation explicite, finalisation OAuth dans le navigateur d’origine, retour et vérification réelle. Code manuel en secours ; aucune architecture multi-utilisateur ni nouveau service. Retour 0.16.9 : rendre la finalisation robuste après retour au premier plan, bouton explicite si le navigateur bloque le retour automatique. Déploiements Site et signature Android séparément autorisés ; autres Workers inchangés.
+
+## Lot catalogue bancaire — Go reçu (0.16.13)
+
+- Grille sans mini-cartes, logos et noms complets de petite taille ; conserver le défilement fluide et toutes les banques. Aperçu sans mini-cartes validé.
+- iBanFirst : le fournisseur renvoie un logo belge pour l’établissement français ; autoriser les chemins de logos pays valides du fournisseur dans Bank et Android, sans relâcher les autres contrôles ni revenir aux images originales. Tests locaux réussis ; compilation officielle, autorisations distinctes de déploiement Bank et signature Android, puis vérification sur téléphone.
+
+## Pistes non validées
+
 - Pistes d'audit non validées : filtre « Non classées », aperçu d'impact d'une pochette, meilleure présentation du classement automatique. La limitation de données Trade Republic est documentée par Enable Banking ; ne pas inventer d'opération ou de libellé et ne pas changer son import sans nouvelle preuve.
 - Préparation de toute modification visuelle selon la [procédure de livraison](livraison.md#critères-avant-livraison) : maquette à valider avant implémentation. Corrections non visuelles regroupées, Go global et autorisations de livraison distinctes conservés.
 

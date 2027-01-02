@@ -1,0 +1,81 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {routeChange} from '../src/design/routeNavigation.ts';
+import {bankReviewPresentation,bankReviewChoices} from '../src/design/bankReviewPresentation.ts';
+import {emptyData} from '../src/data/repositories.ts';
+const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
+const src=read('JalonDeux.tsx');
+const primary=['home','pockets','forecast'];
+const A='eb:'+('A'.repeat(43)),B='eb:'+('B'.repeat(43));
+const account=(id,name)=>({id,name,type:'checking',currency:'EUR',openingBalanceCents:0,openingDate:'2027-01-01',savingsRules:[]});
+const obs={reference:null,fingerprint:'F'.repeat(43),duplicate:false,date:'2027-01-02',cents:-1000,label:'Exemple'};
+const slot=(id,status='pending',extra={})=>({id,observation:obs,status,historical:false,seen:true,...extra});
+const state=(slots,observedExternalIds=[])=>({institution:'Banque fictive',accountName:'Compte',slots,observedExternalIds});
+const tx=(accountId,externalId,extra={})=>({id:'tx-'+externalId,accountId,externalId,source:'bank',status:'booked',date:'2027-01-02',label:'Exemple',amountCents:-1000,pocketAssignments:[],...extra});
+const fixture=(extra={})=>({...emptyData(),accounts:[account(A,'A'),account(B,'B')],...extra});
+
+test('Budget has no Mes comptes card; menu accounts opens both distinct cards and account details, with first-run entry retained',()=>{
+ const home=src.slice(src.indexOf("{section==='home'&&data&&portfolio"),src.indexOf("{section==='accounts'&&data&&<Card title=\"Mes comptes\""));
+ assert.ok(home.length>0);assert.doesNotMatch(home,/Mes comptes|setAccountSheetId/);assert.match(home,/BudgetDonut/);assert.match(home,/Transactions récentes/);
+ assert.match(home,/complete&&!rows.length\?<Card>.*Connecter une banque.*navigate\('accounts'\)/);
+ const accounts=src.slice(src.indexOf("{section==='accounts'&&data&&<Card"),src.indexOf('/* Keep the same banking component mounted'));
+ assert.match(accounts,/Épargne réelle/);assert.match(accounts,/Comptes masqués ou doublons exclus/);assert.match(accounts,/excludedFromBudget/);assert.match(accounts,/setAccountSheetId\(x.account.id\)/);assert.match(accounts,/pocketSubtitle/);
+ assert.match(src,/section==='accounts'&&data&&accountSheetId.*<AccountDetails/);
+ assert.match(src,/<BankReviewNotice data=\{data\} scope=\{active.account.id\} save=\{save\} saving=\{saving\} openAccounts=\{close\}/);
+ assert.match(src,/\['accounts','Comptes','bank'\]/);
+ assert.match(src,/data&&repo.current&&<View style=\{\{display:section==='accounts'\?'flex':'none'\}\}><LiveBankPanel/);
+ assert.equal((src.match(/<LiveBankPanel\b/g)||[]).length,1);
+ assert.match(src,/onReturn=\{\(\)=>navigate\('accounts'\)\}/);assert.match(src,/visible=\{section==='accounts'\}/);
+ assert.match(read('LiveBankPanel.tsx'),/if\(result.done\).*onReturn\(\)/);
+});
+test('consent return navigates to same account route without duplicating history; scope preserved on bank/account entry',()=>{
+ let r={section:'home',selected:A},stack=[];
+ const step=action=>{const out=routeChange(r,stack,action,primary,'home','menu');r=out.current;stack=out.stack;};
+ step({kind:'push',section:'menu'});step({kind:'push',section:'accounts'});assert.deepEqual(r,{section:'accounts',selected:A});
+ step({kind:'push',section:'accounts'});assert.deepEqual(stack.map(s=>s.section),['home','menu']);
+ step({kind:'back'});assert.equal(r.section,'menu');step({kind:'push',section:'operations',scope:B});
+ step({kind:'push',section:'accounts',scope:B});assert.equal(r.selected,B);step({kind:'back'});assert.deepEqual(r,{section:'operations',selected:B});
+});
+test('one automatic rules menu route contains the two synchronized cards, existing matching/review/filter controls remain reachable',()=>{
+ assert.match(src,/\['automatic-rules','Règles automatiques','sync'\]/);
+ assert.doesNotMatch(src,/navigate\('(identity|matching|movements|connections)'|section==='(identity|matching|movements|connections|verification)'/);
+ assert.match(src,/section==='automatic-rules'\?matchingView/);
+ const section=src.slice(src.indexOf("{section==='automatic-rules'"),src.indexOf("{section==='operations'&&shared"));
+ assert.match(section,/AccountCard title="Classement automatique" \{\.\.\.accountProps\}.*<AutomaticMatching key=\{id\}/);
+ assert.match(section,/AccountCard title="Déplacements internes" \{\.\.\.accountProps\}.*<BankRules key=\{row.account.id\}/);
+ assert.match(src,/MatchingPage \{\.\.\.props\} part="rules"/);assert.match(src,/MatchingPage \{\.\.\.props\} part=\{panel\}/);
+ assert.match(src,/Créer un rapprochement/);assert.match(src,/Récurrences repérées/);assert.match(src,/Conserver le classement actuel/);assert.match(src,/Ajouter un filtre/);
+ assert.match(src,/const accountProps=\{rows,selected:scope,sync:pageSync,onPick:chooseScope\}/);
+});
+test('scoped operation warning reaches direct common bottom sheet, with explicit account and reversible ignored observations',()=>{
+ assert.match(src,/section==='operations'&&shared&&<AccountCard title="Relevé".*renderPage=\{id=><List key=\{id\}><BankReviewNotice data=\{shared.data\} scope=\{id\}/);
+ const review=src.slice(src.indexOf('function BankReviewItem('),src.indexOf('/** Classification rules'));
+ assert.match(review,/!!\(pending.length\|\|gap\)&&<ListRow accessibilityRole="button"/);
+ assert.match(review,/open&&<BankReviews/);assert.match(review,/return <BottomSheet title=\{showIgnored/);
+ assert.match(review,/!pending.length&&!gap&&!!ignored.length&&<Link/);
+ assert.match(review,/label="Nouvelle opération" disabled=\{saving\|\|!slot.seen\|\|!distinct\}/);
+ assert.match(review,/label="Déjà enregistrée" secondary disabled=\{saving\|\|!slot.seen\|\|!target\}/);
+ assert.match(review,/if\(target\)void act\('associate',target\)/);assert.match(review,/resolveBankReview\(accountId,slot.id,choice,target\),''\)/);
+ assert.match(review,/Réintégrer pour vérification/);assert.match(review,/Ignorer cette observation/);assert.match(review,/Connexions bancaires/);
+ assert.match(review,/la banque n’a pas fourni la date comptable/);assert.match(review,/Opération absente de la dernière lecture/);
+ assert.match(review,/matches.length===1\?matches\[0\]!\.externalId:matches.find\(t=>t.externalId===selected\)/);
+});
+test('historical observations and ignored-only histories remain discoverable without inventing scope or trusting stale withheld counts',()=>{
+ const historical=slot('hist','pending',{historical:true}),ignored=slot('ignored','ignored');
+ const d=fixture({bankReconciliation:{[A]:state([historical,ignored,slot('settled','linked')]),[B]:state([slot('other','pending')])}});
+ assert.deepEqual(bankReviewPresentation(d,A),{accountName:'A',pending:[historical],ignored:[ignored],gap:undefined});
+ assert.deepEqual(bankReviewPresentation(d,B).pending.map(s=>s.id),['other']);
+ assert.equal(bankReviewPresentation(d,'foreign').pending.length,0);
+ const onlyIgnored={...d,bankReconciliation:{[A]:state([ignored])}};assert.equal(bankReviewPresentation(onlyIgnored,A).pending.length,0);assert.equal(bankReviewPresentation(onlyIgnored,A).ignored.length,1);
+ const gap={from:'2027-01-01',to:'2027-01-02',missing:0,ambiguous:2,withheld:2};
+ const unavailable={...d,bankReferenceGaps:{[A]:gap},bankReconciliation:undefined};assert.equal(bankReviewPresentation(unavailable,A).gap,gap);assert.equal(bankReviewPresentation(unavailable,A).pending.length,0);assert.equal(bankReviewPresentation(unavailable,B).gap,undefined);
+});
+test('candidate decisions never expose foreign, manual, independently observed or consumed operations; multiple legitimate candidates are retained',()=>{
+ const pending=slot('p');
+ const d=fixture({transactions:[tx(A,'available'),tx(A,'second'),tx(A,'seen'),tx(A,'used'),tx(B,'foreign'),tx(A,'manual',{source:'manual'}),tx(A,'different',{date:'2027-01-01',label:'Other'})],bankReconciliation:{[A]:state([pending,slot('consumed','linked',{externalId:'used'})],['seen'])}});
+ assert.deepEqual(bankReviewChoices(d,A,pending).matches.map(t=>t.externalId),['available','second']);assert.equal(bankReviewChoices(d,A,pending).distinct,true);
+ assert.deepEqual(bankReviewChoices(d,B,pending),{matches:[],distinct:false});
+ const stale={...d,bankReconciliation:{[A]:state([{...pending,seen:false}])}};assert.deepEqual(bankReviewChoices(stale,A,pending),{matches:[],distinct:false});
+ const duplicate={...d,bankReconciliation:{[A]:state([{...pending,observation:{...obs,reference:'available'}}])}};const found=bankReviewChoices(duplicate,A,pending);assert.deepEqual(found.matches.map(t=>t.externalId),['available']);assert.equal(found.distinct,false);
+});
