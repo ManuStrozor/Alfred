@@ -229,7 +229,7 @@ test('Android start opens only a pending browser-bound OAuth flow, verified call
   const a={query:u.searchParams,cookie};const before=f.sql.prepare('SELECT * FROM alfred_bridge').get();assert.equal(before.stage,'pending');
   const repeated=await form('app=1');assert.equal(repeated.status,409);assert.deepEqual(f.sql.prepare('SELECT * FROM alfred_bridge').get(),before);
   const invalid=await f.callback(a,{cookie:'__Host-alfred_bridge='+key()});assert.equal(invalid.status,403);assert.equal(f.issued.length,0);
-  const res=await f.callback(a),out=await res.text();assert.equal(res.status,200);assert.match(out,/ChatGPT connecté/);assert.match(out,/https:\/\/alfred-mcp\.manustrozor\.workers\.dev\/app\/chatgpt\/connected/);assert.match(out,/Revenir à Alfred/);assert.match(out,/window\.location\.assign/);
+  const res=await f.callback(a),out=await res.text();assert.equal(res.status,200);assert.match(out,/ChatGPT connecté/);assert.match(out,/https:\/\/alfred-mcp\.manustrozor\.workers\.dev\/app\/chatgpt\/connected/);assert.match(out,/Revenir à Alfred/);assert.doesNotMatch(out,/window\.location\.assign|<script/);
   assert.equal(res.headers.get('referrer-policy'),'no-referrer');assert.match(res.headers.get('set-cookie'),/Max-Age=0/);
   const check=f.remote.at(-1);assert.equal(new URL(check.url).pathname,'/mcp');assert.equal(JSON.parse(check.init.body).method,'tools/list');
   assert.equal((await f.callback(a)).status,403);assert.equal(f.issued.length,1);

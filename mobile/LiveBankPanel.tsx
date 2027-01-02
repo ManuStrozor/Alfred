@@ -4,14 +4,16 @@ import {DateSelector} from './src/design/DateSelector';
 import {pendingDisplay,validatePendingRead} from './src/data/bankPending';
 import {observationGapLabel} from './src/data/bankReconcile';
 import {historyStart,customHistoryValid,twoYearsBefore} from './src/design/operationList';
-import React,{useEffect,useRef,useState,useImperativeHandle} from 'react';
-import {Linking,Image,AppState,useWindowDimensions} from 'react-native';
+import React,{useEffect,useRef,useState,useImperativeHandle,useMemo,useCallback,memo} from 'react';
+import {Linking,AppState,useWindowDimensions,FlatList,type ListRenderItem} from 'react-native';
 import {savedPair,savePair,forget,savedBankBrands,saveBankBrands,savedBankReturn,saveBankReturn,clearBankReturn,rpc,type Pair,originOK} from './src/data/privateBank';
 import {appReturnOrigin,supportsBankReturn,isBankReturn,completeBankReturn,type BankReturn} from './src/data/bankReturn';
 import {migrateBankPair} from './src/data/bankPairMigration';
 import {type LiveRepository,type Statement,type HistoricalStatement,type HistoricalImportMode,type BankAccountKind} from './src/data/liveBank';
 import {Text,TextInput,View,Pressable} from './src/design/nativeTheme';
-import {logoURL,mergeBrands,type BankBrands} from './src/design/bankBrands';
+import {mergeBrands,type BankBrands} from './src/design/bankBrands';
+import {BankBrandLogo} from './src/design/BankLogo';
+import {availableCatalogBanks,bankGridLayout,BANK_GRID_GAP,BANK_GRID_INITIAL_ROWS,BANK_GRID_BATCH_ROWS,BANK_GRID_WINDOW} from './src/design/bankCatalog';
 import {Card,Button,ListRow,EmptyState,SearchField} from './src/design/components';
 type Acct={key:string;label:string;currency:string;accountKind?:BankAccountKind};
 type Bank={name:string;logo?:string|null};
@@ -19,10 +21,30 @@ type Connection={institution:string;logo?:string|null;status:'active'|'expired';
 type Pending={institution:string;ready:boolean;returnId?:string;unknown?:boolean};
 const parisToday=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Paris'}).format(new Date());
 const button=(name:string,run:()=>void,disabled=false,selected?:boolean)=><Button key={name} label={name} accessibilityLabel={name==='+'?'Ajouter une banque':name==='↻'?'Synchroniser toutes les banques':name} onPress={run} disabled={disabled} selected={selected} secondary={name!=='Déconnecter'} destructive={name==='Déconnecter'}/>;
-function Logo({name,value}:{name:string;value?:string|null}){
- const url=logoURL(value),[failed,setFailed]=useState(false);
- useEffect(()=>setFailed(false),[url]);
- return <View style={{width:36,height:36,borderRadius:9,backgroundColor:url&&!failed?'#ffffff':'#363655',alignItems:'center',justifyContent:'center',overflow:'hidden'}}>{url&&!failed?<Image accessibilityIgnoresInvertColors source={{uri:url}} style={{width:31,height:31}} resizeMode="contain" onError={()=>setFailed(true)}/>:<Text style={{fontWeight:'700',color:'#c7d2fe'}}>{name.slice(0,2).toUpperCase()}</Text>}</View>;
+const Logo=memo(function Logo({name,value,size=36}:{name:string;value?:string|null;size?:number}){
+ return <BankBrandLogo value={value} size={size} borderRadius={9} fallbackBackground="#363655" fallback={<Text style={{fontWeight:'700',color:'#c7d2fe'}}>{name.slice(0,2).toUpperCase()}</Text>}/>;
+});
+/** The shared panel owns dismissal; this single native FlatList owns scrolling.
+ * It virtualizes rows (numColumns), not the provider results. Only mounted
+ * tiles request logos, and search updates here, not the entire bank panel. */
+const catalogKey=(bank:Bank)=>bank.name;
+const BankGridSeparator=()=> <View style={{height:BANK_GRID_GAP}}/>;
+function BankCatalogGrid({banks,connections,disabled,onSelect}:{banks:readonly Bank[];connections:readonly {institution:string}[];disabled:boolean;onSelect:(name:string)=>void}){
+ const {width,height,fontScale}=useWindowDimensions(),[measured,setMeasured]=useState(0),[query,search]=useState('');
+ const list=useRef<FlatList<Bank>>(null),sheetWidth=Math.max(1,width-42);
+ const layout=useMemo(()=>bankGridLayout(measured?Math.min(measured,sheetWidth):sheetWidth,fontScale),[measured,sheetWidth,fontScale]);
+ const results=useMemo(()=>availableCatalogBanks(banks,connections,query),[banks,connections,query]);
+ const setQuery=useCallback((value:string)=>{search(value);list.current?.scrollToOffset({offset:0,animated:false});},[]);
+ const renderBank=useCallback<ListRenderItem<Bank>>(({item:bank})=><Pressable accessibilityRole="button" accessibilityLabel={bank.name} accessibilityState={{disabled}} disabled={disabled} onPress={()=>onSelect(bank.name)} style={{width:layout.tileWidth,minHeight:layout.tileHeight,paddingVertical:8,paddingHorizontal:2,gap:5,alignItems:'center',justifyContent:'flex-start',opacity:disabled?.45:1}}><Logo name={bank.name} value={bank.logo} size={layout.logoSize}/><Text accessible={false} style={{fontSize:10,lineHeight:12,textAlign:'center',alignSelf:'stretch'}}>{bank.name}</Text></Pressable>,[disabled,onSelect,layout]);
+ // The search input stays the first scrollable item, as in the original
+ // sheet. A column-count change remounts FlatList (React Native requirement),
+ // not this owner, so the query survives rotation and larger text settings.
+ return <FlatList<Bank> key={layout.columns} ref={list} data={results} keyExtractor={catalogKey} numColumns={layout.columns} renderItem={renderBank}
+  ListHeaderComponent={<SearchField label="Rechercher une banque" value={query} set={setQuery}/>} ListHeaderComponentStyle={{marginBottom:12}} ListEmptyComponent={<EmptyState>Aucune banque correspondante.</EmptyState>}
+  columnWrapperStyle={layout.columns>1?{gap:BANK_GRID_GAP}:undefined} ItemSeparatorComponent={BankGridSeparator} contentContainerStyle={{paddingBottom:4}}
+  initialNumToRender={BANK_GRID_INITIAL_ROWS} maxToRenderPerBatch={BANK_GRID_BATCH_ROWS} windowSize={BANK_GRID_WINDOW} updateCellsBatchingPeriod={50}
+  removeClippedSubviews={false} keyboardShouldPersistTaps="handled" nestedScrollEnabled style={{alignSelf:'stretch',maxHeight:height,flexGrow:0,flexShrink:1,minHeight:0}}
+  onLayout={e=>{const next=e.nativeEvent.layout.width;setMeasured(previous=>previous===next?previous:next);}}/>;
 }
 export type LocalAccess=<T>(fn:(r:LiveRepository)=>Promise<T>)=>Promise<T>;
 export type {BankRefreshResult} from './src/data/bankSyncResult';
@@ -34,11 +56,11 @@ export function LiveBankPanel({localAccess,commit,commitHistory,locked,visible=t
  const [pair,pairing]=useState<Pair|null>(null),[loaded,setLoaded]=useState(false),[url,setUrl]=useState(''),[token,secret]=useState(''),[busy,wait]=useState(false),latch=useRef(false);
  const [pairEditor,setPairEditor]=useState(false);
  const [resume,setResume]=useState(1),handledResume=useRef(0),localReturn=useRef<BankReturn|null>(null);
- const [banks,setBanks]=useState<Bank[]>([]),[query,search]=useState(''),[catalog,setCatalog]=useState(false),[connections,connect]=useState<Connection[]>([]),[pending,setPending]=useState<Pending|null>(null),[selected,setSelected]=useState(''),[selectedAccount,setSelectedAccount]=useState(''),[days,setDays]=useState<30|60|90>(90),[custom,setCustom]=useState(false),[fromDate,setFromDate]=useState(()=>historyStart(parisToday(),90)),[toDate,setToDate]=useState(parisToday);
+ const [banks,setBanks]=useState<Bank[]>([]),[catalog,setCatalog]=useState(false),[connections,connect]=useState<Connection[]>([]),[pending,setPending]=useState<Pending|null>(null),[selected,setSelected]=useState(''),[selectedAccount,setSelectedAccount]=useState(''),[days,setDays]=useState<30|60|90>(90),[custom,setCustom]=useState(false),[fromDate,setFromDate]=useState(()=>historyStart(parisToday(),90)),[toDate,setToDate]=useState(parisToday);
  const closePair=()=>{setPairEditor(false);setUrl('');secret('')};
  const closeBank=()=>{setSelected('');setSelectedAccount('');setCustom(false)};
  useEffect(()=>{if(!visible){closePair();closeBank();setCatalog(false)}},[visible]);
- const note=(message:string,modal=true,title='Banques connectées')=>{if(message&&modal)showAlfredMessage(title,message);};
+ const note=(message:string,modal=true,title='Connexions bancaires')=>{if(message&&modal)showAlfredMessage(title,message);};
  useEffect(()=>{savedPair().then(async x=>{if(x){brandsRef.current=await savedBankBrands();onBrands?.(brandsRef.current);localReturn.current=await savedBankReturn(x.origin);}pairing(x);}).catch(()=>note('Impossible de lire le coffre du téléphone.')).finally(()=>setLoaded(true));},[]);
  const run=(fn:()=>Promise<unknown>)=>{if(latch.current||locked)return;latch.current=true;wait(true);onBankActivity?.(true);note('');void fn().catch(e=>{const message=e?.message||'Connexion indisponible.';note(message,true,'Erreur bancaire');onSyncError?.(message);}).finally(()=>{latch.current=false;wait(false);onBankActivity?.(false);});};
  const expires=(b:Connection)=>b.status!=='active'||b.until<=expiryTick;
@@ -136,12 +158,12 @@ export function LiveBankPanel({localAccess,commit,commitHistory,locked,visible=t
  const revoke=(b:Connection,renew:boolean)=>showAlfredMessage(renew?'Renouveler '+b.institution+' ?':'Déconnecter '+b.institution+' ?',renew?'Cette banque seule sera déconnectée avant la nouvelle autorisation. Les données et les autres banques restent intactes.':'Les opérations importées et les autres banques sont conservées.',[{text:'Annuler',style:'cancel'},{text:renew?'Renouveler':'Déconnecter',style:'destructive',onPress:()=>run(async()=>{if(!pair)return;readState(await request(pair,'revoke',{institution:b.institution}));setSelected('');if(renew)await begin(b.institution);else note('Banque déconnectée.');})}]);
  const disabled=busy||locked,{width,fontScale}=useWindowDimensions();
  const compact=width/fontScale<245;
- return <Card title="Banques connectées">
+ return <Card title="Connexions bancaires">
  
  {!loaded?<Text>Chargement…</Text>:!pair?<><Text>Appairage privé · lecture seule</Text>{button('Configurer l’appairage',()=>setPairEditor(true),disabled)}{pairEditor&&<BottomSheet title="Appairer ce téléphone" close={closePair} dismissible={!disabled}><Text>Appairage privé pour la lecture bancaire uniquement.</Text><TextInput value={url} editable={!busy} autoCapitalize="none" autoCorrect={false} onChangeText={v=>setUrl(v.trim())} placeholder="https://alfred.nom.workers.dev"/><TextInput value={token} editable={!busy} autoCapitalize="none" autoCorrect={false} autoComplete="off" secureTextEntry onChangeText={v=>secret(v.trim())} placeholder="Clé privée d’appairage"/>{button('Appairer ce téléphone',()=>run(async()=>{const p={origin:new URL(url).origin,token};await refresh(p);await savePair(p);pairing(p);closePair();}),!originOK(url)||!/^[-\w]{43}$/.test(token)||disabled)}</BottomSheet>}</>:<>
  {connections.length===0&&!pending&&<EmptyState>Aucune banque connectée.</EmptyState>}
  {pending&&<View style={{gap:6}}><Text>Connexion · {pending.institution}</Text>{pending.unknown?<><Text accessibilityRole="alert">Résultat du consentement incertain. Vérifie auprès de ta banque qu’aucune autorisation ne reste active, ou révoque-la, avant de recommencer. Alfred ne relancera pas cet échange.</Text>{button('J’ai vérifié auprès de la banque',()=>showAlfredMessage('Autorisation bancaire vérifiée ?', 'Confirme uniquement après avoir vérifié ou révoqué le consentement auprès de la banque. Cela efface le marqueur d’incertitude, sans révoquer un consentement distant.',[{text:'Annuler',style:'cancel'},{text:'Je confirme',onPress:()=>run(async()=>{readState(await request(pair,'cancel',{institution:pending.institution,acknowledgeUnknown:true}));await clearBankReturn();localReturn.current=null;note('Vérification enregistrée. Tu peux reprendre la connexion.');})}]),disabled)}</>:<>{act('Terminer la connexion',()=>finishPending(pair))}{!pending.ready&&button('Annuler la connexion',()=>showAlfredMessage('Annuler la connexion ?',pending.institution,[{text:'Conserver',style:'cancel'},{text:'Annuler la connexion',style:'destructive',onPress:()=>run(async()=>{readState(await request(pair,'cancel',{institution:pending.institution}));await clearBankReturn();localReturn.current=null;note('Connexion annulée.');})}]),disabled)}</>}</View>}
- {visible&&catalog&&!pending&&<BottomSheet title="Ajouter une banque" close={()=>{setCatalog(false);search('')}} dismissible={!disabled}><SearchField label="Rechercher une banque" value={query} set={search}/>{banks.filter(b=>!connections.some(c=>c.institution===b.name)&&b.name.toLocaleLowerCase().includes(query.toLocaleLowerCase())).slice(0,20).map(b=><Pressable accessibilityRole="button" key={b.name} disabled={disabled} onPress={()=>run(()=>begin(b.name))} style={{flexDirection:'row',alignItems:'center',gap:10,minHeight:48}}><Logo name={b.name} value={b.logo}/><Text style={{flex:1}}>{b.name}</Text><Text>+</Text></Pressable>)}</BottomSheet>}
+ {visible&&catalog&&!pending&&<BottomSheet title="Ajouter une banque" close={()=>{setCatalog(false)}} dismissible={!disabled} ownScroll><BankCatalogGrid banks={banks} connections={connections} disabled={disabled} onSelect={name=>run(()=>begin(name))}/></BottomSheet>}
  {connections.map(b=><View key={b.institution} style={{gap:7}}><ListRow accessibilityRole="button" accessibilityState={{expanded:selected===b.institution}} onPress={()=>{setSelected(selected===b.institution?'':b.institution);setSelectedAccount('');setCustom(false);}} ><Logo name={b.institution} value={b.logo||banks.find(x=>x.name===b.institution)?.logo}/><View style={{flex:1}}><Text style={{fontWeight:'700'}}>{b.institution}</Text><Text style={{fontSize:12,color:'#a5b4fc'}}>{expires(b)?'Autorisation à renouveler':b.accounts.length+' compte(s) · '+remainingDays(b)+' j'+(remainingDays(b)<=7?' · Renouvellement bientôt':'')}</Text></View><Text>{selected===b.institution?'▴':'▾'}</Text></ListRow>
  {visible&&selected===b.institution&&<BottomSheet title={b.institution} close={closeBank} dismissible={!disabled}>
  {!expires(b)&&act('Synchroniser cette banque',()=>syncAll([b]))}

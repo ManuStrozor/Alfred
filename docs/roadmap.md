@@ -18,13 +18,15 @@ Maintenir une intégration responsable, tests synthétiques et contre-vérificat
 
 ## Lot connexion ChatGPT — développement approuvé
 
-- Parcours visuel validé : démarrage dans Alfred, transfert HTTPS vérifié vers le téléphone, validation explicite, finalisation OAuth dans le navigateur d’origine, retour et vérification réelle. Code manuel en secours ; aucune architecture multi-utilisateur ni nouveau service. Déploiements MCP/Site et signature Android séparément autorisés.
+- Parcours visuel validé : démarrage dans Alfred, transfert HTTPS vérifié vers le téléphone, validation explicite, finalisation OAuth dans le navigateur d’origine, retour et vérification réelle. Code manuel en secours ; aucune architecture multi-utilisateur ni nouveau service. Retour 0.16.9 : rendre la finalisation robuste après retour au premier plan, bouton explicite si le navigateur bloque le retour automatique. Déploiements Site et signature Android séparément autorisés ; autres Workers inchangés.
 
-## Prochain lot — demandes recueillies, aucun Go de développement
+## Lot partage sélectif de l’instantané — Go reçu (0.16.14)
 
-- Calendrier : même rendu pour toutes les échéances, récapitulatif du jour en une seule somme nette (entrées moins sorties), sans libellé et signe moins uniquement si négatif ; couleur de texte normale selon thème. Harmoniser aussi le rendu des montants des lignes, sans distinction visuelle arbitraire selon leur origine. Règle de présentation uniquement, sans mutation des montants métier.
-- Budget : permettre de consulter la décomposition du reste disponible en touchant le montant.
-- À cadrer : accès à la gestion des revenus/dépenses prévus depuis la carte Échéances (ne pas ajouter de bouton concurrent au Retour/Menu dans la barre supérieure) ; clarifier la distinction entre comptes locaux Alfred et connexions bancaires ; rendre les avertissements bancaires directement actionnables.
+- Inventaire de 11 familles du contrat réel : comptes et soldes, budget/rythme, pochettes/échéances, opérations, déplacements internes, dépenses/revenus prévus, prévisionnel, cycles/répartition, règles automatiques, salaire, rappels. Un interrupteur par famille, compteurs calculés sur la projection effectivement transmissible après limites, et aperçu du périmètre avant publication. Garder les réglages indépendants de période, libellés et épargne. Aperçu et Go de développement validés par le propriétaire.
+- Exclure les champs désactivés et leurs enrichissements/références descriptives dès la sérialisation Android ; références anonymes techniques minimales si indispensables à une famille activée. Aucune valeur absente représentée comme zéro ; le MCP et la passerelle doivent distinguer non partagé de vide, refuser les propositions hors périmètre, respecter les consentements existants. Une nouvelle sélection ne change le partage distant qu’après remplacement confirmé ; éviter la republication automatique avec un périmètre ancien. Migration et compatibilité des publications, tests de confidentialité et de régression réussis localement ; compilation, validation MCP et signature à venir. Ne rien déployer ni signer sans Go distinct.
+
+## Pistes non validées
+
 - Pistes d'audit non validées : filtre « Non classées », aperçu d'impact d'une pochette, meilleure présentation du classement automatique. La limitation de données Trade Republic est documentée par Enable Banking ; ne pas inventer d'opération ou de libellé et ne pas changer son import sans nouvelle preuve.
 - Préparation de toute modification visuelle selon la [procédure de livraison](livraison.md#critères-avant-livraison) : maquette à valider avant implémentation. Corrections non visuelles regroupées, Go global et autorisations de livraison distinctes conservés.
 

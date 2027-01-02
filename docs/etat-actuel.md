@@ -4,16 +4,21 @@ Dernière vérification : **2 janvier 2027**. Cette fiche décrit la production 
 
 ## Production
 
-- **Android 0.16.8** (code 94) : [APK signée](https://github.com/ManuStrozor/Alfred/releases/tag/apk-alfred-signed-0.16.8-75), provenance, certificat et intégrité vérifiés. Installation et validation du nouveau parcours en attente ; dernière version confirmée sur le téléphone : 0.16.7.
-- **Alfred Bank** : service bancaire AIS en lecture seule ; renommage en place et déploiement GitHub–Cloudflare réussis. Stockage bancaire conservé ; synchronisation réelle des deux comptes confirmée sur Android.
-- **Alfred MCP** : stockage chiffré intégré au service ; ancien relais retiré. MCP et passerelle privée mis à jour pour le parcours 0.16.8, sans nouveau service. Build Cloudflare réussi, liens Android vérifiés en HTTP 200, publication Site réussie ; reconnexion et validation physique nécessaires. Les droits de proposition dépendent du consentement sur le téléphone.
+- **Android 0.16.13** (code 99) : [APK signée](https://github.com/ManuStrozor/Alfred/releases/tag/apk-alfred-signed-0.16.13-80), certificat historique, intégrité et provenance vérifiés. Source `cc7e879bff7b2dc216587e3e01407a6a0eff5ca8`, SHA256 `a8e6eb5d2aac78ea2157eb3bb01971ab454a62c466f753318277b2be711111b1`. Grille sans mini-cartes, noms complets et correction générale des chemins de logos ; miniatures bornées et virtualisation conservées. Installation, affichage iBanFirst, noms et fluidité à confirmer.
+- **Alfred Bank** : service bancaire AIS en lecture seule ; renommage en place et déploiement GitHub–Cloudflare réussis. Stockage bancaire conservé ; synchronisation réelle des deux comptes confirmée sur Android. Correction générale des chemins de logos déployée sur la révision `6a430419c3b13798886947ec0cf87bac70a9092a` ; build Cloudflare réussi, association Android publique vérifiée et racine fermée. Aucun changement de connexion.
+- **Alfred MCP** : stockage chiffré intégré au service ; ancien relais retiré. MCP et passerelle privée mis à jour pour le parcours 0.16.8, sans nouveau service. Build Cloudflare réussi, liens Android vérifiés en HTTP 200, publication Site réussie ; correctif du premier bouton déployé, passerelle 0.16.9 publiée avec retour explicite. L’ancienne connexion doit être renouvelée ; validation sur téléphone en attente. Les droits de proposition dépendent du consentement sur le téléphone.
 - **Livraison Workers** : dépôt unique, branches `alfred-bank` et `alfred-mcp` dédiées pour chaque Worker et builds d’aperçu désactivés. Tout push de production requiert le Go explicite du propriétaire. La branche `main` est l'intégration commune ; `alfred-signing` est dédiée au workflow de signature sous approbation protégée.
+
+## Candidat en préparation
+
+- **0.16.14** (code 100) : partage sélectif de 11 familles, aperçu final et compteurs après limites, conservation des préférences, distinction partagé/non partagé et autorisations de proposition vérifiées dans Android et MCP. 597 tests Android, 20 MCP, 44 Bank, 4 activation et 29 contrats historiques (1 ancien test ignoré) réussis. 2 048 combinaisons synthétiques de familles et 96 anciens documents comparés octet pour octet ; typage vert. Compilation officielle en attente ; déploiement MCP puis signature Android soumis à accords distincts. Bank et Site inchangés.
 
 ## Vérifié et à confirmer
 
-- 550 tests Android, 16 MCP/Site, TypeScript, prébuild et recette Workerd intégrée verts pour la 0.16.8 ; compilation et signature GitHub réussies. Les contrôles bancaires et relais/Java de la compilation sont verts.
+- 586 tests Android, 44 Bank, 16 MCP et 4 activation réussis ; typage vert. [Compilation #120](https://github.com/ManuStrozor/Alfred/actions/runs/53341714530), [MCP CI #31](https://github.com/ManuStrozor/Alfred/actions/runs/53341714458) et [signature #80](https://github.com/ManuStrozor/Alfred/actions/runs/53342852173) vérifiées, y compris contrats serveur, Java et intégrité.
 - Rapprochement rétroactif et cohérence du disponible et du rythme confirmés.
-- Restent à confirmer sur téléphone : transitions avec/sans ombres, gestes de réorganisation et fermeture, première notification réelle d’échéance.
+- Catalogue : fluidité 0.16.12 confirmée sur téléphone. Les 116 URL et miniatures du catalogue public français des particuliers sont validées avec les deux contrôles corrigés ; 114 banques affichables hors connexions déjà présentes. Reste à tester le rendu 0.16.13 sur téléphone.
+- Restent à confirmer sur téléphone : autres parcours du lot 0.16.10, finalisation de la connexion ChatGPT introduite en 0.16.9 (0.16.8 avait nécessité l'association manuelle), transitions avec/sans ombres, gestes de réorganisation et fermeture, première notification réelle d’échéance.
 - Échéanciers MCP reportés ; ne pas publier ni signer le candidat complet abandonné.
 
 ## Organisation du dépôt

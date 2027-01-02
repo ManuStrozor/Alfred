@@ -21,3 +21,12 @@ test('local flow is single-use, explicit and time-bounded',()=>{
  f.begin();time+=600001;assert.equal(f.claim(),false);
  f.begin();assert.equal(f.claim(),true);f.clear();assert.equal(f.approve(),false);assert.equal(f.completed(),null);
 });
+
+test('foreground recovery is specific to first approved association and return hint never authorizes',()=>{
+ let time=0;const f=createChatGptAppFlow(()=>time);
+ f.begin(true);assert.equal(f.pending(),null);assert.equal(f.claim(),true);assert.equal(f.pending(),null);
+ assert.equal(f.noteReturn(),false);assert.equal(f.approve(),true);assert.deepEqual(f.pending(),{phase:'approved',returned:false,resumePair:true});
+ assert.equal(f.noteReturn(),true);assert.deepEqual(f.pending(),{phase:'approved',returned:true,resumePair:true});
+ assert.equal(f.completed(),'approved');assert.equal(f.pending(),null);assert.equal(f.noteReturn(),false);
+ f.begin(false);f.claim();f.approve();assert.equal(f.pending().resumePair,false);time+=600001;assert.equal(f.pending(),null);
+});

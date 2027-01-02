@@ -34,19 +34,20 @@ function load(source,deps,bindings={}){
  return module.exports;
 }
 const commonTheme={View:'View',Text:'Text',Pressable:'Pressable',TextInput:'TextInput'};
-const components={Card:'Card',List:'List',ListRow:'ListRow',EmptyState:'EmptyState'};
+const components={Button:'Button',Card:'Card',List:'List',ListRow:'ListRow',EmptyState:'EmptyState'};
 
-test('actual calendar pocket amount inherits the Alfred text palette in both themes; forecast semantics remain green/red',()=>{
+test('calendar header and all item amounts inherit the common Alfred text palette in both themes; markers retain their identity',()=>{
  const day='2027-01-01',base={date:day,accountName:'Compte',accountId:'test',amountCents:52000};
- const dues=[{...base,id:'p',kind:'pocket',pocket:{id:'test-pocket',name:'Pochette',color:'#34d399'},frequency:'monthly'},{...base,id:'i',kind:'forecast',plan:{kind:'income',label:'Revenu'},settled:false,amountCents:10000},{...base,id:'e',kind:'forecast',plan:{kind:'expense',label:'Dépense'},settled:false,amountCents:20000}];
+ const dues=[{...base,id:'p',kind:'pocket',pocket:{id:'test-pocket',name:'Pochette',color:'#34d399'},frequency:'monthly'},{...base,id:'i',kind:'forecast',plan:{kind:'income',label:'Revenu'},settled:false,amountCents:10000},{...base,id:'e',kind:'forecast',plan:{kind:'expense',label:'Dépense'},settled:false,amountCents:-20000}];
  for(const light of [false,true]){
-  const h=seam(),calendar=load(read('src/design/CommitmentCalendar.tsx'),{react:h.React,'./components':components,'./nativeTheme':{...commonTheme,usePresentation:()=>({light})},'./PocketIcons':{Icon:'Icon'},'./pocketAppearance':appearance,'./carouselGeometry':carousel,'./commitmentCalendar':{calendarEntries:()=>dues,calendarGrid:()=>[],defaultCalendarDate:()=>day,calendarTotals:()=>({hasIncome:true,hasExpense:true,income:10000,expense:72000}),duesByDate:()=>new Map([[day,dues]]),validCalendarMonth:()=>true},'./dateSelectors':dates,'../domain/dates':{addMonths},'../domain/money':{formatEUR},'../domain/calendar':{weekNames}});
-  const tree=h.render(calendar.CommitmentCalendar,{rows:[],forecastRows:[],data:{},day,month:'2027-01',onMonth(){},onEdit(){}});
+  const h=seam(),calendar=load(read('src/design/CommitmentCalendar.tsx'),{react:h.React,'./components':components,'./nativeTheme':{...commonTheme,usePresentation:()=>({light})},'./PocketIcons':{Icon:'Icon'},'./pocketAppearance':appearance,'./carouselGeometry':carousel,'./commitmentCalendar':{calendarEntries:()=>dues,calendarGrid:()=>[],defaultCalendarDate:()=>day,calendarNetTotal:()=>-62000,duesByDate:()=>new Map([[day,dues]]),validCalendarMonth:()=>true},'./dateSelectors':dates,'../domain/dates':{addMonths},'../domain/money':{formatEUR},'../domain/calendar':{weekNames}});
+  const tree=h.render(calendar.CommitmentCalendar,{rows:[],forecastRows:[],data:{},day,month:'2027-01',onMonth(){},onEdit(){},onPlans(){}});
   const rn={Text:'NativeText',View:'NativeView',TextInput:'NativeInput',Pressable:'NativePressable',StyleSheet:{flatten:styleFlatten}};
   const nativeTheme=load(read('src/design/nativeTheme.tsx'),{react:{...h.React,createContext:()=>({Provider:'Provider'}),useContext:()=>({light,hideAmounts:false})},'react-native':rn,'./KeyboardScroll':{InputFocusContext:{}},'./privacy':privacy});
   const rows=all(tree,'ListRow');assert.equal(rows.length,3);
-  const colors=rows.map((row,i)=>{const amount=all(row,'Text').find(x=>text(x)===(i===1?'+':'')+formatEUR(dues[i].amountCents));assert.ok(amount);return nativeTheme.Text({...amount.props,children:text(amount)}).props.style.color;});
-  assert.deepEqual(colors,light?['#0f172a','#047857','#b91c1c']:['#ebebf4','#34d399','#f87171']);
+  const colors=rows.map((row,i)=>{const amount=all(row,'Text').find(x=>text(x)===formatEUR(Math.abs(dues[i].amountCents)));assert.ok(amount);return nativeTheme.Text({...amount.props,children:text(amount)}).props.style.color;});
+  assert.deepEqual(colors,Array(3).fill(light?'#0f172a':'#ebebf4'));
+  const net=all(tree,'Text').find(x=>text(x)==='−620,00 €');assert.ok(net);assert.equal(nativeTheme.Text({...net.props,children:text(net)}).props.style.color,light?'#0f172a':'#ebebf4');
  }
 });
 

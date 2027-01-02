@@ -106,3 +106,16 @@ test('legend rapid reversal invalidates previous native callback; only current-l
  assert.equal(n.children[0],'root current');assert.equal(n.props.pointerEvents,'none');assert.equal(h.nativeAnimations.length,1);
  h.nativeFinish();n=h.nodes().find(n=>n.type==='AnimatedView');assert.equal(n.children[0],'root current');assert.equal(n.props.pointerEvents,'auto');
 });
+
+test('root center and accessible button activate the breakdown; deeper center is still exclusively back',async()=>{
+ const calls=[];
+ const common={slices:root,total:1000,label:centerA.label,amount:centerA.amount,caption:centerA.caption,background:'#343447',transitionKey:'root',onSlice:id=>calls.push(id),onCenter:()=>calls.push('details')};
+ const h=harness('ChartRing',common);await h.mount();h.nodes().find(n=>n.props.onLayout).props.onLayout({nativeEvent:{layout:{width:200}}});h.render();
+ const tap=(x,y)=>h.nodes().find(n=>n.type==='Pressable'&&n.props.accessible===false).props.onPress({nativeEvent:{locationX:x,locationY:y}});
+ const action=()=>h.nodes().find(n=>n.props.accessibilityRole==='button');
+ assert.match(action().props.accessibilityLabel,/Détail du reste disponible/);action().props.onPress();tap(100,100);assert.deepEqual(calls,['details','details']);
+ h.update({slices:details,total:500,label:centerB.label,amount:centerB.amount,caption:centerB.caption,onBack:()=>calls.push('back'),transitionKey:'needs'});
+ assert.equal(action().props.accessibilityLabel,'Revenir au niveau précédent');action().props.onPress();tap(100,100);assert.deepEqual(calls,['details','details','back','back']);
+ h.update({...common,onBack:undefined});assert.equal(action(),undefined);tap(100,100);assert.deepEqual(calls,['details','details','back','back']);
+ h.step(0);h.step(260);h.step(520);assert.ok(action());tap(100,100);assert.equal(calls.at(-1),'details');
+});

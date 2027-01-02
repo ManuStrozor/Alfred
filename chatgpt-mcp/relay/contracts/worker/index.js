@@ -26,7 +26,7 @@ export function parisDay(ms) {
 }
 function signedCents(v) {return Number.isSafeInteger(v)&&Math.abs(v)<=MAX_CENTS;}
 function positiveCents(v) {return signedCents(v)&&v>=0;}
-export function validateSnapshot(s,now=Date.now()) {
+export function validateSnapshot(s,now=Date.now(),{allowMissingRepartition=false}={}) {
   requireValid(exactKeys(s,SNAP_KEYS),"Format inattendu : seules les données budgétaires agrégées de la version 1 sont autorisées.");
   requireValid(s.schema_version===1&&s.devise==="EUR","Version ou devise non prise en charge.");
   const timestamp=typeof s.genere_le==="string"?Date.parse(s.genere_le):NaN;
@@ -42,6 +42,13 @@ export function validateSnapshot(s,now=Date.now()) {
   requireValid(s.rythme_unite==="day"||s.rythme_unite==="week","Unité du rythme invalide.");
   requireValid(s.rythme===null||RHYTHMS.includes(s.rythme),"Indicateur de rythme invalide.");
   requireValid(s.confort===null||COMFORTS.includes(s.confort),"Indicateur de confort invalide.");
+  // The only non-legacy form is the budget nested in an authenticated rich
+  // scope which explicitly withholds the Cycles / répartition family. All
+  // independent budget fields above and the aggregate total still validate.
+  if(allowMissingRepartition===true&&s.repartition===null){
+    requireValid(s.total_donut_centimes===s.reserves_centimes+s.depensees_centimes+Math.max(0,s.disponible_centimes),"Totaux du donut incohérents.");
+    return s;
+  }
   requireValid(Array.isArray(s.repartition)&&s.repartition.length>=5&&s.repartition.length<=6,"Répartition invalide.");
   let sumReserve=0,sumSpent=0;const seen=new Set();
   for(const item of s.repartition){

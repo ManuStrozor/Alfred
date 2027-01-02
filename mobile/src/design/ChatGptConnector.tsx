@@ -1,15 +1,16 @@
 import React,{useEffect,useMemo,useRef,useState} from 'react';
-import {Linking,NativeModules,Platform} from 'react-native';
+import {AppState,Linking,NativeModules,Platform} from 'react-native';
 import {CHATGPT_CONNECT_URL,CHATGPT_CALLBACK,CHATGPT_CLIENT,chatGptContinueUrl,chatGptAppFlow,type ChatGptAppLink} from '../data/chatGptAppLinks';
 import {parisBudgetDay,type LocalSnapshot} from '../data/localRefresh';
 import {richSnapshot,sharingAccountIdentity,previewChange,previewBatch,isBatch,legacyPublication,validSharedReminderState,type RichPublicationDetails,type RichScope,type RequestedChange,type RequestedBatch,type RequestedCommand} from '../data/chatGptRich';
-import {initialShareConfiguration,parseShareConfiguration,publishAutomaticSharing,sharingHistory,sameScope,type ShareConfiguration} from '../data/chatGptSharing';
+import {initialShareConfiguration,parseShareConfiguration,publishAutomaticSharing,sharingHistory,sharingFamilyCounts,sameScope,type ShareConfiguration} from '../data/chatGptSharing';
+import {SHARE_FAMILIES,SHARE_FAMILY_LABELS,familyEnabled,setShareFamily,explicitShareScope,type ShareFamily} from '../data/shareFamilies';
 import {stableUi} from './uiProfile';
 import {remindersAvailable,reminderState} from './ReminderBridge';
 import {BottomSheet} from './AlertPanel';
 import {Card,Button,Link,Toggle} from './components';
 import {Selector} from './Selectors';
-import {Text,TextInput} from './nativeTheme';
+import {Text,TextInput,View} from './nativeTheme';
 
 export type DirectService='mcp';
 const service:DirectService='mcp';
@@ -58,7 +59,15 @@ export async function validateChatGptBatch(snapshot:LocalSnapshot,scope:RichScop
 }
 type Association='lecture'|'absente'|'active'|'expirée'|'révoquée'|'indisponible';
 type Panel='scope'|'disconnect'|'enroll'|'authorize'|'reset-owner-pair'|'finish-revoked';
-type Review={scope:RichScope;accountIdentity:string;accountNames:string[];from:string|null;to:string|null;accounts:number;pockets:number;operations:number;total:number;cycles:number;moves:number;moveTotal:number};
+type FamilyCounts=ReturnType<typeof sharingFamilyCounts>;
+type FamilyPreview={snapshot:LocalSnapshot;scope:RichScope;counts:FamilyCounts|null};
+type Review={scope:RichScope;day:string;accountIdentity:string;accountNames:string[];from:string|null;to:string|null;counts:FamilyCounts};
+const familyNouns:Record<ShareFamily,[string,string]>={comptes:['compte','comptes'],budget:['budget','budgets'],pochettes:['pochette','pochettes'],operations:['opération','opérations'],deplacements:['déplacement','déplacements'],previsions:['prévision','prévisions'],previsionnel:['projection','projections'],cycles:['cycle','cycles'],regles:['règle','règles'],paie:['salaire','salaires'],rappels:['état des rappels','états des rappels']};
+const activeFamilies=(scope:RichScope)=>SHARE_FAMILIES.filter(key=>familyEnabled(scope,key));
+function countLabel(key:ShareFamily,count:FamilyCounts[ShareFamily]){
+ const n=count.transmitted,total=count.total;
+ return (n!==total?n+'/'+total:String(n))+' '+familyNouns[key][(n!==total?total:n)>1?1:0];
+}
 type ConnectorProps={snapshot:LocalSnapshot;saving:boolean;shareRevision:number;publishRich:(scope:RichScope,service:DirectService,accounts:string,automatic:boolean)=>Promise<number>;applyChange:(scope:RichScope,cmd:RequestedCommand,service:DirectService,batchCapable:boolean,selection?:readonly string[],publication?:RichPublicationDetails)=>Promise<boolean>;afterReceipt:()=>void;appLink?:ChatGptAppLink;consumeAppLink?:(link:ChatGptAppLink)=>void};
 type Candidate={scope:RichScope;command:RequestedCommand;title:string;batchCapable:boolean;publication:RichPublicationDetails;before?:string;after?:string;rows?:{target:string;before:string;after:string}[]};
 const BATCH_PAGE=12;
@@ -70,13 +79,32 @@ export function ChatGptConnector({snapshot,saving,shareRevision,publishRich,appl
  const [richReview,setRichReview]=useState<Review|null>(null),[candidate,setCandidate]=useState<Candidate|null>(null),[selection,setSelection]=useState<string[]>([]),[batchPage,setBatchPage]=useState(0);
  const [association,setAssociation]=useState<Association>('lecture'),[code,setCode]=useState(''),[panel,setPanel]=useState<Panel|null>(null),[directBusy,setDirectBusy]=useState(false),[message,setMessage]=useState('');
  const [authorizationDetails,setAuthorizationDetails]=useState(false);
+ const [foregroundRevision,setForegroundRevision]=useState(0);
+ const handledForeground=useRef(0),screenMounted=useRef(true);
  const automaticReview=useRef<Extract<ChatGptAppLink,{kind:'authorize'}>|null>(null);
  const [pendingReceipts,setPendingReceipts]=useState(false),[legacyJournal,setLegacyJournal]=useState(false);
  const inFlight=useRef(false),statusEpoch=useRef(0),reviewRef=useRef<Review|null>(null),ownerReviewRef=useRef<OwnerReview|null>(null),candidateRef=useRef<typeof candidate>(null),selectionRef=useRef<string[]>([]);
  reviewRef.current=richReview;ownerReviewRef.current=ownerReview;candidateRef.current=candidate;
- const history=useMemo(()=>panel==='scope'?sharingHistory(snapshot,scope):null,[panel,snapshot,scope]);
  const ownerReady=!!owner?.authorized&&owner.association==='active';
- const masked=stableUi(snapshot.prefs).hideAmounts,locked=saving||directBusy||association==='lecture';
+ const masked=stableUi(snapshot.prefs).hideAmounts,locked=saving||directBusy||association==='lecture',stale=snapshot.day!==parisBudgetDay();
+ const history=useMemo(()=>{if(panel!=='scope'||masked||!configLoaded||stale)return null;try{return sharingHistory(snapshot,scope)}catch{return null;}},[panel,snapshot,scope,masked,configLoaded,stale]);
+ const [familyPreview,setFamilyPreview]=useState<FamilyPreview|null>(null),previewEpoch=useRef(0);
+ const currentPreview=panel==='scope'&&!masked&&!stale&&familyPreview?.snapshot===snapshot&&familyPreview.scope===scope?familyPreview:null;
+ // A real projection is needed to count what actually survives the sharing
+ // and bytes limits. Do not compute it on the ordinary connected card.
+ useEffect(()=>{
+  const epoch=++previewEpoch.current;
+  if(panel!=='scope'||masked||!configLoaded||stale){setFamilyPreview(null);return;}
+  let cancelled=false;
+  void (async()=>{
+   try{
+    const publication=await enrichedPublication();if(cancelled||previewEpoch.current!==epoch)return;
+    const projection=richSnapshot(snapshot,explicitShareScope(scope),new Date(),true,publication);
+    if(!cancelled&&previewEpoch.current===epoch)setFamilyPreview({snapshot,scope,counts:sharingFamilyCounts(projection.payload)});
+   }catch{if(!cancelled&&previewEpoch.current===epoch)setFamilyPreview({snapshot,scope,counts:null});}
+  })();
+  return ()=>{cancelled=true;};
+ },[panel,snapshot,scope,masked,configLoaded,stale]);
  const guard=useRef({saving,masked,association,pendingReceipts,ownerReady});guard.current={saving,masked,association,pendingReceipts,ownerReady};
  const snapshotRef=useRef(snapshot);snapshotRef.current=snapshot;
  const currentAssociation=async(remote=true)=>{
@@ -100,6 +128,13 @@ export function ChatGptConnector({snapshot,saving,shareRevision,publishRich,appl
   }catch{if(epoch===statusEpoch.current){setAssociation('indisponible');setConfigLoaded(false);}}
  };
  useEffect(()=>{if(!inFlight.current)void currentAssociation(association==='lecture')},[shareRevision]);
+ useEffect(()=>{
+  screenMounted.current=true;
+  const sub=AppState.addEventListener('change',state=>{if(state==='active')setForegroundRevision(n=>n+1);});
+  // A return via Android Back or re-opening the screen can omit the URL event.
+  if(AppState.currentState==='active'&&chatGptAppFlow.pending())setForegroundRevision(n=>n+1);
+  return ()=>{screenMounted.current=false;sub.remove();};
+ },[]);
  const clearRichReview=()=>{reviewRef.current=null;setRichReview(null);};
  const clearOwnerReview=()=>{ownerReviewRef.current=null;setOwnerReview(null);automaticReview.current=null;setAuthorizationDetails(false);chatGptAppFlow.clear();};
  const selectTargets=(next:string[])=>{selectionRef.current=next;setSelection(next);};
@@ -144,7 +179,7 @@ export function ChatGptConnector({snapshot,saving,shareRevision,publishRich,appl
  };
  const beginChatGpt=async()=>{
   if(!direct||!owner?.registered||!start())return;
-  chatGptAppFlow.begin();
+  chatGptAppFlow.begin(owner.authorized===false&&owner.association==='absente'&&association==='absente');
   try{await Linking.openURL(CHATGPT_CONNECT_URL);}
   catch{chatGptAppFlow.clear();setMessage('Impossible d’ouvrir ChatGPT. Utilise Autre méthode.');}
   finally{finish();}
@@ -176,28 +211,69 @@ export function ChatGptConnector({snapshot,saving,shareRevision,publishRich,appl
   }catch{chatGptAppFlow.clear();setMessage('Autorisation impossible. Recommence ou utilise Autre méthode.');}
   finally{finish();}
  };
- const completeAppLink=async()=>{
+ const completeAppLink=async(returnLink:boolean)=>{
   if(!direct||!start())return;
-  const localCompletion=chatGptAppFlow.completed();
   try{
+   if(returnLink&&!chatGptAppFlow.noteReturn()){
+    const verified=await currentAssociation();
+    // A duplicate return may race with an already confirmed association.
+    // Preserve that result, but never start a second pairing or claim new access.
+    if(verified?.owner?.registered&&verified.owner.authorized&&verified.owner.association==='active'&&verified.local==='active'&&(message==='ChatGPT connecté.'||message==='Alfred est associé. Aucun partage effectué.'))setMessage(message);
+    else setMessage('Connexion non confirmée. Vérifie la connexion ou utilise Autre méthode.');
+    return;
+   }
+   let pending=chatGptAppFlow.pending();
+   if(!pending)return;
    let verified=await currentAssociation();
-   if(localCompletion==='approved'&&verified?.owner?.registered&&verified.owner.authorized&&verified.owner.association==='absente'&&verified.local==='absente'){
+   // Only retry a read, not a pairing mutation. A native/browser return can
+   // precede the owner-state refresh. No polling in background, after leaving
+   // the screen, or after an expired/refused local flow.
+   if(!verified?.owner?.registered||!verified.owner.authorized){
+    if(screenMounted.current&&AppState.currentState==='active'&&chatGptAppFlow.pending()){
+     await new Promise<void>(resolve=>setTimeout(resolve,750));
+     if(screenMounted.current&&AppState.currentState==='active'&&chatGptAppFlow.pending())verified=await currentAssociation();
+    }
+   }
+   pending=chatGptAppFlow.pending();
+   if(!screenMounted.current||AppState.currentState!=='active'||!pending)return;
+   if(!verified?.owner?.registered||!verified.owner.authorized){setMessage('Connexion non confirmée. Reviens après la validation ou vérifie la connexion.');return;}
+   // A foreground event alone cannot establish that the Site exchanged its
+   // OAuth grant. It may recover a first association only after a new local
+   // approval and newly confirmed native authorization. The verified Site
+   // return remains the nominal path and the only claim of ChatGPT success.
+   if(pending.phase==='approved'&&(pending.returned||pending.resumePair)&&verified.owner.association==='absente'&&verified.local==='absente'){
+    if(chatGptAppFlow.completed()!=='approved')return;
     if(!await direct.pairOwner(service))throw Error();
     verified=await currentAssociation();
+    if(verified?.owner?.registered&&verified.owner.authorized&&verified.owner.association==='active'&&verified.local==='active')setMessage(pending.returned?'ChatGPT connecté.':'Alfred est associé. Aucun partage effectué.');
+    else setMessage('Association non confirmée. Vérifie la connexion.');
+   }else if(pending.returned&&verified.owner.association==='active'&&verified.local==='active'){
+    if(chatGptAppFlow.completed())setMessage('ChatGPT connecté.');
+   }else{
+    // Do not mistake an existing grant for completion of a new authorization.
+    setMessage('Connexion non confirmée. Vérifie la connexion ou utilise Autre méthode.');
    }
-   if(localCompletion&&verified?.owner?.registered&&verified.owner.authorized&&verified.owner.association==='active'&&verified.local==='active')setMessage('ChatGPT connecté.');
-   else setMessage('Connexion non confirmée. Vérifie la connexion ou utilise Autre méthode.');
-  }catch{setMessage('Connexion non confirmée. Réessaye depuis Alfred.');}
+  }catch{chatGptAppFlow.clear();await currentAssociation();setMessage('Connexion non confirmée. Réessaye depuis Alfred.');}
   finally{finish();}
  };
+ // Retain a legitimate return signal even while foreground verification is in
+ // flight; the actual native operation still waits for the normal guard.
+ useEffect(()=>{if(appLink?.kind==='connected')chatGptAppFlow.noteReturn();},[appLink]);
  useEffect(()=>{
-  if(!appLink||locked||inFlight.current||ownerReview||richReview||candidate||panel)return;
-  consumeAppLink?.(appLink);
-  if(appLink.kind==='authorize'){
-   if(!owner?.registered||!chatGptAppFlow.claim()){setMessage('Demande non initiée dans Alfred. Recommence la connexion ou utilise Autre méthode.');return;}
-   void inspect(appLink);
-  }else void completeAppLink();
- },[appLink,locked,owner,ownerReview,richReview,candidate,panel]);
+  if(locked||inFlight.current||ownerReview||richReview||candidate||panel||AppState.currentState!=='active')return;
+  if(appLink){
+   consumeAppLink?.(appLink);
+   handledForeground.current=foregroundRevision;
+   if(appLink.kind==='authorize'){
+    if(!owner?.registered||!chatGptAppFlow.claim()){setMessage('Demande non initiée dans Alfred. Recommence la connexion ou utilise Autre méthode.');return;}
+    void inspect(appLink);
+   }else void completeAppLink(true);
+   return;
+  }
+  if(handledForeground.current===foregroundRevision)return;
+  handledForeground.current=foregroundRevision;
+  if(chatGptAppFlow.pending())void completeAppLink(false);
+ },[appLink,locked,owner,ownerReview,richReview,candidate,panel,foregroundRevision]);
  const ownerPair=async()=>{
   if(!direct||!owner?.authorized||owner.association!=='absente'||association!=='absente'||!start())return;
   try{await direct.pairOwner(service);await currentAssociation();setMessage('Alfred est associé. Aucun partage effectué.');}
@@ -211,15 +287,24 @@ export function ChatGptConnector({snapshot,saving,shareRevision,publishRich,appl
   finally{finish();}
  };
  const reviewRich=async()=>{
-  if(locked||masked||association!=='active'||inFlight.current||!configLoaded||!ownerReady||!start(true,true))return;
-  try{const publication=await enrichedPublication();if(guard.current.masked||guard.current.saving||snapshotRef.current!==snapshot)return;
-   const projection=richSnapshot(snapshot,scope,new Date(),true,publication),p=projection.payload;const coverage=p.enrichissement!.historique;setRichReview({scope:{...scope},accountIdentity:sharingAccountIdentity(snapshot,scope),accountNames:projection.accounts.map(a=>a.name),from:coverage.debut_transmis,to:coverage.fin_transmis,accounts:p.comptes.length,pockets:p.pochettes.length,operations:p.operations.length,total:p.historique.total,cycles:p.cycles.length,moves:p.deplacements.length,moveTotal:p.historique.deplacements_total});setMessage('');}
+  if(locked||masked||stale||association!=='active'||inFlight.current||!configLoaded||!ownerReady||!start(true,true))return;
+  setPanel(null);
+  try{const publication=await enrichedPublication();if(guard.current.masked||guard.current.saving||snapshotRef.current!==snapshot){setMessage('Les données ont changé. Vérifie le nouvel aperçu.');return;}
+   const nextScope=explicitShareScope(scope),projection=richSnapshot(snapshot,nextScope,new Date(),true,publication),p=projection.payload,coverage=p.enrichissement?.historique;
+   const accountNames=familyEnabled(nextScope,'comptes')?p.comptes.map(a=>a.nom).filter((name):name is string=>typeof name==='string'&&name.length>0):[];
+   setRichReview({scope:nextScope,day:snapshot.day,accountIdentity:sharingAccountIdentity(snapshot,nextScope),accountNames,from:coverage?.debut_transmis??null,to:coverage?.fin_transmis??null,counts:sharingFamilyCounts(p)});setMessage('');}
   catch(e){setMessage(e instanceof Error?e.message:'Instantané indisponible.')}finally{finish();}
  };
  const sendRich=async(automatic:boolean)=>{
-  if(!richReview||reviewRef.current!==richReview||!start(true,true))return;
+  if(!richReview||reviewRef.current!==richReview)return;
+  if(richReview.day!==parisBudgetDay()){clearRichReview();setMessage('Nouvelle journée : actualise Alfred et vérifie le nouvel aperçu.');return;}
+  if(!start(true,true))return;
   const review=richReview;clearRichReview();
-  try{const expires=await publishRich(review.scope,service,review.accountIdentity,automatic);setMessage((automatic?'Actualisation automatique autorisée. ':'')+'Données partagées actualisées. Elles restent consultables jusqu’à leur remplacement, révocation ou expiration de l’association'+(Number.isFinite(expires)&&expires>Date.now()?' le '+new Date(expires).toLocaleDateString('fr-FR',{timeZone:'Europe/Paris'}):'')+'.');}
+  try{if(!sameScope(explicitShareScope(scope),review.scope))throw Error('Le périmètre a changé. Vérifie le nouvel aperçu.');
+   // Only the explicit publish action upgrades a legacy scope. Simply opening
+   // the review, or foreground auto sharing, never changes an approved grant.
+   if(!sameScope(scope,review.scope)){if(!direct)throw Error('Connexion indisponible.');const next=parseShareConfiguration(await direct.setSharingScope(JSON.stringify(review.scope),service));if(!sameScope(next.scope,review.scope))throw Error('Périmètre non enregistré.');setConfig(next);}
+   const expires=await publishRich(review.scope,service,review.accountIdentity,automatic);setMessage((automatic?'Actualisation automatique autorisée. ':'')+'Données partagées actualisées. Elles restent consultables jusqu’à leur remplacement, révocation ou expiration de l’association'+(Number.isFinite(expires)&&expires>Date.now()?' le '+new Date(expires).toLocaleDateString('fr-FR',{timeZone:'Europe/Paris'}):'')+'.');}
   catch(e){setMessage(e instanceof Error?e.message:'Publication impossible.')}
   finally{await currentAssociation();finish()}
  };
@@ -285,9 +370,9 @@ export function ChatGptConnector({snapshot,saving,shareRevision,publishRich,appl
    {config.publishedScope&&!sameScope(config.publishedScope,scope)&&<Text accessibilityRole="alert">L’ancien partage reste accessible avec ses précédents réglages jusqu’au remplacement ou à la déconnexion.</Text>}
    {!ownerReady&&<Text accessibilityRole="alert">L’autorisation distante n’est pas confirmée. Vérifie la connexion.</Text>}
    {masked&&<Text accessibilityRole="alert">Désactive le masquage des montants dans Paramètres › Affichage avant de partager ou de valider une demande.</Text>}
-   <Button label="Actualiser les données partagées" disabled={locked||masked||!configLoaded||!ownerReady} onPress={()=>{void reviewRich()}}/>
+   <Button label="Actualiser les données partagées" disabled={locked||masked||stale||!configLoaded||!ownerReady} onPress={()=>{void reviewRich()}}/>
    <Button label="Demandes à valider" secondary disabled={locked||masked||!ownerReady} onPress={()=>{void readCommands()}}/>
-   <Link label="Paramètres du partage" disabled={locked||!configLoaded} run={()=>setPanel('scope')}/>
+   <Link label="Paramètres du partage" disabled={locked||!configLoaded} run={()=>{setMessage('');setPanel('scope')}}/>
    {owner?.registered&&owner.association==='active'&&<><Link label="Autoriser à nouveau ChatGPT" disabled={locked} run={()=>{void beginChatGpt()}}/><Link label="Autre méthode" disabled={locked} run={()=>{chatGptAppFlow.clear();setCode('');setPanel('authorize')}}/></>}
    <Link label="Vérifier la connexion" disabled={locked} run={()=>{void retryStatus()}}/>
    <Link label="Déconnecter" disabled={locked} run={()=>setPanel('disconnect')}/>
@@ -322,22 +407,28 @@ export function ChatGptConnector({snapshot,saving,shareRevision,publishRich,appl
   {directBusy&&<Text accessibilityLiveRegion="polite">Traitement en cours…</Text>}
   {message!==''&&<Text accessibilityLiveRegion="polite">{message}</Text>}
  </Card>
- {panel==='scope'&&history&&<BottomSheet title="Paramètres du partage" close={closePanel} dismissible={!locked}>
-  <Selector label="Historique des opérations" value={scope.historique} set={v=>{void updateScope({...scope,historique:v})}} choices={history.options} disabled={locked}/>
-  <Text>{history.from?'Historique transmis du '+history.from+' au '+history.to+' dans la période choisie.':'Aucune opération dans la période choisie.'} {history.opIncluded>250||history.transferIncluded>100?'Limiter aux 250 dernières opérations et 100 derniers transferts.':''}</Text>
-  <Selector label="Noms et libellés" value={scope.libelles?'yes':'no'} set={v=>{void updateScope({...scope,libelles:v==='yes'})}} choices={[{value:'no',label:'Masqués'},{value:'yes',label:'Visibles'}]} disabled={locked}/>
-  <Text>Noms de comptes, pochettes, prévisions, règles et opérations.</Text>
-  {!scope.libelles&&<Text>Le masquage des noms et libellés limite la précision des analyses et des propositions de classement de ChatGPT.</Text>}
-  {history.hasSavings&&<Selector label="Comptes d’épargne" value={scope.epargne?'yes':'no'} set={v=>{void updateScope({...scope,epargne:v==='yes'})}} choices={[{value:'yes',label:'Inclure'},{value:'no',label:'Exclure'}]} disabled={locked}/>}
+ {panel==='scope'&&<BottomSheet title="Paramètres du partage" close={closePanel} dismissible={!locked}>
+  <View style={{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:8}}><Text accessibilityRole="header" style={{fontWeight:'700',fontSize:18,flex:1}}>Prochain instantané</Text><Text style={{color:'#a5b4fc',fontWeight:'700'}}>{activeFamilies(scope).length}/{SHARE_FAMILIES.length} actifs</Text></View>
+  {SHARE_FAMILIES.map(key=>{const selected=familyEnabled(scope,key),published=config.publishedScope?familyEnabled(config.publishedScope,key):false,diff=!!config.publishedScope&&published!==selected;const count=selected?currentPreview?.counts?countLabel(key,currentPreview.counts[key]):masked||stale||!configLoaded||currentPreview?'Aperçu indisponible':'Calcul en cours…':diff?'Exclu du prochain':'Non partagé';return <Toggle key={key} label={SHARE_FAMILY_LABELS[key]} selected={selected} disabled={locked||!configLoaded} subtitle={count+(diff?(published?' · Encore partagé':' · Pas encore partagé'):'')} run={()=>{void updateScope(setShareFamily(scope,key,!selected))}}/>})}
+  <Selector<RichScope['historique']> label="Historique des opérations" value={scope.historique} set={v=>{void updateScope({...scope,historique:v})}} choices={history?.options??[{value:0,label:'Aucun historique'},{value:30,label:'30 jours'},{value:90,label:'90 jours'},{value:365,label:'365 jours'}]} disabled={locked||!configLoaded}/>
+  <Selector label="Noms et libellés" value={scope.libelles?'yes':'no'} set={v=>{void updateScope({...scope,libelles:v==='yes'})}} choices={[{value:'no',label:'Masqués'},{value:'yes',label:'Visibles'}]} disabled={locked||!configLoaded}/>
+  {!scope.libelles&&<Text style={{color:'#b0b0c2',fontSize:12}}>Le masquage des noms et libellés limite la précision des analyses et des propositions de classement de ChatGPT.</Text>}
+  {(history?.hasSavings||scope.epargne)&&<Selector label="Comptes d’épargne" value={scope.epargne?'yes':'no'} set={v=>{void updateScope({...scope,epargne:v==='yes'})}} choices={[{value:'yes',label:'Inclure'},{value:'no',label:'Exclure'}]} disabled={locked||!configLoaded}/>}
+  <Text style={{color:'#b0b0c2',fontSize:12}}>{config.publishedScope?'Dernier périmètre confirmé : '+activeFamilies(config.publishedScope).length+'/'+SHARE_FAMILIES.length+' actifs.':'Aucun partage confirmé.'}</Text>
+  {config.publishedScope&&!sameScope(config.publishedScope,scope)&&<Text accessibilityRole="alert">L’ancien partage reste accessible jusqu’à la publication confirmée du nouveau périmètre ou à la déconnexion.</Text>}
+  {masked&&<Text accessibilityRole="alert">Désactive le masquage des montants avant de prévisualiser ou de partager les données.</Text>}
+  {(stale||currentPreview&&!currentPreview.counts)&&<Text accessibilityRole="alert">Aperçu indisponible. Actualise Alfred ou réduis le périmètre, puis réessaye.</Text>}
   {config.automatic&&<Link label="Arrêter l’actualisation automatique" disabled={locked} run={()=>{void stopAutomatic()}}/>}
-  {config.publishedScope&&!sameScope(config.publishedScope,scope)&&<Text>Les réglages sont enregistrés ; publie pour remplacer les données déjà partagées.</Text>}
-  <Button label="Terminer" disabled={locked} onPress={closePanel}/>
+  {message!==''&&<Text accessibilityLiveRegion="polite">{message}</Text>}
+  <Button label="Actualiser les données partagées" disabled={locked||masked||stale||!configLoaded||!ownerReady||association!=='active'} onPress={()=>{void reviewRich()}}/>
  </BottomSheet>}
  {richReview&&!masked&&<BottomSheet title="Autoriser le partage" close={clearRichReview} dismissible={!locked}>
-  <Text>Comptes EUR visibles, pochettes et échéances, provisions, prévisionnel, rythme, analyses et état des rappels. Les soldes non vérifiés sont signalés. Aucun accès bancaire, transfert ou paiement.</Text>
-  <Text>Historique : {richReview.from?richReview.from+' → '+richReview.to:'aucune opération'}, plafond {richReview.scope.historique} jours et 250 opérations. {richReview.scope.libelles?'Noms/libellés et mots-clés abrégés inclus.':'Noms/libellés masqués.'} {richReview.scope.epargne?'Épargne incluse.':'Épargne exclue.'}</Text>
-  <Text>Comptes concernés : {richReview.accountNames.join(' · ')}</Text>
-  <Text>Aperçu (données relues à la publication) : {richReview.accounts} compte(s), {richReview.pockets} pochette(s), {richReview.operations}/{richReview.total} opération(s), {richReview.cycles} synthèse(s), {richReview.moves}/{richReview.moveTotal} transfert(s) local(aux). {richReview.operations<richReview.total?'Seules les opérations les plus récentes seront publiées.':''}</Text>
+  <Text accessibilityRole="header" style={{fontWeight:'700',fontSize:17}}>Aperçu (données relues à la publication)</Text>
+  {activeFamilies(richReview.scope).length?activeFamilies(richReview.scope).map(key=><Text key={key}>{SHARE_FAMILY_LABELS[key]} : {countLabel(key,richReview.counts[key])}</Text>):<Text>Aucune famille sélectionnée. Aucune donnée budgétaire ne sera partagée.</Text>}
+  {!!richReview.accountNames.length&&<Text>Comptes concernés : {richReview.accountNames.join(' · ')}</Text>}
+  {(familyEnabled(richReview.scope,'operations')||familyEnabled(richReview.scope,'deplacements')||familyEnabled(richReview.scope,'cycles'))&&<Text>Historique : plafond {richReview.scope.historique} jours. {richReview.from?richReview.from+' → '+richReview.to:''} {familyEnabled(richReview.scope,'operations')&&richReview.counts.operations.transmitted<richReview.counts.operations.total||familyEnabled(richReview.scope,'deplacements')&&richReview.counts.deplacements.transmitted<richReview.counts.deplacements.total?'Les lignes les plus récentes seront publiées.':''}</Text>}
+  {!!activeFamilies(richReview.scope).length&&<Text>{richReview.scope.libelles?'Noms et libellés inclus.':'Noms et libellés masqués.'} {richReview.scope.epargne?'Épargne incluse.':'Épargne exclue.'}</Text>}
+  <Text>Les totaux autorisés restent calculés à partir du budget local. Aucun accès bancaire, transfert ou paiement.</Text>
   <Text>Destination : {serviceLabel}. La publication volontaire remplace le dernier instantané et ses demandes en attente. Elles resteront consultables après minuit avec leur date et ancienneté, jusqu’à leur remplacement, révocation ou expiration de l’association.</Text>
   <Text>Si tu actives l’actualisation automatique, Alfred republiera ce périmètre lorsque l’app est ouverte après une lecture locale réussie. Un nouveau compte ou un changement du partage exige une nouvelle validation. Une publication identique peut être confirmée à nouveau après 30 minutes. Une demande en attente suspend l’actualisation.</Text>
    <Button label="Publier et activer l’actualisation automatique" disabled={locked||masked||!ownerReady||association!=='active'} onPress={()=>{void sendRich(true)}}/>

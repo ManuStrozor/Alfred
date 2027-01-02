@@ -356,7 +356,7 @@ test('real Workerd OAuth + phone approval + consolidated MCP + transferred relay
    const siteReturn=new URL(externalRedirect.headers.get('location'));assert.equal(siteReturn.origin,site);assert.equal(siteReturn.searchParams.get('iss'),base);
    assert.equal((await siteRequest(siteReturn.pathname+siteReturn.search,{owner:'other-site-owner',headers:{cookie:siteBrowser}})).status,403);
    const siteDone=await siteRequest(siteReturn.pathname+siteReturn.search,{headers:{cookie:siteBrowser}});assert.equal(siteDone.status,allowProposals?200:303,await siteDone.clone().text());
-   if(allowProposals){const html=await siteDone.text();assert.match(html,/ChatGPT connecté/);assert.ok(html.includes(base+appPath+'/connected'));assert.match(html,/Revenir à Alfred/);assert.match(siteDone.headers.get('set-cookie'),/Max-Age=0/);}else assert.equal(siteDone.headers.get('location'),'/');
+   if(allowProposals){const html=await siteDone.text();assert.match(html,/ChatGPT connecté/);assert.ok(html.includes(base+appPath+'/connected'));assert.match(html,/Revenir à Alfred/);assert.doesNotMatch(html,/<script|window\.location\.assign/);assert.match(siteDone.headers.get('set-cookie'),/Max-Age=0/);}else assert.equal(siteDone.headers.get('location'),'/');
    assert.equal((await siteRequest(siteReturn.pathname+siteReturn.search,{headers:{cookie:siteBrowser}})).status,403);
    const bridgeStatus=await siteTool('tester_connexion_alfred');assert.equal(bridgeStatus.isError,false,JSON.stringify(bridgeStatus));assert.equal(JSON.parse(bridgeStatus.content[0].text).propositions,allowProposals);
   }

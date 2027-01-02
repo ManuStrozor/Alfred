@@ -18,13 +18,17 @@ export function chatGptContinueUrl(link:Extract<ChatGptAppLink,{kind:'authorize'
 // Only in memory. An unsolicited link can never trigger native authorization,
 // and a return notification is only a hint to verify authenticated owner state.
 export function createChatGptAppFlow(now=()=>Date.now()){
- let phase:'idle'|'started'|'review'|'approved'='idle',expires=0;
+ let phase:'idle'|'started'|'review'|'approved'='idle',expires=0,resumePair=false,returned=false;
  const valid=()=>phase!=='idle'&&now()<expires;
- const clear=()=>{phase='idle';expires=0;};
+ const clear=()=>{phase='idle';expires=0;resumePair=false;returned=false;};
  return {
-  begin(){phase='started';expires=now()+10*60_000;},
+  // Foreground recovery may create a pair only when no authorization or
+  // association was present at the start of this locally approved flow.
+  begin(allowResumePair=false){phase='started';expires=now()+10*60_000;resumePair=allowResumePair;returned=false;},
   claim(){if(!valid()||phase!=='started')return false;phase='review';return true;},
   approve(){if(!valid()||phase!=='review'){clear();return false;}phase='approved';return true;},
+  noteReturn(){if(!valid()||(phase!=='approved'&&phase!=='started'))return false;returned=true;return true;},
+  pending(){return valid()&&(phase==='approved'||phase==='started'&&returned)?{phase,returned,resumePair:phase==='approved'&&resumePair}:null;},
   completed(): 'started'|'approved'|null {if(!valid()||(phase!=='approved'&&phase!=='started'))return null;const verifiedPhase=phase;clear();return verifiedPhase;},
   clear,
  };
