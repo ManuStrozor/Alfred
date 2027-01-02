@@ -46,7 +46,6 @@ public final class AlfredDirectPackage implements ReactPackage {
   private static final String DEVICE_SLOT="sealed_mcp_owner",DEVICE_ALIAS="AlfredMcpOwnerDeviceV1",ENROLL_SLOT="sealed_mcp_enrollment",ENROLL_ALIAS="AlfredMcpEnrollmentV1";
   private static final int RICH_BYTES=65536, COMMAND_RESPONSE_BYTES=65536;
   private static final String BATCH_CLASSIFICATION="batch_classification_v1";
-  private static final String POCKET_SCHEDULE="pocket_schedule_v1";
   private static final int MAX_PROOF_CHARS=8000000;
   private static final long SHARE_FRESHNESS_MS=30L*60000L;
   private static final int FLAGS=Base64.URL_SAFE|Base64.NO_PADDING|Base64.NO_WRAP;
@@ -391,15 +390,6 @@ public final class AlfredDirectPackage implements ReactPackage {
    JSONObject left=(JSONObject)a,right=(JSONObject)b;
    return left.getBoolean("actifs")==right.getBoolean("actifs")&&left.getBoolean("autorises")==right.getBoolean("autorises")&&left.getBoolean("sains")==right.getBoolean("sains")&&left.getInt("delai_jours")==right.getInt("delai_jours");
   }
-  /** Keep exact wire capabilities with the encrypted publication context.
-   * Legacy snapshots had no capabilities or a single batch marker. */
-  private static int publicationCapabilityRevision(JSONObject snapshot) throws Exception {
-   if(!snapshot.has("capabilities"))return 0;
-   JSONArray c=snapshot.getJSONArray("capabilities");
-   if(c.length()==1&&BATCH_CLASSIFICATION.equals(c.get(0)))return 1;
-   if(c.length()==2&&BATCH_CLASSIFICATION.equals(c.get(0))&&POCKET_SCHEDULE.equals(c.get(1))&&snapshot.has("enrichissement"))return 2;
-   throw new IllegalArgumentException();
-  }
   private static boolean reusablePublication(boolean batch,boolean proofMatches,boolean remindersMatch,boolean sameDay,long generation,long now){
    return batch&&proofMatches&&remindersMatch&&sameDay&&generation>0&&now>=generation&&now-generation<SHARE_FRESHNESS_MS;
   }
@@ -438,9 +428,6 @@ public final class AlfredDirectPackage implements ReactPackage {
    if(snapshot.has("enrichissement")!=data.optBoolean("rich_enriched",false)){
     setSharingState(target,"review",true);promise.resolve(false);return;
    }
-   if((publicationCapabilityRevision(snapshot)==2)!=data.optBoolean("rich_schedule_capable",false)){
-    setSharingState(target,"review",true);promise.resolve(false);return;
-   }
    Object reminders=snapshotReminders(snapshot),previous=publishedReminders(data);
    long now=System.currentTimeMillis(),generation=data.optLong("rich_generation");
    if(prefs.getLong(autoRetryKey(target),0)>now){promise.resolve(false);return;}
@@ -465,7 +452,6 @@ public final class AlfredDirectPackage implements ReactPackage {
     String proofDigest=hashProjection(document,proof);
     JSONObject snapshot=new JSONObject(document);String budgetDay=snapshot.optString("jour_budget");
     boolean enriched=snapshot.has("enrichissement");Object reminders=snapshotReminders(snapshot);
-    int capabilities=publicationCapabilityRevision(snapshot);
     long generation=generated(snapshot.optString("genere_le")),now=System.currentTimeMillis();
     if(snapshot.optInt("schema_version")!=2||!"EUR".equals(snapshot.optString("devise"))||!day().equals(budgetDay)||generation<=now-86400000L||generation>now+300000L||!DirectTransport.MCP.id.equals(data.getString("service")))throw new IllegalArgumentException();
     String pair=data.getString("pair");key=unb64(data.getString("key"));byte[] iv=new byte[12];rng.nextBytes(iv);
@@ -475,8 +461,9 @@ public final class AlfredDirectPackage implements ReactPackage {
     if(automatic)body.put("automatic",true);
     JSONObject response=request(data,"publish",body,data.getString("token"));
     if(response.optLong("expires")<=now)throw new IllegalArgumentException();
-    boolean batch=capabilities>=1;
-    data.put("rich_generation",generation).put("rich_scope",snapshot.getJSONObject("scope")).put("rich_digest",proofDigest).put("rich_local_digest",localDigest(proof)).put("rich_batch_capable",batch).put("rich_enriched",enriched).put("rich_reminders",reminders).put("rich_schedule_capable",capabilities==2);
+    JSONArray capabilities=snapshot.optJSONArray("capabilities");
+    boolean batch=capabilities!=null&&capabilities.length()==1&&BATCH_CLASSIFICATION.equals(capabilities.optString(0));
+    data.put("rich_generation",generation).put("rich_scope",snapshot.getJSONObject("scope")).put("rich_digest",proofDigest).put("rich_local_digest",localDigest(proof)).put("rich_batch_capable",batch).put("rich_enriched",enriched).put("rich_reminders",reminders);
     data.remove("reviewed_batch_id");data.remove("reviewed_batch_count");data.remove("reviewed_batch_digest");saveAssociation(data);
     return response.getLong("expires");
    }finally{Arrays.fill(raw,(byte)0);if(key!=null)Arrays.fill(key,(byte)0);}
@@ -594,9 +581,7 @@ public final class AlfredDirectPackage implements ReactPackage {
     boolean batch="classer_operations".equals(cmd.optString("action"));JSONArray items=cmd.optJSONArray("items");
     if(batch!=(count!=0)||batch&&(items==null||items.length()!=count))throw new IllegalArgumentException();
     if(batch){data.put("reviewed_batch_id",id).put("reviewed_batch_count",count).put("reviewed_batch_digest",batchDigest(c));saveAssociation(data);}
-    JSONObject context=new JSONObject().put("command",cmd).put("scope",data.getJSONObject("rich_scope")).put("batchCapable",data.optBoolean("rich_batch_capable",false)).put("enriched",data.optBoolean("rich_enriched",false)).put("reminders",publishedReminders(data));
-    if(data.optBoolean("rich_schedule_capable",false))context.put("revision",2);
-    promise.resolve(context.toString());
+    promise.resolve(new JSONObject().put("command",cmd).put("scope",data.getJSONObject("rich_scope")).put("batchCapable",data.optBoolean("rich_batch_capable",false)).put("enriched",data.optBoolean("rich_enriched",false)).put("reminders",publishedReminders(data)).toString());
    }finally{Arrays.fill(key,(byte)0);if(raw!=null)Arrays.fill(raw,(byte)0);}
   });}
   @ReactMethod public void validateCommand(String id,double generation,String document,String proof,boolean commit,String expected,Promise promise){perform(promise,()->{

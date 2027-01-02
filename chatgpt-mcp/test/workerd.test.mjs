@@ -7,10 +7,6 @@ import { deviceRequest } from '../device-auth.mjs';
 import { richSnapshot, previewChange, previewBatch } from '../../mobile/src/data/chatGptRich.ts';
 import { budgetPrefs } from '../../mobile/src/data/dailyBudget.ts';
 import { parisBudgetDay } from '../../mobile/src/data/localRefresh.ts';
-import {MemoryAlfredRepository} from '../../mobile/src/data/repositories.ts';
-import {createTestAccount} from '../../mobile/src/data/reservation.ts';
-import {saveEnvelope} from '../../mobile/src/data/envelopes.ts';
-import {addDays} from '../../mobile/src/domain/dates.ts';
 const root=new URL('../',import.meta.url);
 const base='https://alfred-mcp.manustrozor.workers.dev',resource=base+'/mcp',relay='https://alfred-mcp-relay.manustrozor.workers.dev';
 const site='https://alfred-passerelle-test.levelstrawberry4.chatgpt.site',siteCb=site+'/alfred/return';
@@ -279,33 +275,6 @@ test('real Workerd OAuth + Alfred phone approval + MCP + independent relay, synt
   const batch99=await siteTool('proposer_modifications',{...batchArgs,items:items.slice(0,99)});
   assert.equal(batch99.isError,false);assert.equal(batch99.structuredContent.count,99);
   assert.equal((await relayCall('receipt',{pair,id:batch99.structuredContent.id,status:'rejected',count:99,applied:0},device)).status,200);
-
-  // New schedule capability: same private authorization, actual Site adapter,
-  // unchanged encrypted relay and Android local mutation only after acceptance.
-  const scheduleRepo=new MemoryAlfredRepository(),scheduleDay=parisBudgetDay(),scheduleDate=addDays(scheduleDay,15),movedDate=addDays(scheduleDay,20),finishDate=addDays(scheduleDay,90),scheduleAccount=await createTestAccount(scheduleRepo,'Compte fictif',123456,scheduleDay);
-  await saveEnvelope(scheduleRepo,scheduleAccount,{id:'synthetic-schedule-pocket',name:'Pochette fictive',budget:30000,frequency:'monthly',words:[],commitment:{kind:'other',firstDue:scheduleDate,frequency:'monthly',interval:1,rates:[{from:scheduleDay,amountCents:30000}]}},scheduleDay,true);
-  const scheduleProjection=async revision=>richSnapshot({day:scheduleDay,prefs:budgetPrefs(await scheduleRepo.getPreferencesJson()),data:await scheduleRepo.loadAll()},{historique:0,libelles:false,epargne:false},new Date(),true,{enriched:true,reminders:null,...(revision?{revision}: {})});
-  const cmdArgs={action:'modifier_echeancier_pochette',target:'P1',schedule:{first_due:movedDate,end_date:finishDate,rate_date:movedDate,rate_cents:28000}};
-  await new Promise(resolve=>setTimeout(resolve,1100));const oldSchedule=await scheduleProjection();
-  assert.equal((await relayCall('publish',{pair,envelope:await envelope(oldSchedule.payload,pair,key)},device)).status,201);
-  const deniedOld=await siteTool('proposer_modification',{...cmdArgs,publication:oldSchedule.payload.genere_le});assert.equal(deniedOld.isError,true);assert.match(deniedOld.content[0].text,/compatible/);
-  assert.equal((await(await relayCall('commands',{pair},device)).json()).command,null);
-  await new Promise(resolve=>setTimeout(resolve,1100));const newSchedule=await scheduleProjection(2);
-  assert.equal((await relayCall('publish',{pair,envelope:await envelope(newSchedule.payload,pair,key)},device)).status,201);
-  const scheduleRead=await siteTool('consulter_pochettes');assert.ok(scheduleRead.structuredContent.capabilities.includes('pocket_schedule_v1'));
-  const scheduleArgs={...cmdArgs,publication:scheduleRead.structuredContent.genere_le};
-  assert.equal((await rpc('tools/call',{name:'proposer_modification',arguments:scheduleArgs},readToken)).status,403);
-  for(const bad of [{...scheduleArgs,publication:oldSchedule.payload.genere_le},{...scheduleArgs,schedule:{rate_cents:100}},{...scheduleArgs,schedule:{first_due:addDays(scheduleDay,-1)}},{...scheduleArgs,schedule:{end_date:finishDate,since:scheduleDay}},{...scheduleArgs,target:'C1'}]){
-   assert.equal((await siteTool('proposer_modification',bad)).isError,true);assert.equal((await(await relayCall('commands',{pair},device)).json()).command,null);
-  }
-  const scheduleResult=await siteTool('proposer_modification',scheduleArgs);assert.equal(scheduleResult.isError,false,JSON.stringify(scheduleResult));
-  const sc=(await(await relayCall('commands',{pair},device)).json()).command;assert.equal(sc.id,scheduleResult.structuredContent.id);assert.equal(sc.count,undefined);assert.ok(sc.ciphertext.length<3000);
-  const clearSchedule=JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:Buffer.from(sc.nonce,'base64url'),additionalData:new TextEncoder().encode('ALFRED-CMD2|'+pair+'|'+sc.id+'|'+sc.base+'|'+sc.expires)},aes,Buffer.from(sc.ciphertext,'base64url'))));
-  assert.deepEqual(clearSchedule,{id:sc.id,base:sc.base,expires:sc.expires,...cmdArgs});
-  const localReview=previewChange(newSchedule,clearSchedule);assert.match(localReview.title,/échéancier/);assert.match(localReview.before,new RegExp(scheduleDate));assert.match(localReview.after,new RegExp(movedDate));assert.equal((await scheduleRepo.loadAll()).pockets[0].commitment.firstDue,scheduleDate);
-  await localReview.run(scheduleRepo);const edited=(await scheduleRepo.loadAll()).pockets[0].commitment;assert.equal(edited.firstDue,movedDate);assert.equal(edited.endDate,finishDate);assert.deepEqual(edited.rates,[{from:scheduleDay,amountCents:30000},{from:movedDate,amountCents:28000}]);
-  assert.equal((await relayCall('receipt',{pair,id:sc.id,status:'applied'},device)).status,200);
-  assert.equal((await siteTool('etat_modification')).structuredContent.dernier_resultat.status,'applied');
 
   const oldApproval=await begin();await approve(oldApproval);
   const access=await deviceCall('access','DELETE',undefined,ownerDevice);assert.equal(access.status,200,await access.clone().text());assert.deepEqual(await access.json(),{supprime:true,relais_revoque:true});

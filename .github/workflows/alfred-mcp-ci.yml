@@ -12,10 +12,9 @@ on:
       - 'mobile/native/direct/**'
       - 'mobile/JalonDeux.tsx'
       - 'mobile/LiveBankPanel.tsx'
-      - 'mobile/tests/sharing-*.test.mjs'
-      - 'mobile/tests/mcp-*.test.mjs'
-      - 'mobile/tests/*-mcp-*.test.mjs'
-      - 'mobile/tests/chatgpt-*.test.mjs'
+      - 'mobile/tests/sharing-0160.test.mjs'
+      - 'mobile/tests/mcp-0160-client.test.mjs'
+      - 'mobile/tests/chatgpt-*-0165.test.mjs'
       - 'mobile/src/design/ReminderBridge.ts'
       - '.github/workflows/alfred-mcp-ci.yml'
   push:
@@ -34,10 +33,9 @@ on:
       - 'mobile/native/direct/**'
       - 'mobile/JalonDeux.tsx'
       - 'mobile/LiveBankPanel.tsx'
-      - 'mobile/tests/sharing-*.test.mjs'
-      - 'mobile/tests/mcp-*.test.mjs'
-      - 'mobile/tests/*-mcp-*.test.mjs'
-      - 'mobile/tests/chatgpt-*.test.mjs'
+      - 'mobile/tests/sharing-0160.test.mjs'
+      - 'mobile/tests/mcp-0160-client.test.mjs'
+      - 'mobile/tests/chatgpt-*-0165.test.mjs'
       - 'mobile/src/design/ReminderBridge.ts'
       - '.github/workflows/alfred-mcp-ci.yml'
 permissions:
@@ -52,15 +50,11 @@ jobs:
         with:
           node-version: '24'
           cache: npm
-          cache-dependency-path: |
-            chatgpt-mcp/package-lock.json
-            mobile/package-lock.json
+          cache-dependency-path: chatgpt-mcp/package-lock.json
       - run: npm ci
         working-directory: chatgpt-mcp
       - run: npm test
         working-directory: chatgpt-mcp
       - run: ALFRED_RELAY_MODULE=file://$PWD/chatgpt-relay/worker.mjs node --test chatgpt-relay/site-v5/worker/*.test.js
       - run: node --test chatgpt-relay/*.test.mjs
-      - run: npm ci --ignore-scripts --no-audit --no-fund
-        working-directory: mobile
-      - run: node --test mobile/tests/sharing-*.test.mjs mobile/tests/mcp-*.test.mjs mobile/tests/*-mcp-*.test.mjs mobile/tests/chatgpt-*.test.mjs
+      - run: node --test mobile/tests/sharing-0160.test.mjs mobile/tests/mcp-0160-client.test.mjs mobile/tests/chatgpt-*-0165.test.mjs

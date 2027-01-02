@@ -1,5 +1,5 @@
 import type {LocalSnapshot} from './localRefresh.ts';
-import {chatGptAccounts,datedBankReference} from './chatGptExport.ts';
+import {chatGptAccounts} from './chatGptExport.ts';
 import {accountDailyBudget,inBudgetPeriod,type budgetPeriod} from './dailyBudget.ts';
 import {budgetProjection,type BudgetProjection} from './bankPending.ts';
 import {cycleOutlook,monthlyAnalysis} from './parity.ts';
@@ -15,8 +15,6 @@ type RhythmOrigin='received'|'linked'|'estimated';
 type AccountDetails={
  budget_initial_centimes:number|null;rythme_initial_centimes:number|null;duree_cycle_jours:number|null;
  origine_rythme:RhythmOrigin|null;solde_date:string|null;
- /** New producer context only: never replace an unknown value date with the day of publication. */
- solde_origine?:'bancaire'|'liquidites_confirmees'|'registre_local'|null;
  rapprochement:null|{du:string;au:string;manquants:number;ambigus:number;ecartes:number};
  operations_a_verifier:number;
 };
@@ -32,7 +30,7 @@ const knownBalance=(snapshot:LocalSnapshot,account:Account)=>{
  * current eligible budget accounts receive a reference (same as the budget
  * export). An observed bank balance has its separate civil date; it is not
  * the date when this snapshot was generated. */
-export function accountDetails(snapshot:LocalSnapshot,account:Account,projection:BudgetProjection,from:string|null,publicationTime?:Date):AccountDetails{
+export function accountDetails(snapshot:LocalSnapshot,account:Account,projection:BudgetProjection,from:string|null):AccountDetails{
  const {data,prefs,day}=snapshot,project=budgetProjection(data,day,projection,prefs.paydaySchedule);
  const cutoff=from&&isCivilDate(from)&&from<=day?from:null;
  const gap=data.bankReferenceGaps?.[account.id];
@@ -43,16 +41,11 @@ export function accountDetails(snapshot:LocalSnapshot,account:Account,projection
  const reviews=new Set(prefs.matchingReviewIds??[]);
  const activeReviews=new Set(project.booked.filter(t=>cutoff&&t.status==='booked'&&t.accountId===account.id&&t.date>=cutoff&&t.date<=day&&reviews.has(t.id)).map(t=>t.id));
  for(const p of project.effective)if(cutoff&&p.accountId===account.id&&!p.ignored&&p.budgetDate&&p.budgetDate>=cutoff&&p.budgetDate<=day&&(p.matchingReview||reviews.has(p.id)))activeReviews.add(p.id);
- const reference=publicationTime===undefined?knownBalance(snapshot,account):datedBankReference(snapshot,account,publicationTime);
  const result:AccountDetails={
   budget_initial_centimes:null,rythme_initial_centimes:null,duree_cycle_jours:null,origine_rythme:null,
-  solde_date:reference?.balanceType==='OTHR'&&!reference.referenceDateKnown?null:reference?.asOf??null,rapprochement,operations_a_verifier:activeReviews.size
+  solde_date:knownBalance(snapshot,account)?.asOf??null,rapprochement,operations_a_verifier:activeReviews.size
  };
- if(publicationTime!==undefined){
-  const connected=account.id.startsWith('eb:')||!!data.bankBalanceReferences?.[account.id];
-  result.solde_origine=reference?(reference.balanceType==='OTHR'?'liquidites_confirmees':'bancaire'):connected?null:'registre_local';
- }
- if(!chatGptAccounts(snapshot,publicationTime).some(a=>a.id===account.id)||(account.id.startsWith('eb:')||data.bankBalanceReferences?.[account.id])&&!reference)return result;
+ if(!chatGptAccounts(snapshot).some(a=>a.id===account.id)||(account.id.startsWith('eb:')||data.bankBalanceReferences?.[account.id])&&!knownBalance(snapshot,account))return result;
  try{
   const daily=accountDailyBudget(data,account.id,day,prefs.dailyGoalEuros*100,prefs.paydaySchedule,prefs.weatherThresholds,prefs.operationRules,project);
   if(daily.cycleDays===null||!Number.isSafeInteger(daily.cycleDays)||daily.cycleDays<1||daily.cycleDays>366)return result;
@@ -115,10 +108,10 @@ export function cycleDetails(snapshot:LocalSnapshot,accountId:string,period:Peri
  * later values are estimates with the actual independent-cycle engine's
  * inclusive charges (pockets, provisions, goals and outside plans). Never
  * export a portfolio sum or the names of missing-date pockets. */
-export function outlookDetails(snapshot:LocalSnapshot,accountMap:Map<string,string>,projection:BudgetProjection,publicationTime?:Date){
+export function outlookDetails(snapshot:LocalSnapshot,accountMap:Map<string,string>,projection:BudgetProjection){
  const {data,prefs,day}=snapshot;
  const project=budgetProjection(data,day,projection,prefs.paydaySchedule);
- const current=new Set(chatGptAccounts(snapshot,publicationTime).filter(a=>!a.id.startsWith('eb:')&&!data.bankBalanceReferences?.[a.id]||(publicationTime===undefined?knownBalance(snapshot,a):datedBankReference(snapshot,a,publicationTime))).map(a=>a.id));
+ const current=new Set(chatGptAccounts(snapshot).filter(a=>!a.id.startsWith('eb:')&&!data.bankBalanceReferences?.[a.id]||knownBalance(snapshot,a)).map(a=>a.id));
  // Exclude accounts for which no balance can be read on this day, just as
  // the local presentation does; their dates do not abort other accounts.
  const availableProject={...project,excludeUnavailable:true};
