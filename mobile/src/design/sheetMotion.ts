@@ -9,8 +9,8 @@ export function sheetWantsDrag(dx:number,dy:number,touches:number){return touche
 export function sheetShouldDismiss(dy:number,vy:number){return dy>=52||(dy>=24&&vy>=.65);}
 type MotionKind='open'|'settle'|'close';
 type Driver={stop:()=>void;move:(y:number)=>void;animate:(kind:MotionKind,complete:(finished:boolean)=>void)=>void};
-type Policy={isTop:()=>boolean;dismissible:()=>boolean;close:()=>void};
-type Phase='hidden'|'opening'|'idle'|'dragging'|'settling'|'closing'|'closed';
+type Policy={isTop:()=>boolean;dismissible:()=>boolean;close:()=>void;beforeDismiss?:()=>boolean|Promise<boolean>};
+type Phase='hidden'|'opening'|'idle'|'dragging'|'settling'|'preparing'|'closing'|'closed';
 export function createSheetMotion(driver:Driver,policy:Policy){
  let phase:Phase='hidden',generation=0;
  const transition=(kind:MotionKind,next:Phase)=>{
@@ -28,9 +28,23 @@ export function createSheetMotion(driver:Driver,policy:Policy){
    phase='idle';
   });
  };
- const eligible=()=>phase!=='hidden'&&phase!=='closed'&&phase!=='closing'&&policy.isTop()&&policy.dismissible();
+ const eligible=()=>phase!=='hidden'&&phase!=='closed'&&phase!=='closing'&&phase!=='preparing'&&policy.isTop()&&policy.dismissible();
  const canDrag=()=>phase==='idle'&&eligible();
- const dismiss=()=>{if(eligible())transition('close','closing');};
+ const dismiss=()=>{
+  if(!eligible())return;
+  if(!policy.beforeDismiss){transition('close','closing');return;}
+  // The closing intent is serialized before calling the optional save gate.
+  // A declined/failed save settles the SAME layer, not a second modal.
+  const wasOpening=phase==='opening';const epoch=++generation;phase='preparing';driver.stop();
+  const decide=(allowed:boolean)=>{
+   if(epoch!==generation||phase!=='preparing')return;
+   if(!policy.isTop()){phase='hidden';return;}
+   if(allowed&&policy.dismissible())transition('close','closing');
+   else transition('settle','settling');
+  };
+  try{const result=policy.beforeDismiss();if(typeof result==='boolean')decide(result);else{if(wasOpening)driver.move(0);void result.then(decide,()=>decide(false));}}
+  catch{decide(false);}
+ };
  return {
   activate:()=>transition('open','opening'),
   deactivate:()=>{generation++;phase='hidden';driver.stop();},

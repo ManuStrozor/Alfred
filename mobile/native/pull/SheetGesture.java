@@ -4,6 +4,7 @@ package fr.manu.alfred.banque;
 public final class SheetGesture {
   public enum State { IDLE, CANDIDATE, REJECTED, DRAGGING, CANCELLED }
   private State state=State.IDLE;
+  public static boolean insideHandle(float y,float height){return y>=0f&&y<height;}
   public void down(boolean eligible){state=eligible?State.CANDIDATE:State.REJECTED;}
   public State move(float dx,float dy,int pointers,boolean enabled){
     if(captured()){if(pointers!=1||!enabled)state=State.CANCELLED;return state;}

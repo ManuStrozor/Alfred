@@ -1,7 +1,7 @@
 import React,{useEffect,useRef,useState,type ReactNode} from 'react';
 import {Animated,AppState,Easing,PanResponder,ScrollView,useWindowDimensions,type GestureResponderEvent,type PanResponderGestureState} from 'react-native';
 import {BottomSheet} from './AlertPanel';
-import {Button,ListRow} from './components';
+import {ListRow} from './components';
 import {Icon} from './PocketIcons';
 import {View,Text,usePresentation} from './nativeTheme';
 import {usePageReducedMotion} from './PageTransition';
@@ -34,15 +34,16 @@ function Grip(props:GripProps){
 
 /** Dedicated reordering mode. The normal account list sits inside two native
  * scroll/pull surfaces, so moving a row there could page accounts or trigger
- * a bank refresh. Here only the bounded local list scrolls. A visible
- * Terminé button exits; swipe-to-dismiss is disabled to keep a downward
- * handle gesture from being captured by the native sheet surface. */
+ * a bank refresh. Here only the bounded local list scrolls; the modal handle
+ * and pocket grips own distinct gestures. All three common dismissal methods
+ * save the accumulated draft exactly once, or leave it open to retry. */
 export function PocketOrderPanel<T extends Item>(props:PocketOrderPanelProps<T>){
  const {light,reduceMotion}=usePresentation(),reduced=usePageReducedMotion(!!reduceMotion),{height}=useWindowDimensions();
  const limit=Math.max(100,Math.floor(height*.6));
  const ids=props.rows.map(row=>row.p.id),signature=JSON.stringify(ids),data=new Map(props.rows.map(row=>[row.p.id,row]));
  const [draft,setDraft]=useState<string[]|null>(null),[active,setActive]=useState<string|null>(null),[working,setWorking]=useState(false),[error,setError]=useState('');
  const ordered=draft?reconcilePocketOrder(ids,draft):ids;
+ const base=useRef([...ids]),draftRef=useRef<string[]|null>(null);
  const orderedSignature=JSON.stringify(ordered);
  const scroll=useRef<ScrollView>(null),offset=useRef(0),viewport=useRef(0),content=useRef(0);
  const heights=useRef(new Map<string,number>()),translations=useRef(new Map<string,Animated.Value>()),drag=useRef<Drag|null>(null),pulse=useRef<ReturnType<typeof setInterval>|null>(null),inFlight=useRef(false),mounted=useRef(true);
@@ -50,13 +51,23 @@ export function PocketOrderPanel<T extends Item>(props:PocketOrderPanelProps<T>)
  const animatedValue=(id:string)=>{let value=translations.current.get(id);if(!value){value=new Animated.Value(0);translations.current.set(id,value);}return value;};
  const stopPulse=()=>{if(pulse.current){clearInterval(pulse.current);pulse.current=null;}};
  const resetTransforms=()=>{for(const value of translations.current.values()){value.stopAnimation();value.setValue(0);}};
+ const editDraft=(next:string[]|null)=>{
+  draftRef.current=next;setDraft(next);
+  current.current.ordered=next?reconcilePocketOrder(current.current.props.rows.map(row=>row.p.id),next):current.current.props.rows.map(row=>row.p.id);
+ };
  const clearDrag=()=>{const was=drag.current;drag.current=null;stopPulse();resetTransforms();scroll.current?.setNativeProps({scrollEnabled:true});if(was&&mounted.current)setActive(null);return was;};
  const cancel=(id?:string)=>{if(!id||drag.current?.id===id)clearDrag();};
  useEffect(()=>{mounted.current=true;const sub=AppState.addEventListener('change',state=>{if(state!=='active')cancel();});return ()=>{mounted.current=false;sub.remove();stopPulse();drag.current=null;for(const value of translations.current.values())value.stopAnimation();};},[]);
- // The canonical persisted order can change during an asynchronous read. An
- // actual change in membership/order cancels an uncommitted drag, unlike a
- // render of the same stable IDs (e.g. only progress changed).
- useEffect(()=>{cancel();setDraft(null);},[signature]);
+ // Imports may add/remove pockets while editing. Cancel only the held row,
+ // preserve completed draft moves, and append new pockets without silently
+ // discarding the user's reorder. External reordering is surfaced for review.
+ useEffect(()=>{
+  cancel();const previous=base.current;
+  if(sameOrder(previous,ids))return;
+  const common=new Set(ids.filter(id=>previous.includes(id))),changed=!sameOrder(previous.filter(id=>common.has(id)),ids.filter(id=>common.has(id)));
+  base.current=[...ids];
+  if(draftRef.current){const next=reconcilePocketOrder(ids,draftRef.current);editDraft(sameOrder(ids,next)?null:next);if(changed&&!inFlight.current&&!sameOrder(ids,next))setError('L’ordre a changé. Vérifie la liste avant de fermer.');}
+ },[signature]);
  useEffect(()=>{const keep=new Set(ordered);for(const id of heights.current.keys())if(!keep.has(id))heights.current.delete(id);for(const [id,value] of translations.current)if(!keep.has(id)){value.stopAnimation();translations.current.delete(id);}},[orderedSignature]);
  useEffect(()=>{if(props.saving&&drag.current)cancel();},[props.saving]);
  useEffect(()=>{if(drag.current)cancel();},[limit]);
@@ -84,31 +95,48 @@ export function PocketOrderPanel<T extends Item>(props:PocketOrderPanelProps<T>)
   // underlying list is scrolled programmatically.
   const startFinger=slot.top-startScroll+(slot.height-6-GRIP_SIZE)/2+(Number.isFinite(local)?Math.max(0,Math.min(GRIP_SIZE,local)):GRIP_SIZE/2);
   drag.current={id,ids:order,slots,startFinger,startScroll,desiredScroll:startScroll,dy:0,next:order,targets:{}};
-  setError('');setActive(id);scroll.current?.setNativeProps({scrollEnabled:false});pulse.current=setInterval(tick,35);
+  setActive(id);scroll.current?.setNativeProps({scrollEnabled:false});pulse.current=setInterval(tick,35);
  };
  const move=(id:string,g:PanResponderGestureState)=>{if(drag.current?.id!==id)return;if(g.numberActiveTouches>1){cancel(id);return;}applyPosition(g.dy);};
- const commit=async(before:readonly string[],next:readonly string[])=>{
-  if(inFlight.current||current.current.props.saving||sameOrder(before,next))return;
-  inFlight.current=true;setWorking(true);setError('');setDraft([...next]);
-  try{const ok=await current.current.props.persist(before,next);if(!ok&&mounted.current){setDraft(null);setError('Ordre non enregistré. Réessaie.');}}
-  catch{if(mounted.current){setDraft(null);setError('Ordre non enregistré. Réessaie.');}}
-  finally{inFlight.current=false;if(mounted.current)setWorking(false);}
+ const applyDraft=(next:readonly string[])=>{
+  if(inFlight.current||current.current.props.saving)return;
+  const now=current.current.ordered;if(sameOrder(now,next))return;
+  const updated=[...next];setError('');editDraft(sameOrder(base.current,updated)?null:updated);
+ };
+ const beforeDismiss=():boolean|Promise<boolean>=>{
+  if(inFlight.current||current.current.props.saving||drag.current)return false;
+  if(!draftRef.current)return true;
+  const latest=current.current.props,canonical=latest.rows.map(row=>row.p.id),before=[...base.current],next=draftRef.current?reconcilePocketOrder(canonical,draftRef.current):canonical;
+  // The persisted base is reconciled when the account rows change. If a render
+  // arrives just before its effect, compare the live membership as well.
+  const expected=reconcilePocketOrder(canonical,before);
+  if(sameOrder(expected,next))return true;
+  inFlight.current=true;setWorking(true);setError('');
+  return (async()=>{
+   try{
+    const ok=await latest.persist(expected,next);
+    if(ok){base.current=[...next];return true;}
+    if(mounted.current)setError('Ordre non enregistré. Réessaie de fermer le panneau.');return false;
+   }catch{if(mounted.current)setError('Ordre non enregistré. Réessaie de fermer le panneau.');return false;}
+   finally{inFlight.current=false;if(mounted.current)setWorking(false);}
+  })();
  };
  const release=(id:string,g:PanResponderGestureState)=>{
-  if(drag.current?.id!==id)return;applyPosition(g.dy);const d=clearDrag();if(d)void commit(d.ids,d.next);
+  if(drag.current?.id!==id)return;applyPosition(g.dy);const d=clearDrag();if(d)applyDraft(d.next);
  };
- const adjust=(id:string,delta:number)=>{const a=current.current.ordered,index=a.indexOf(id);if(index>=0&&!drag.current)void commit(a,relocatePocket(a,id,index+delta));};
+ const adjust=(id:string,delta:number)=>{const a=current.current.ordered,index=a.indexOf(id);if(index>=0&&!drag.current)applyDraft(relocatePocket(a,id,index+delta));};
  const busy=props.saving||working;
- return <BottomSheet title={'Réorganiser · '+props.accountName} close={props.close} dismissible={false}>
-  <Text style={{textAlign:'center',fontSize:13,color:'#b0b0c2'}}>Glisse les poignées. Chaque déplacement est enregistré automatiquement.{props.grouped?' Le tri des pochettes terminées reste appliqué.':''}</Text>
-  <ScrollView ref={scroll} nestedScrollEnabled scrollEnabled={!active} style={{maxHeight:limit,flexGrow:0}} removeClippedSubviews={false} keyboardShouldPersistTaps="handled" scrollEventThrottle={16} onLayout={e=>{const h=e.nativeEvent.layout.height;if(viewport.current!==h&&drag.current)cancel();viewport.current=h;}} onContentSizeChange={(_,h)=>{content.current=h;}} onScroll={e=>{offset.current=e.nativeEvent.contentOffset.y;}}>
+ return <BottomSheet title={'Réorganiser · '+props.accountName} close={props.close} dismissible={!active} beforeDismiss={beforeDismiss} ownScroll fixedContent={<View style={{gap:4}}>
+  <Text style={{textAlign:'center',fontSize:13,color:'#b0b0c2'}}>Glisse les poignées pour réorganiser tes pochettes.{props.grouped?' Le tri des pochettes terminées reste appliqué.':''}</Text>
+  {!!error&&<Text accessibilityRole="alert" style={{color:'#f87171',textAlign:'center'}}>{error}</Text>}
+  {working&&<Text accessibilityLiveRegion="polite" style={{textAlign:'center',fontSize:13}}>Enregistrement…</Text>}
+ </View>}>
+  <ScrollView ref={scroll} nestedScrollEnabled scrollEnabled={!active} style={{maxHeight:limit,flexGrow:0,flexShrink:1,minHeight:0}} removeClippedSubviews={false} keyboardShouldPersistTaps="handled" scrollEventThrottle={16} onLayout={e=>{const h=e.nativeEvent.layout.height;if(viewport.current!==h&&drag.current)cancel();viewport.current=h;}} onContentSizeChange={(_,h)=>{content.current=h;}} onScroll={e=>{offset.current=e.nativeEvent.contentOffset.y;}}>
    {ordered.map((id,i)=>{const item=data.get(id)!;return <Animated.View key={id} onLayout={e=>{const h=e.nativeEvent.layout.height,old=heights.current.get(id);if(h!==old&&h>0){if(drag.current&&old!==undefined)cancel();heights.current.set(id,h);}}} style={{paddingBottom:6,zIndex:active===id?10:0,transform:[{translateY:animatedValue(id)}]}}>
     <View style={[{borderRadius:12,paddingHorizontal:3,backgroundColor:light?'#ffffff':'#242435'},active===id&&{backgroundColor:light?'#f8fafc':'#2c2c42',elevation:7,shadowColor:'#000',shadowOpacity:.22,shadowRadius:8,shadowOffset:{width:0,height:3}}]}>
      <ListRow>{props.renderContent(item)}<Grip id={id} name={item.p.name} index={i} count={ordered.length} disabled={busy} light={light} begin={begin} move={move} release={release} cancel={cancel} adjust={adjust} canStart={canStart}/></ListRow>
     </View>
    </Animated.View>;})}
   </ScrollView>
-  {!!error&&<Text accessibilityRole="alert" style={{color:'#f87171',textAlign:'center'}}>{error}</Text>}
-  <Button label="Terminé" disabled={busy||!!active} onPress={props.close}/>
  </BottomSheet>;
 }

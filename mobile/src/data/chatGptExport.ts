@@ -6,19 +6,38 @@ import {accountDailyBudget,accountComfortThresholds,accountRhythm,budgetPeriod,t
 import {isSavingsAccount} from './reservation.ts';
 import {stableUi} from '../design/uiProfile.ts';
 import {rhythmLevel,comfortLevel,type RhythmLevel,type ComfortLevel} from '../domain/budgetIndicators.ts';
-import {inclusiveDays,addDays} from '../domain/dates.ts';
+import {inclusiveDays,addDays,isCivilDate} from '../domain/dates.ts';
+import type {Account} from '../domain/types.ts';
 
 const unavailable='Ce budget ne peut pas être partagé. Vérifie le compte et actualise Alfred.';
-/** Local account choices never leave the device; no identifier or name is in
- * the projected object. A connected bank with no verified same-day balance
- * cannot be replaced with a synthetic or stale zero. */
-export function chatGptAccounts(snapshot:LocalSnapshot){
+/** The 0.16.6 publication uses the same last-known bank reference as the
+ * local dashboard. Its observation and value date remain explicit; a new
+ * calendar day is not a new bank reading. Do not infer a balance from a
+ * provider ledger with no dated, verifiable reference. */
+export function datedBankReference(snapshot:LocalSnapshot,account:Account,publicationTime:Date){
+ const r=snapshot.data.bankBalanceReferences?.[account.id];
+ const observation=Date.parse(r?.observedAt??''),published=publicationTime.getTime();
+ // OTHR denotes an amount with unknown nature, not a balance of zero.
+ // Since 0.9.1 every newly imported OTHR account is excluded; switching an
+ // existing reference from/to OTHR is refused. The local inclusion toggle
+ // explicitly asks the owner to verify cash, and persists false only on
+ // confirmation. Never infer confirmation from a missing flag or savings.
+ const confirmedCash=r?.balanceType==='OTHR'&&account.type==='checking'&&account.excludedFromBudget===false;
+ if(!r||!confirmedCash&&!['ITAV','CLAV','ITBD','CLBD','XPCD'].includes(r.balanceType)||!Number.isSafeInteger(r.amountCents)||Math.abs(r.amountCents)>1e12||typeof r.asOf!=='string'||!isCivilDate(r.asOf)||typeof r.observedAt!=='string'||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/.test(r.observedAt)||!isCivilDate(r.observedAt.slice(0,10))||!Number.isFinite(observation)||!Number.isFinite(published)||observation>published||parisBudgetDay(publicationTime)!==snapshot.day)return null;
+ const observedDay=parisBudgetDay(new Date(observation));
+ return r.asOf<=observedDay&&observedDay<=snapshot.day&&(!confirmedCash||r.asOf===observedDay&&typeof r.referenceDateKnown==='boolean')?r:null;
+}
+/** Local account choices never leave the device. Earlier publications retain
+ * their strict same-day rule for byte-exact reconstruction of command proof.
+ * Only revision 2 passes a publicationTime to permit dated historical refs. */
+export function chatGptAccounts(snapshot:LocalSnapshot,publicationTime?:Date){
  const {data,prefs,day}=snapshot;
  return data.accounts.filter(a=>{
   if(a.archivedAt||a.currency!=='EUR'||a.excludedFromBudget||isSavingsAccount(a)||a.openingDate>day||(prefs.hiddenAccountIds??[]).includes(a.id))return false;
   const ref=data.bankBalanceReferences?.[a.id];
   if(a.id.startsWith('eb:')||ref){
-   if(!ref||!Number.isFinite(Date.parse(ref.observedAt))||parisBudgetDay(new Date(ref.observedAt))!==day||ref.asOf>day)return false;
+   if(publicationTime!==undefined){if(!datedBankReference(snapshot,a,publicationTime))return false;}
+   else if(!ref||!Number.isFinite(Date.parse(ref.observedAt))||parisBudgetDay(new Date(ref.observedAt))!==day||ref.asOf>day)return false;
   }
   return true;
  });
@@ -29,10 +48,10 @@ export type ChatGptExport={
  jours_restants:number;marge_journaliere_centimes:number;rythme_unite:BudgetRhythm;rythme:RhythmLevel['label']|null;confort:ComfortLevel|null;
  repartition:{regle:BudgetSliceLabel;centimes:number;reserves_centimes:number;depensees_centimes:number}[];
 };
-export function chatGptProjection(snapshot:LocalSnapshot,accountId:string,now:Date,projection?:BudgetProjection):ChatGptExport{
+export function chatGptProjection(snapshot:LocalSnapshot,accountId:string,now:Date,projection?:BudgetProjection,datedBalances=false):ChatGptExport{
  const {data,day,prefs}=snapshot;
  if(stableUi(prefs).hideAmounts)throw Error('Désactive d’abord le masquage des montants dans Affichage.');
- if(!Number.isFinite(now.getTime())||parisBudgetDay(now)!==day||!chatGptAccounts(snapshot).some(a=>a.id===accountId))throw Error(unavailable);
+ if(!Number.isFinite(now.getTime())||parisBudgetDay(now)!==day||!chatGptAccounts(snapshot,datedBalances?now:undefined).some(a=>a.id===accountId))throw Error(unavailable);
  const view=budgetProjection(data,day,projection,prefs.paydaySchedule);
  const v=budgetDistribution(data,day,prefs.pocketRules,prefs.operationRules,prefs.paydaySchedule,accountId,view);
  const p=budgetPeriod(data,day,prefs.paydaySchedule,0,view);

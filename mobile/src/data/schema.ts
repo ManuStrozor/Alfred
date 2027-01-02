@@ -211,4 +211,5 @@ CREATE TABLE calendar_openings (
   {version:12,sql:`ALTER TABLE pocket_assignments ADD COLUMN goal_transfer INTEGER NOT NULL DEFAULT 0;
 UPDATE pockets SET payday_funding_cents=0 WHERE budget_frequency='goal';`},
   {version:13,sql:'ALTER TABLE pockets ADD COLUMN commitment_json TEXT;'},
+  {version:14,sql:'ALTER TABLE pocket_assignments ADD COLUMN retroactive_due TEXT;'},
 ];

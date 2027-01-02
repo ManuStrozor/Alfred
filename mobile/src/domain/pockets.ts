@@ -106,9 +106,9 @@ export function normalizeMerchant(text: string): string {
 }
 
 /** Mots ou expressions entiers : « Free » ne correspond pas à « freelance ». */
-export function pocketMatches(tx: Pick<Transaction,'accountId'|'label'|'counterparty'|'rawLabel'|'categoryId'>, pockets:Pocket[]) {
+export function pocketMatches(tx: Pick<Transaction,'accountId'|'label'|'counterparty'|'rawLabel'|'categoryId'>&{date?:string}, pockets:Pocket[]) {
   const values = [tx.label, tx.counterparty, tx.rawLabel, tx.categoryId].map(v=>' '+normalizeMerchant(v??'')+' ');
-  return pockets.filter(p=>!p.archivedAt && (!p.accountId || p.accountId===tx.accountId)).flatMap(p=>{
+  return pockets.filter(p=>!p.archivedAt && (!p.accountId || p.accountId===tx.accountId) && (!p.commitment||!tx.date||tx.date>=(p.commitment.since??p.commitment.rates[0]!.from))).flatMap(p=>{
     const term = (p.merchantPatterns??[]).find(w=>{
       const token=normalizeMerchant(w);
       return !!token && values.some(v=>v.includes(' '+token+' '));

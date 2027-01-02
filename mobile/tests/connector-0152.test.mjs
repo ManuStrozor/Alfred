@@ -13,7 +13,7 @@ const code=ts.transpileModule(raw,{compilerOptions:{jsx:ts.JsxEmit.React,module:
 // Execute the actual screen's handlers and state transitions with an in-memory
 // React hook seam and mocked native bridge; no UI runtime/network/phone data.
 function screen({association='active',masked=false,saving=false,failRevocation=false,receiptSent=true,pending=false,failFlush=false,initialMcp=true,applying=false,corrupt=false,relayFailure=false,legacyJournal=false,oldNative=false,batch=false,unknownReceipt=false}={}){
- const state=[],effects=[],calls=[],modules={exports:{}};let i=0,tree,service=oldNative?'legacy':'mcp',command=null,registered=initialMcp,authorized=initialMcp,approved=false,relayRevoked=false,revocations=0;
+ const state=[],effects=[],calls=[],proofDocs=[],modules={exports:{}};let i=0,tree,service=oldNative?'legacy':'mcp',command=null,registered=initialMcp,authorized=initialMcp,approved=false,relayRevoked=false,revocations=0;
  const config={mcp:structuredClone(sharing.initialShareConfiguration)};
  const slots={mcp:initialMcp?(corrupt?'indisponible':association):'absente'},receiptPending={mcp:initialMcp&&(pending||applying||corrupt)};
  const audit=()=>({relayRevoked,auditAvailable:!corrupt,uncertain:applying||corrupt,receipts:pending?1:0,pending:receiptPending.mcp});
@@ -40,7 +40,7 @@ function screen({association='active',masked=false,saving=false,failRevocation=f
   resetOwnerPair:async(expected)=>{expectService(expected);slots.mcp='absente';calls.push(['resetOwner']);return true},
   connectionStatus:async()=>JSON.stringify({service,association:slots.mcp,pending:receiptPending.mcp,legacyJournal,...(slots[service]==='révoquée'?{retired:audit()}: {})}),
   readCommand:async(expected)=>{expectService(expected);calls.push(['read']);if(receiptPending[service]&&failFlush)throw Error('Accusé en attente');receiptPending[service]=false;return command?JSON.stringify({batchCapable:batch,...command}):null},
-  validateCommand:async(...a)=>{expectService(a.at(-1));calls.push(['proof',a.at(-2)]);return true},
+  validateCommand:async(...a)=>{expectService(a.at(-1));calls.push(['proof',a.at(-2)]);proofDocs.push(JSON.parse(a[2]));return true},
   validateBatchCommand:async(id,generation,json,proof,count,selected,commit,expected)=>{expectService(expected);calls.push(['batch-proof',count,selected,commit]);return true},
   commandBatchReceipt:async(id,status,count,applied,expected)=>{expectService(expected);calls.push(['batch-receipt',id,status,count,applied]);return JSON.stringify({status:unknownReceipt?'unknown':status,count,applied:unknownReceipt?null:applied,sent:receiptSent})},
   commandReceipt:async(id,status,expected)=>{expectService(expected);calls.push(['receipt',id,status]);return JSON.stringify({status:unknownReceipt?'unknown':status,sent:receiptSent})},
@@ -70,7 +70,7 @@ function screen({association='active',masked=false,saving=false,failRevocation=f
  const set=async(type,label,value)=>{const n=find(type,label);assert.ok(n,label);(n.props.set??n.props.onChangeText)(value);render();await flush()};
  const close=()=>{const n=find('BottomSheet');assert.ok(n);n.props.close();render()};
  render();
- return {props,calls,find,hasText,press,set,close,flush,render,count:type=>flatten(tree).filter(x=>x.type===type).length,setCommand(c){command=c;},slots,receiptPending,native,generation:now.getTime(),config,completeBrowser(){assert.ok(approved);authorized=true;},remount(){state.length=0;effects.length=0;render()}};
+ return {props,calls,proofDocs,find,hasText,press,set,close,flush,render,count:type=>flatten(tree).filter(x=>x.type===type).length,setCommand(c){command=c;},slots,receiptPending,native,generation:now.getTime(),config,completeBrowser(){assert.ok(approved);authorized=true;},remount(){state.length=0;effects.length=0;render()}};
 }
 
 test('connected entry: one card, settings isolated, explicit review and exact scoped publication, dismissal sends nothing',async()=>{
@@ -193,4 +193,23 @@ test('an acknowledged uncertain batch must not trigger automatic republishing',a
  s.setCommand({scope:rich.defaultRichScope,command:{id,base:s.generation,expires:Date.now()+600000,action:'classer_operations',items}});
  await s.press('Demandes à valider');await s.press('Tout sélectionner');await s.press('Appliquer 2 classement(s)');
  assert.ok(s.hasText('Résultat local incertain'));assert.ok(!s.calls.some(c=>c[0]==='afterReceipt'));
+});
+
+
+test('new schedule request presents dated before/after and needs explicit local approval, reconstruction uses published revision',async()=>{
+ const s=screen({batch:true});await s.flush();const day=s.props.snapshot.day;
+ const future=new Date(Date.parse(day)+7*86400000).toISOString().slice(0,10);
+ const later=new Date(Date.parse(day)+20*86400000).toISOString().slice(0,10);
+ s.props.snapshot.data.pockets.push({id:'pocket1',accountId:'fixture-account',name:'Pochette fictive',color:'#146047',budgetFrequency:'monthly',budgetCents:10000,commitment:{kind:'subscription',firstDue:future,frequency:'monthly',interval:1,rates:[{from:day,amountCents:10000}]}});
+ s.render();
+ const cmd={scope:rich.defaultRichScope,enriched:true,reminders:null,revision:2,command:{id:'B'.repeat(22),base:s.generation,expires:Date.now()+600000,action:'modifier_echeancier_pochette',target:'P1',schedule:{rate_date:future,rate_cents:9000,end_date:later}}};
+ s.setCommand(cmd);await s.press('Demandes à valider');assert.ok(s.hasText('Avant :'));assert.ok(s.hasText('Après :'));assert.ok(s.hasText(future));assert.ok(s.hasText(later));
+ assert.ok(s.hasText('Tarif effectif'));assert.ok(s.hasText('90.00'));assert.deepEqual(s.proofDocs.at(-1).capabilities,['batch_classification_v1','pocket_schedule_v1']);
+ assert.equal(s.calls.filter(x=>x[0]==='apply').length,0);s.close();
+ await s.press('Demandes à valider');await s.press('Refuser');assert.equal(s.calls.filter(x=>x[0]==='apply').length,0);
+ await s.press('Demandes à valider');await s.press('Appliquer cette modification');assert.equal(s.calls.filter(x=>x[0]==='apply').length,1);
+ // No new capability may be reconstructed from current software if it was
+ // not in the old encrypted publication's native metadata.
+ s.setCommand({...cmd,revision:undefined});await s.press('Demandes à valider');assert.equal(s.calls.filter(x=>x[0]==='apply').length,1);
+ assert.ok(!s.find('Button','Appliquer cette modification'));
 });

@@ -20,7 +20,7 @@ import {DisplaySettingsPanel} from './src/design/DisplaySettingsPanel';
 import {CommitmentSettings} from './src/design/CommitmentEditor';
 import {CommitmentCalendar} from './src/design/CommitmentCalendar';
 import {type CalendarDue} from './src/design/commitmentCalendar';
-import {commitmentRate,nextCommitmentDue,commitmentSettlementReview} from './src/data/commitments';
+import {commitmentRate,nextCommitmentDue,commitmentSettlementReview,explicitRetroactiveDue,isRetroactivePayment} from './src/data/commitments';
 import {rhythmThresholdEdit,comfortThresholdEdit} from './src/design/thresholdSettings';
 import {Selector} from './src/design/Selectors';
 import {Card,CardTitle,List,ListRow,EmptyState,Button,Link,Field,Radio,Toggle,IconAction,InlineAmount,SearchField,SearchFilterBar} from './src/design/components';
@@ -57,7 +57,7 @@ import { bookOutlook, saveBookRate } from './src/data/savingsBook';
 import { isCivilDate } from './src/domain/dates';
 import { quinzaineStart } from './src/domain/interest';
 import { bookTransfer, eraseTransfer, previewTransfer } from './src/data/bookedTransfers';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import Constants from 'expo-constants';
 import { Animated, AppState, BackHandler, Keyboard, Platform, ScrollView, StyleSheet,useColorScheme,Linking } from 'react-native';
 import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -333,7 +333,7 @@ function BankRules({row,data,save,saving,day}:Shared){
  {tx&&<MetadataFilter key={tx.id} tx={tx} row={row} data={data} save={save} saving={saving} day={day}/>}
  </BottomSheet>}</List>;
 }
-function HistoryRow({tx,row,day,save,saving,data,done,prefs,pending,ignored=false}:{tx:Transaction;done:()=>void;prefs:BudgetPrefs;pending?:PendingDisplay;ignored?:boolean}&Shared){
+function HistoryRow({tx,row,day,save,saving,data,done,prefs,pending,ignored=false,projection}:{tx:Transaction;done:()=>void;prefs:BudgetPrefs;pending?:PendingDisplay;ignored?:boolean}&Shared){
  const assignment=tx.pocketAssignments[0];
  const boundary=pending&&!pending.date?null:paydayExpenseBoundary(data,tx,day);
  const [inCurrent,setInCurrent]=useState(boundary?.inCurrent);
@@ -341,13 +341,14 @@ function HistoryRow({tx,row,day,save,saving,data,done,prefs,pending,ignored=fals
  const historical=tx.date<row.account.openingDate||data.bankHistoryOnlyIds?.includes(tx.id);
  const goalSelected=row.view.pockets.some(p=>p.id===which&&p.budgetFrequency==='goal'),[confirmGoal,setConfirmGoal]=useState(!!assignment?.goalTransfer);
  const mayAssign=!isSavingsAccount(row.account)&&tx.amountCents<0&&(tx.status==='booked'||!!pending)&&!historical&&tx.pocketAssignments.length<=1;
+ const selectedPocket=row.view.pockets.find(p=>p.id===which),retroEligible=mayAssign&&selectedPocket&&(!pending||!!pending.date&&!pending.stale&&!pending.uncertain)?explicitRetroactiveDue(data,selectedPocket,tx,day,projection):undefined,retroAttached=mayAssign&&selectedPocket&&assignment&&isRetroactivePayment(data,selectedPocket,tx,assignment,day,projection)?assignment.retroactiveDue:undefined;
  const canEdit=!ignored&&(tx.status==='booked'||!!pending),salaryEligible=!pending&&!ignored&&!!eligibleSalaryCredit(data,tx.accountId,tx.id,day);
  const canIgnore=isBankMovementCandidate(data,tx,!!pending),canRemove=tx.source==='manual'&&!tx.accountId.startsWith('eb:')&&!tx.forecastOccurrenceId&&!tx.payConfirmed;
  const finishAction=async(act:()=>Promise<boolean>)=>{const ok=await act();if(ok)done();return ok;};
  const chooseRemove=canIgnore?()=>confirmAction(ignored?'Réintégrer cette opération ?':'Ignorer cette opération ?',ignored?'Le solde bancaire ne change pas.':'Confirme un mouvement entre tes propres comptes ou pochettes, pas une dépense ou un virement externe. Il sera retiré du budget, pas du solde bancaire.',()=>finishAction(()=>save(r=>pending?r.editPendingOperation(pending,{decision:ignored?'include':'exclude'}):r.markCustomMovement(tx.id,!ignored),ignored?'Opération réintégrée.':'Déplacement ignoré. Solde bancaire inchangé.')),false):canRemove?()=>confirmAction('Supprimer la saisie manuelle ?','Seule l’écriture locale sera retirée ; aucun mouvement bancaire.',()=>finishAction(()=>save(r=>tx.amountCents>0?eraseManualCredit(r,tx.id):r.removeCreated('expense',row.account.id,tx.id),'Saisie supprimée.'))):undefined;
  return <FormPanel title={tx.label||'Sans libellé'} close={done} saving={saving}><Text style={[s.muted,{textAlign:'center'}]}>{pending?(pending.date?frenchDate(pending.date):'—'):frenchDate(tx.date)} · {row.account.name}</Text><Text style={[s.amount,{textAlign:'center',fontSize:24}]}>{formatEUR(tx.amountCents)}</Text>
  {pending&&(pending.stale||pending.uncertain)&&<Text style={s.muted}>À vérifier</Text>}
- {canEdit&&<>{mayAssign&&<><Text style={s.label}>Pochette</Text><PocketSelect row={row} saving={saving} choice={which} set={v=>{setWhich(v);setConfirmGoal(false)}}/></>}
+ {canEdit&&<>{mayAssign&&<><Text style={s.label}>Pochette</Text><PocketSelect row={row} saving={saving} choice={which} set={v=>{setWhich(v);setConfirmGoal(false)}}/>{(retroEligible||retroAttached)&&<Text style={s.muted}>{retroAttached?'Rapprochée rétroactivement de la première échéance du ':'Applique le classement pour rapprocher rétroactivement de la première échéance du '}{frenchDate((retroAttached??retroEligible)!)}.</Text>}{!retroAttached&&!retroEligible&&selectedPocket?.commitment&&tx.date<(selectedPocket.commitment.since??selectedPocket.commitment.rates[0]!.from)&&<Text style={s.muted}>Opération antérieure à la pochette : aucun rapprochement rétroactif disponible dans ce cycle.</Text>}</>}
  {goalSelected? <>{tx.source==='bank'&&(!assignment?.goalTransfer||which!==assignment.pocketId)&&<Toggle label="Confirmer comme transfert d’épargne" selected={confirmGoal} disabled={saving} run={()=>setConfirmGoal(x=>!x)}/>}</>:<><Text style={s.label}>Règle budgétaire</Text>{!rule&&linkedPlanRule(data,tx)&&<Text style={s.muted}>Automatique : {linkedPlanRule(data,tx)} (prévision)</Text>}<View style={s.chips}>{[undefined,...budgetRules].map(r=><Radio key={r??'none'} label={r??'Automatique'} selected={r===rule} disabled={saving} run={()=>setRule(r)}/>)}</View></>}
  <CategoryPicker data={data} prefs={prefs} value={category} set={setCategory} saving={saving}/>
  {boundary&&<><Text style={s.label}>{(boundary.event.until??'')>day?'Compter dans la période en cours ?':'Compter dans la période ouverte le '+frenchDate(boundary.day)+' ?'}</Text><Text style={s.muted}>Même jour que la paie, heure inconnue.</Text><View style={s.chips}><Radio label="Oui" selected={inCurrent===true} disabled={saving} run={()=>setInCurrent(true)}/><Radio label="Non · période précédente" selected={inCurrent===false} disabled={saving} run={()=>setInCurrent(false)}/></View></>}
@@ -962,13 +963,16 @@ function Screen() {
   const stack=useRef<Route<NavSection>[]>([]),started=useRef(false),route=useRef<Route<NavSection>>({section,selected});
   route.current={section,selected};
   const [pageMotion,setPageMotion]=useState<PageMotion>({epoch:0,direction:0});
+  // Reset the persistent scroller after the destination is committed, not
+  // while the outgoing page is still visible. Epoch also advances on an
+  // explicit same-section route reset (direction zero, no animation).
+  useLayoutEffect(()=>{if(pageMotion.epoch>0)scroll.current?.scrollTo({y:0,animated:false});},[pageMotion.epoch]);
   useEffect(()=>{if(snapshot&&!started.current){started.current=true;setSection('home')}},[snapshot]);
   const showRoute=(action:RouteAction<NavSection>)=>{
     const change=routeChange(route.current,stack.current,action,primaryIds,'home','menu');
     stack.current=change.stack;route.current=change.current;
     titleBackdrop.reset();navigationVisibility.reveal();setSection(change.current.section);setSelected(change.current.selected);setAccountSheetId(null);setReminderEditor(null);
-    if(change.direction)setPageMotion(previous=>({epoch:previous.epoch+1,direction:change.direction}));
-    scroll.current?.scrollTo({y:0,animated:false});
+    setPageMotion(previous=>({epoch:previous.epoch+1,direction:change.direction}));
   };
   const navigate=(next:NavSection,scope?:string|null)=>showRoute({kind:'push',section:next,scope});
   const tabTo=(next:NavSection)=>showRoute({kind:'tab',section:next});

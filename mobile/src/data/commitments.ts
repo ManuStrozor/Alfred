@@ -1,4 +1,4 @@
-import type {Pocket} from '../domain/types.ts';
+import type {Pocket,Transaction, PocketAssignment} from '../domain/types.ts';
 import type {AlfredData} from './repositories.ts';
 import {addDays,addMonths,monthKeyOf,monthEnd} from '../domain/dates.ts';
 import {assertCents} from '../domain/money.ts';
@@ -43,14 +43,39 @@ function activeDues(d:AlfredData,p:Pocket,day:string,projection?:BudgetProjectio
  const c=p.commitment!,cycle=commitmentCycle(d,p,day,projection),since=c.since??c.rates[0]!.from;
  return {cycle,from:cycle.start>since?cycle.start:since,dues:commitmentOccurrences(c,cycle.start>since?cycle.start:since,addDays(cycle.end,-1))};
 }
+/** A manual association can pay the first obligation with a debit already
+ * made in that obligation’s salary cycle. It does NOT backdate its activation,
+ * tariffs, provisions or the transaction. Automatic classifications never add
+ * the marker. Without a persisted marker, legacy assignments need confirmation
+ * again; an old keyword match cannot be distinguished from a manual choice. */
+function retroactiveDueInCycle(d:AlfredData,p:Pocket,t:Transaction,day:string,projection?:BudgetProjection){
+ const c=p.commitment;
+ if(!c||p.archivedAt||t.accountId!==p.accountId||!['booked','pending'].includes(t.status)||t.amountCents>=0||t.date>day||t.date>=(c.since??c.rates[0]!.from)||t.forecastOccurrenceId||d.bankHistoryOnlyIds?.includes(t.id)||d.bankInternalMovements?.some(x=>x.id===t.id)||!d.accounts.some(a=>a.id===t.accountId&&a.openingDate<=t.date&&!a.archivedAt))return;
+ const due=commitmentRate(c,c.firstDue);
+ if(!due)return;
+ const cycle=commitmentCycle(d,p,c.firstDue,projection),prior=cycle.pay?.previousToday.includes(t.id)||pendingPreviousIds(d,p.accountId,cycle.start,cycle.pay?.month??'',projection).includes(t.id);
+ if(t.date<cycle.start||t.date>=cycle.end||t.date===cycle.start&&prior)return;
+ return c.firstDue;
+}
+export function explicitRetroactiveDue(d:AlfredData,p:Pocket,t:Transaction,day:string,projection?:BudgetProjection){
+ const due=retroactiveDueInCycle(d,p,t,day,projection);
+ if(!due)return;
+ const cycle=commitmentCycle(d,p,day,projection);
+ return due>=cycle.start&&due<cycle.end?due:undefined;
+}
+export function isRetroactivePayment(d:AlfredData,p:Pocket,t:Transaction,a:PocketAssignment,day:string,projection?:BudgetProjection){
+ return a.pocketId===p.id&&!!a.retroactiveDue&&a.retroactiveDue===retroactiveDueInCycle(d,p,t,day,projection)&&a.amountCents>0&&a.amountCents<=-t.amountCents;
+}
 const settlementWindow=(c:PocketCommitment)=>c.frequency==='yearly'?30:c.frequency==='monthly'?7:2;
 /** This is an analytical offset only, not a persisted match or bank change.
  * An explicitly attached full debit may settle one nearby exact-price due even
  * across a salary boundary. Ambiguous candidates stay reserved for review. */
 function commitmentSettlements(d:AlfredData,p:Pocket,day:string,projection?:BudgetProjection){
  const c=p.commitment!,project=budgetProjection(d,day,projection),window=settlementWindow(c),history=new Set(d.bankHistoryOnlyIds??[]),since=c.since??c.rates[0]!.from;
- const possible=new Map<string,string[]>(),uncertain=new Set<string>();
+ const possible=new Map<string,string[]>(),uncertain=new Set<string>(),retroIds=new Set<string>();
+ let retroPaid=0;
  for(const {transaction:t,assignment:a} of project.assignedByPocket.get(p.id)??[]){
+  if(isRetroactivePayment(d,p,t,a,day,project)){retroIds.add(t.id);retroPaid=assertCents(retroPaid+a.amountCents);continue;}
   if(t.date<since||t.date>day||t.amountCents>=0||a.amountCents!==-t.amountCents||t.pocketAssignments.length!==1||history.has(t.id))continue;
   const matches=commitmentOccurrences(c,addDays(t.date,-window),addDays(t.date,window)).filter(x=>x.amountCents===a.amountCents&&x.amountCents>0);
   if(matches.length>1){for(const x of matches)uncertain.add(x.date);continue;}
@@ -58,11 +83,14 @@ function commitmentSettlements(d:AlfredData,p:Pocket,day:string,projection?:Budg
  }
  const settled=new Map<string,string>();
  for(const [date,ids] of possible){if(ids.length===1&&!uncertain.has(date))settled.set(date,ids[0]!);else uncertain.add(date);}
- return {settled,uncertain};
+ const firstRate=commitmentRate(c,c.firstDue);
+ if(firstRate&&retroPaid>=firstRate){settled.set(c.firstDue,retroIds.values().next().value!);uncertain.delete(c.firstDue);}
+ return {settled,uncertain,retroPaid,retroIds};
 }
 export function protectSettledCommitment(d:AlfredData,p:Pocket,next:PocketCommitment|undefined,day:string,projection?:BudgetProjection){
  const c=p.commitment;if(!c)return;
- for(const date of commitmentSettlements(d,p,day,projection).settled.keys()){
+ const settlements=commitmentSettlements(d,p,day,projection),protectedDates=new Set(settlements.settled.keys());if(settlements.retroPaid)protectedDates.add(c.firstDue);
+ for(const date of protectedDates){
   const rate=commitmentRate(c,date);
   if(!next||!commitmentOccurrences(next,date,date).some(x=>x.amountCents===rate))throw Error('Cette échéance est déjà rapprochée d’un débit. Modifie seulement les échéances restantes.');
  }
@@ -73,9 +101,9 @@ export function commitmentSettlementReview(d:AlfredData,p:Pocket,day:string,proj
  return [...commitmentSettlements(d,p,day,projection).uncertain].filter(date=>date>=cycle.start&&date<=addDays(day,30)).sort();
 }
 export function commitmentFigures(d:AlfredData,p:Pocket,day:string,projection?:BudgetProjection){
- const c=p.commitment!,project=budgetProjection(d,day,projection),{cycle,from,dues}=activeDues(d,p,day,project),{settled,uncertain}=commitmentSettlements(d,p,day,project),settledIds=new Set(settled.values());
+ const c=p.commitment!,project=budgetProjection(d,day,projection),{cycle,from,dues}=activeDues(d,p,day,project),{settled,uncertain,retroPaid,retroIds}=commitmentSettlements(d,p,day,project),settledIds=new Set(settled.values());
  const previous=new Set(cycle.pay?[...cycle.pay.previousToday,...pendingPreviousIds(d,p.accountId,cycle.pay.day,cycle.pay.month,project)]:[]);
- const historical=new Set(d.bankHistoryOnlyIds??[]),assigned=(project.assignedByPocket.get(p.id)??[]).filter(({transaction:t})=>t.amountCents<0&&t.date>=from&&t.date<=day&&!historical.has(t.id));
+ const historical=new Set(d.bankHistoryOnlyIds??[]),assigned=(project.assignedByPocket.get(p.id)??[]).filter(({transaction:t})=>t.amountCents<0&&(t.date>=from||retroIds.has(t.id)&&dues.some(x=>x.date===c.firstDue)&&t.date>=cycle.start)&&t.date<=day&&!historical.has(t.id));
  const boundaryPaid=dues.some(x=>x.date===cycle.start)?sum(assigned.filter(({transaction:t})=>t.date===cycle.start&&previous.has(t.id)).map(x=>x.assignment.amountCents)):0;
  const actual=assigned.filter(({transaction:t})=>!(t.date===cycle.start&&previous.has(t.id)));
  const spent=sum(actual.map(x=>x.assignment.amountCents));
@@ -85,8 +113,9 @@ export function commitmentFigures(d:AlfredData,p:Pocket,day:string,projection?:B
   // date-based budgeting of already assigned transactions, not bank matching.
   const paid=new Map<string,number>();if(boundaryPaid&&!uncertain.has(cycle.start))paid.set(cycle.start,boundaryPaid);
   for(const due of dues)if(settled.has(due.date))paid.set(due.date,due.amountCents);
+  if(retroPaid&&!settled.has(c.firstDue)&&!uncertain.has(c.firstDue)&&dues.some(x=>x.date===c.firstDue))paid.set(c.firstDue,assertCents((paid.get(c.firstDue)??0)+retroPaid));
   for(const {transaction:t,assignment:a} of actual){
-   if(settledIds.has(t.id))continue;
+   if(settledIds.has(t.id)||retroIds.has(t.id))continue;
    const due=dues.filter(x=>x.date<=t.date).at(-1)??dues[0];
    if(due&&!uncertain.has(due.date))paid.set(due.date,assertCents((paid.get(due.date)??0)+a.amountCents));
   }

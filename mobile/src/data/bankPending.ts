@@ -11,7 +11,7 @@ import type {BudgetRule} from './dailyBudget.ts';
 import type {PocketAssignment,Transaction} from '../domain/types.ts';
 export type PendingRow={reference:string|null;date:string|null;cents:number;label:string;metadata:Metadata};
 export type PendingRead={status:'complete';observedAt:string;rows:PendingRow[]}|{status:'unavailable';observedAt:string;reason:'unavailable'|'incomplete'};
-export type PendingClassification={pocketId?:string|null;budgetRule:BudgetRule|null;category:string|null;goalTransfer?:boolean;cycle?:{day:string;month:string;inCurrent:boolean}};
+export type PendingClassification={pocketId?:string|null;budgetRule:BudgetRule|null;category:string|null;goalTransfer?:boolean;retroactiveDue?:string;cycle?:{day:string;month:string;inCurrent:boolean}};
 export type PendingEdit={classification?:PendingClassification;decision?:'exclude'|'include';filterRuleId?:string;forecast?:{id:string;amount:number}|null;direction:'in'|'out'|'zero';seenAt:string};
 export type PendingSnapshot={rows:PendingRow[];observedAt:string|null;checkedAt:string;status:'complete'|'unavailable';reason?:'unavailable'|'incomplete';edits?:Record<string,PendingEdit>};
 const keyRE=/^[\w-]{43}$/;
@@ -68,7 +68,7 @@ export type PendingDisplay=PendingRow&{id:string;accountId:string;stale:boolean;
 export function pendingTransaction(r:PendingDisplay):Transaction{
  if(r.classified)return r.classified;
  const p=r.edit?.classification?.pocketId;
- return {id:r.id,accountId:r.accountId,date:r.budgetDate??r.date??'',label:r.label,amountCents:r.cents,source:'bank',status:'pending',pocketAssignments:p&&r.cents<0?[{pocketId:p,amountCents:-r.cents,...(r.edit?.classification?.goalTransfer?{goalTransfer:true}:{})}]:[],categoryId:r.edit?.classification?.category??undefined};
+ return {id:r.id,accountId:r.accountId,date:r.budgetDate??r.date??'',label:r.label,amountCents:r.cents,source:'bank',status:'pending',pocketAssignments:p&&r.cents<0?[{pocketId:p,amountCents:-r.cents,...(r.edit?.classification?.goalTransfer?{goalTransfer:true}:{}),...(r.edit?.classification?.retroactiveDue?{retroactiveDue:r.edit.classification.retroactiveDue}:{})}]:[],categoryId:r.edit?.classification?.category??undefined};
 }
 function readDay(at:string|null){return at?new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Paris'}).format(new Date(at)):'';}
 function budgetDate(row:PendingRow,observed:string){return row.date&&row.date<=observed?row.date:observed;}
@@ -89,9 +89,9 @@ function classifyPending(d:AlfredData,display:PendingDisplay){
  const p=c?.pocketId!==undefined?d.pockets?.find(p=>p.id===c.pocketId&&p.accountId===base.accountId&&!p.archivedAt):undefined;
  let tx:Transaction={...base,pocketAssignments:[]},rule=c?.budgetRule??undefined,review=false;
  if(c?.pocketId!==undefined){
-  if(p&&base.amountCents<0&&a?.type!=='bank_savings'&&a?.type!=='regulated_savings'&&(p.budgetFrequency!=='goal'||c.goalTransfer))tx.pocketAssignments=[{pocketId:p.id,amountCents:-base.amountCents,...(p.budgetFrequency==='goal'?{goalTransfer:true}:{})}];
+  if(p&&base.amountCents<0&&a?.type!=='bank_savings'&&a?.type!=='regulated_savings'&&(p.budgetFrequency!=='goal'||c.goalTransfer))tx.pocketAssignments=[{pocketId:p.id,amountCents:-base.amountCents,...(p.budgetFrequency==='goal'?{goalTransfer:true}:{}),...(c.retroactiveDue?{retroactiveDue:c.retroactiveDue}:{})}];
  }else if(!c&&base.amountCents<0&&a?.type==='checking'&&tx.date>=a.openingDate){
-  const matches=pocketMatches({accountId:base.accountId,label:base.label,categoryId:''},d.pockets??[]),p=matches.length===1?matches[0]!.pocket:undefined;
+  const matches=pocketMatches({accountId:base.accountId,label:base.label,categoryId:'',date:base.date},d.pockets??[]),p=matches.length===1?matches[0]!.pocket:undefined;
   if(p)tx.pocketAssignments=[{pocketId:p.id,amountCents:-base.amountCents,...(p.budgetFrequency==='goal'?{goalTransfer:true}:{})}];
   const projected={...tx,status:'booked' as const},input={...d,bankMetadata:Object.assign(Object.create(d.bankMetadata??null),{[tx.id]:display.metadata})};
   const m=automaticMatcher(input,projected,d.pendingMatchers??[],matches.length>1);
@@ -207,5 +207,5 @@ export function operationData(d:AlfredData,day:string,includeIgnored=false,proje
  return {...d,transactions:[...p.booked.filter(t=>t.status!=='pending'),...pending.map(pendingTransaction)],bankMetadata:metadata};
 }
 export function pendingClassification(row:PendingDisplay,next:Transaction,rule:BudgetRule|null|undefined):PendingClassification{
- return {pocketId:next.pocketAssignments[0]?.pocketId??null,budgetRule:rule??null,category:next.categoryId??null,goalTransfer:!!next.pocketAssignments[0]?.goalTransfer,...(row.edit?.classification?.cycle?{cycle:row.edit.classification.cycle}:{})};
+ return {pocketId:next.pocketAssignments[0]?.pocketId??null,budgetRule:rule??null,category:next.categoryId??null,goalTransfer:!!next.pocketAssignments[0]?.goalTransfer,...(next.pocketAssignments[0]?.retroactiveDue?{retroactiveDue:next.pocketAssignments[0].retroactiveDue}:{}),...(row.edit?.classification?.cycle?{cycle:row.edit.classification.cycle}:{})};
 }

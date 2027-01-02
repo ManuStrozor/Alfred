@@ -94,7 +94,7 @@ test('actual screen route callbacks restore originating tab and account; Menu re
  const j=read('JalonDeux.tsx'),code=ts.transpileModule(j.slice(j.indexOf('  const showRoute='),j.indexOf('  useEffect(()=>{const sub=BackHandler')), {compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText;
  const primaryIds=['home','pockets','forecast'];
  for(const origin of primaryIds){
-  let section=origin,selected='account-A',closed=0,revealed=0,backdropResets=0,motion={epoch:0,direction:0};const route={current:{section,selected}},stack={current:[]},scroll={current:{scrollTo:opts=>assert.deepEqual(opts,{y:0,animated:false})}},navigationVisibility={reveal:()=>revealed++},titleBackdrop={reset:()=>backdropResets++};
+  let section=origin,selected='account-A',closed=0,revealed=0,backdropResets=0,motion={epoch:0,direction:0};const route={current:{section,selected}},stack={current:[]},scroll={current:{scrollTo:()=>assert.fail('scroll reset before destination commit')}},navigationVisibility={reveal:()=>revealed++},titleBackdrop={reset:()=>backdropResets++};
   const get=()=>new Function('route','stack','primaryIds','navigationVisibility','titleBackdrop','setSection','setSelected','setAccountSheetId','setReminderEditor','setPageMotion','scroll','routeChange',code+'\nreturn {navigate,tabTo,back,showRoute};')(route,stack,primaryIds,navigationVisibility,titleBackdrop,v=>section=v,v=>selected=v,v=>{assert.equal(v,null);closed++},v=>assert.equal(v,null),fn=>motion=fn(motion),scroll,routeChange);
   const actions=get();actions.navigate('menu');assert.deepEqual(stack.current,[{section:origin,selected:'account-A'}]);assert.equal(section,'menu');assert.equal(motion.direction,1);
   actions.navigate('settings','account-B');assert.equal(section,'settings');assert.equal(selected,'account-B');
@@ -104,10 +104,25 @@ test('actual screen route callbacks restore originating tab and account; Menu re
   actions.tabTo('forecast');assert.equal(section,'forecast');assert.equal(stack.current.length,0);if(origin!=='forecast')assert.equal(motion.direction,1);
   actions.tabTo('pockets');assert.equal(section,'pockets');assert.equal(motion.direction,-1);
   actions.navigate('operations',null);actions.navigate('menu');assert.equal(section,'menu');actions.back();assert.equal(section,'operations');assert.equal(selected,null);actions.back();assert.equal(section,'pockets');
-  actions.showRoute({kind:'widget',section:'home',scope:undefined});assert.equal(section,'home');assert.equal(selected,undefined);assert.equal(stack.current.length,0);assert.equal(revealed,closed);assert.equal(backdropResets,closed);
+  actions.showRoute({kind:'widget',section:'home',scope:undefined});assert.equal(section,'home');assert.equal(selected,undefined);assert.equal(stack.current.length,0);
+  const epoch=motion.epoch;actions.tabTo('home');assert.equal(section,'home');assert.equal(motion.direction,0);assert.equal(motion.epoch,epoch+1); // explicit same-section reset, no motion
+  assert.equal(revealed,closed);assert.equal(backdropResets,closed);assert.equal(motion.epoch,closed);
  }
  assert.match(j,/<PageTopBar title=\{section==='home'\?monthLabel:currentTitle\}/);assert.match(j,/onBack=\{isPrimary\?undefined:back\} onMenu=\{section==='menu'\?undefined:\(\)=>navigate\('menu'\)\}/);
  assert.match(j,/if\(keyboardOpen\|\|route.current.section==='home'&&!stack.current.length\)return false;back\(\);return true/);assert.match(j,/hidden=\{keyboardOpen\}/);assert.match(j,/if\(route.current.section!==section\)return;route.current=\{...route.current,selected:id\};setSelected\(id\)/);
+});
+test('persistent screen scroller resets once in the destination layout commit, even for an inert route or reduced/keyboard motion',()=>{
+ const j=read('JalonDeux.tsx'),start=j.indexOf('  useLayoutEffect(()=>{if(pageMotion.epoch>0)');assert.ok(start>=0);
+ const source=j.slice(start,j.indexOf('\n',start)),scrollCalls=[];
+ const scroll={current:{scrollTo:opts=>scrollCalls.push(opts)}};let dependencies,queued;
+ const run=new Function('useLayoutEffect','pageMotion','scroll','keyboardOpen','reduceNavigationMotion',source);
+ const render=(motion,keyboard=false,reduced=false)=>run((fn,deps)=>{if(!dependencies||deps.some((v,i)=>v!==dependencies[i])){dependencies=deps;queued=fn}},motion,scroll,keyboard,reduced);
+ const commit=()=>{const fn=queued;queued=undefined;fn?.()};
+ render({epoch:0,direction:0});commit();assert.equal(scrollCalls.length,0);
+ render({epoch:1,direction:1});assert.equal(scrollCalls.length,0);commit();assert.deepEqual(scrollCalls,[{y:0,animated:false}]);
+ render({epoch:1,direction:1},true);commit();assert.equal(scrollCalls.length,1); // keyboard open alone is not navigation
+ render({epoch:2,direction:0},true,true);commit();assert.equal(scrollCalls.length,2);
+ render({epoch:3,direction:-1},false,true);commit();assert.equal(scrollCalls.length,3);assert.ok(scrollCalls.every(o=>o.y===0&&!o.animated));
 });
 test('route state preserves undefined account exactly, caps history without losing origin, and repeated Menu never nests',()=>{
  const primary=['home','pockets','forecast'];let state={current:{section:'forecast',selected:undefined},stack:[],direction:0};const run=action=>state=routeChange(state.current,state.stack,action,primary,'home','menu');

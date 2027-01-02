@@ -1,8 +1,8 @@
 import {budgetPrefs} from './dailyBudget.ts';
-import {createBudgetProjection} from './bankPending.ts';
+import {createBudgetProjection,type BudgetProjection} from './bankPending.ts';
 import type { BudgetFrequency, Pocket, Transaction } from '../domain/types.ts';
 import {validSymbol,validColor} from '../design/pocketAppearance.ts';
-import {configureCommitment,nextCommitmentDue,historicalPocket,validateCommitment,protectSettledCommitment} from './commitments.ts';
+import {configureCommitment,nextCommitmentDue,historicalPocket,validateCommitment,protectSettledCommitment,explicitRetroactiveDue} from './commitments.ts';
 import {protectedFuture,annualCredits,fundNewAnnual} from './provisions.ts';
 import { validRule } from '../domain/calendar.ts';
 import { normalizeMerchant, pocketMatches } from '../domain/pockets.ts';
@@ -22,6 +22,19 @@ export function suggestions(name:string):string[] {
 export { envelopeFigures } from './monthly.ts';
 import { envelopeFigures } from './monthly.ts';
 export type EnvelopeForm={id:string;name:string;budget:number;frequency:BudgetFrequency;words:string[];calendarRule?:string;icon?:string;color?:string;commitment?:Pocket["commitment"]|null};
+/** Shared by the pocket editor and MCP local review. Preparing an
+ * échéancier is a pure validation step, including provisioned/paid dates;
+ * the repository repeats it using fresh local data before persisting. */
+export function prepareEnvelopeCommitment(d:AlfredData,old:Pocket|undefined,request:Pocket['commitment']|null|undefined,day:string,project:BudgetProjection){
+  if(request)validateCommitment(request);
+  const priorContract=old?.commitment,committed=priorContract&&d.renewals?.some(e=>(e.provisionedOn??e.day)>=(priorContract.since??priorContract.firstDue)&&e.annual?.some(a=>a.id===old?.id&&a.amount>0));
+  if(committed&&(request===null||request&&(request.firstDue!==priorContract.firstDue||request.frequency!==priorContract.frequency||request.interval!==priorContract.interval)))throw Error('Des provisions sont déjà enregistrées. Conserve la cadence et indique une date de fin.');
+  const first=old&&!old.commitment&&request?.frequency==='yearly'?nextCommitmentDue(request,day):null;
+  const carry=old&&first&&old.budgetFrequency==='yearly'?Math.max(0,Math.max(0,envelopeFigures(d,old,day,project).left)+protectedFuture(d,old,day,project)-annualCredits(d,old,day,first.date)):0;
+  const commitment=configureCommitment(old,request,day,carry);
+  if(old?.commitment&&request!==undefined)protectSettledCommitment(d,old,commitment,day,project);
+  return commitment;
+}
 export async function saveEnvelope(r:AlfredRepository,accountId:string,form:EnvelopeForm,day:string,isNew:boolean,preferencesJson?:string) {
   if(!form.name.trim()||!form.id||assertCents(form.budget)<0||!Object.hasOwn(rhythm,form.frequency))throw Error('Vérifie le nom, le budget et la fréquence.');
   if(form.calendarRule!==undefined&&!validRule(form.calendarRule,form.frequency))throw Error('Choisis un jour de renouvellement valide.');
@@ -30,14 +43,8 @@ export async function saveEnvelope(r:AlfredRepository,accountId:string,form:Enve
   const d=await r.loadAll(),schedule=budgetPrefs(await r.getPreferencesJson()).paydaySchedule,project=createBudgetProjection(d,day,{schedule}),view=reservationView(d,accountId,day,schedule,project),old=view.pockets.find(p=>p.id===form.id);
   if(!isNew&&!old)throw Error('Pochette introuvable sur ce compte.');
   if(form.frequency==='goal'||old?.budgetFrequency==='goal')throw Error('Utilise le formulaire objectif.');
-  if(form.commitment)validateCommitment(form.commitment);
-  const priorContract=old?.commitment,committed=priorContract&&d.renewals?.some(e=>(e.provisionedOn??e.day)>=(priorContract.since??priorContract.firstDue)&&e.annual?.some(a=>a.id===old?.id&&a.amount>0));
-  if(committed&&(form.commitment===null||form.commitment&&(form.commitment.firstDue!==priorContract.firstDue||form.commitment.frequency!==priorContract.frequency||form.commitment.interval!==priorContract.interval)))throw Error('Des provisions sont déjà enregistrées. Conserve la cadence et indique une date de fin.');
-  const first=old&&!old.commitment&&form.commitment?.frequency==='yearly'?nextCommitmentDue(form.commitment,day):null;
-  const carry=old&&first&&old.budgetFrequency==='yearly'?Math.max(0,Math.max(0,envelopeFigures(d,old,day,project).left)+protectedFuture(d,old,day,project)-annualCredits(d,old,day,first.date)):0;
+  const commitment=prepareEnvelopeCommitment(d,old,form.commitment,day,project);
   if(old?.commitment&&form.commitment===undefined&&form.budget!==old.budgetCents)throw Error('Modifie les tarifs datés de cet engagement.');
-  const commitment=configureCommitment(old,form.commitment,day,carry);
-  if(old?.commitment&&form.commitment!==undefined)protectSettledCommitment(d,old,commitment,day,project);
   const restored=old?.commitment&&!commitment?historicalPocket(old):undefined;
   const p:Pocket={...(old??{id:form.id,color:'#146047'}),accountId,name:form.name.trim(),budgetFrequency:commitment?.frequency??restored?.budgetFrequency??form.frequency,budgetCents:commitment?(old?.budgetCents??form.budget):restored?.budgetCents??form.budget,commitment,
     ...(form.icon!==undefined?{icon:form.icon}:{}),...(form.color!==undefined?{color:form.color}:{}),
@@ -58,14 +65,14 @@ export async function saveEnvelope(r:AlfredRepository,accountId:string,form:Enve
   await r.saveEnvelope(p,isNew,adjustment,day,preferencesJson);
 }
 export type Choice=string|null|'auto';
-export function resolveEnvelope(pockets:Pocket[],accountId:string,label:string,category:string,choice:Choice){
-  const matches=pocketMatches({accountId,label,categoryId:category},pockets);
+export function resolveEnvelope(pockets:Pocket[],accountId:string,label:string,category:string,choice:Choice,date?:string){
+  const matches=pocketMatches({accountId,label,categoryId:category,date},pockets);
   const ambiguous=choice==='auto'&&matches.length>1;
   return {matches,ambiguous,id:choice==='auto'?(matches.length===1?matches[0]!.pocket.id:null):choice};
 }
 export async function recordMatched(r:AlfredRepository,accountId:string,label:string,category:string,amount:number,day:string,id:string,choice:Choice){
   const d=await r.loadAll(), view=reservationView(d,accountId,day);
-  const result=resolveEnvelope(view.pockets,accountId,label,category,choice);
+  const result=resolveEnvelope(view.pockets,accountId,label,category,choice,day);
   if(result.ambiguous)throw Error('Plusieurs pochettes correspondent : choisis-en une ou laisse la dépense sans pochette.');
   await recordExpense(r,accountId,result.id,amount,label,day,id,category);
 }
@@ -75,10 +82,11 @@ export async function reassign(r:AlfredRepository,accountId:string,txId:string,p
   if(tx&&d.bankHistoryOnlyIds?.includes(tx.id))throw Error('Historique personnalisé : synchronise le compte avant de modifier le budget.');
   if(tx?.source==='bank'&&tx.date<(d.accounts.find(a=>a.id===accountId)?.openingDate??tx.date))throw Error('Historique antérieur au suivi : la pochette actuelle ne doit pas être débitée.');
   if(!tx||tx.pocketAssignments.length>1|| (pocketId!==null&&!view.pockets.some(p=>p.id===pocketId)))throw Error('Ce paiement ne peut pas être reclassé ici.');
-  if((tx.pocketAssignments[0]?.pocketId??null)===pocketId)return;
   const dest=view.pockets.find(p=>p.id===pocketId);
+  const project=createBudgetProjection(d,day,{schedule:budgetPrefs(await r.getPreferencesJson()).paydaySchedule}),retroactiveDue=dest&&explicitRetroactiveDue(d,dest,tx,day,project);
+  if((tx.pocketAssignments[0]?.pocketId??null)===pocketId&&(!retroactiveDue||tx.pocketAssignments[0]?.retroactiveDue===retroactiveDue))return;
   const part=dest?.budgetFrequency==='goal'?Math.min(-tx.amountCents,Math.max(0,envelopeFigures(d,dest,day).left)):-tx.amountCents;
-  const next:Transaction={...tx,pocketAssignments:pocketId&&part>0?[{pocketId,amountCents:part}]:[]};
+  const next:Transaction={...tx,pocketAssignments:pocketId&&part>0?[{pocketId,amountCents:part,...(retroactiveDue?{retroactiveDue}:{})}]:[]};
   if(JSON.stringify(tx.pocketAssignments)===JSON.stringify(next.pocketAssignments))return;
   euroPortfolio({...d,transactions:d.transactions.map(t=>t.id===txId?next:t)},day);
   await r.updateTransaction(next);

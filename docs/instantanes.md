@@ -1,6 +1,6 @@
 # Instantanés enrichis — contrat 0.16.5
 
-**Candidat en développement.** La mise en service est distincte : MCP d'abord, puis APK signée ; pas de mise à jour des autres services sans nécessité. Les anciennes publications restent lisibles et les demandes encore actives reconstructibles avec leur contrat exact. Le téléphone demande une validation de partage du nouveau format avant tout nouvel envoi automatique ; pas de nouvel appairage.
+**Candidat en développement.** La mise en service est distincte : MCP d'abord, puis APK signée ; pas de mise à jour des autres services sans nécessité. Les anciennes publications restent lisibles. Les demandes encore actives ne sont acceptées que si leur document et leur preuve correspondent exactement à la publication. Le téléphone demande une validation de partage du nouveau format avant tout nouvel envoi automatique ; pas de nouvel appairage.
 
 ## Données et limites
 
@@ -19,6 +19,12 @@ Le schéma 2 conserve les mêmes outils et données de base. Le champ facultatif
 
 Le périmètre de comptes, d'historique et d'épargne est respecté. Les mots-clés ne sont transmis que lorsque les libellés sont autorisés, après suppression ou masquage des identifiants ; maximum 32, nombre total indiqué. Les noms de commerçants, catégories personnalisées et mots-clés ne sont pas transmis en mode masqué. Aucun identifiant local brut, mandat, IBAN, numéro de carte, texte brut bancaire, jeton, log ou préférence visuelle. Aucun pourcentage ou ratio dérivable du calcul existant. Les rappels sont des paramètres et dates ; aucun historique de notifications Android.
 
-La preuve locale reste le document publié exact et l'état financier complet hachés localement ; les métadonnées de rappel réellement publiées permettent de reconstruire le document même après un changement de permission. Une demande héritée conserve le format antérieur. Les anciennes commandes, reçus, restrictions de modification, chiffrement et révocation ne changent pas.
+La preuve locale reste le document publié exact et l'état financier complet hachés localement ; les métadonnées de rappel réellement publiées permettent de reconstruire le document même après un changement de permission. Une demande héritée conserve le format antérieur ; un écart de contenu, même à état local identique, la rend incompatible. Les anciennes commandes, reçus, restrictions de modification, chiffrement et révocation ne changent pas.
 
 Au premier plan seulement, après une lecture locale réussie et dans le périmètre approuvé, la republication identique peut être confirmée à nouveau après 30 minutes ; la date du solde bancaire reste celle de l'observation. Aucun import bancaire ou réveil en arrière-plan n'est ajouté. Un changement du format nécessite une revue explicite, et les demandes actives ne sont pas écrasées automatiquement. Une date de partage ne change que sur confirmation distante.
+
+## Révision 0.16.6
+
+La publication compatible `pocket_schedule_v1` conserve la vérification stricte des preuves antérieures et rend disponible le budget local calculé à la date de référence même après changement de jour, si un solde fiable est connu. Pas de valeur bancaire inventée : observer distinctement date de calcul, observation et date de valeur bancaire inconnue (`null`) ; les liquidités de nature OTHR ne sont exploitables que si leur inclusion a été explicitement confirmée. Un solde ancien est signalé, une référence absente, invalide ou future reste indisponible. Voir [propositions d’échéancier](chatgpt.md#0166--proposition-déchéancier).
+
+**Limite de compatibilité 0.16.5 → 0.16.6 :** un ancien instantané pouvait rapprocher automatiquement une opération en attente antérieure à l’activation d’une pochette. La correction rétroactive supprime cette association automatique ambiguë. La reconstitution du document ancien peut donc différer malgré un état local identique ; la preuve combinée (document et état, pas seulement état) refuse alors tout ancien ordre avec demande de republier le budget. Cette limitation est volontaire : aucune ancienne association incertaine ni commande devenue incompatible n’est réactivée pour contourner la vérification.

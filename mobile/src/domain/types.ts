@@ -129,6 +129,7 @@ export interface PocketAssignment {
   pocketId: string;
   amountCents: Cents; // positif, part de la dépense imputée à la pochette
   goalTransfer?: boolean; // transfert d’épargne confirmé et associé, distinct des anciennes dépenses
+  retroactiveDue?: CivilDate; // première échéance explicitement rapprochée malgré une date antérieure à l’activation
 }
 
 export interface Transaction {
@@ -262,6 +263,7 @@ export function validateTransaction(tx: Transaction): Transaction {
     }
     return tx;
   }
+  for(const p of tx.pocketAssignments)if(p.retroactiveDue!==undefined)assertCivilDate(p.retroactiveDue,'échéance rapprochée');
   const assigned = tx.pocketAssignments.reduce((s, p) => s + p.amountCents, 0);
   if (assigned < 0 || assigned > Math.abs(tx.amountCents)) {
     throw new Error('Affectations aux pochettes supérieures au montant de la transaction.');

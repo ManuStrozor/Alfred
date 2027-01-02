@@ -85,7 +85,7 @@ test('old pocket migration additive v12, historical budget/status preserved and 
   db.prepare("INSERT INTO pockets(id,name,color,account_id,budget_frequency,budget_cents,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)").run('contract','Ancien','#146047','a','monthly',20000,day,day);
   db.prepare("INSERT INTO pocket_allocations(id,pocket_id,date,amount_cents,source,created_at,updated_at) VALUES(?,?,?,?,?,?,?)").run('old','contract','2026-12-01',20000,'manual',day,day);
   const r=new SqliteAlfredRepository(io(db)),before=await r.loadAll();await r.migrate();
-  const after=await r.loadAll();assert.deepEqual(after,before);assert.equal(db.prepare('PRAGMA user_version').get().user_version,13);
+  const after=await r.loadAll();assert.deepEqual(after,before);assert.equal(db.prepare('PRAGMA user_version').get().user_version,MIGRATIONS.at(-1).version);
   const c=commitment({firstDue:'2027-02-15'});
   await saveEnvelope(r,'a',form(c,{budget:20000}),day,false);
   let d=await r.loadAll();assert.equal(envelopeFigures(d,d.pockets[0],'2026-12-31').left,20000);

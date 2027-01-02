@@ -42,7 +42,7 @@ export function matchingCandidates(d:AlfredData,t:Transaction,rules:OperationMat
    (r.criterion==='mandate'?mandate===r.value||!mandate&&label===normalizedMerchant(r.label):label===r.value));
 }
 export function matcherApplicable(d:AlfredData,t:Transaction,r:OperationMatcher){
- return validMatcher(r)&&r.accountId===t.accountId&&(r.pocketId===null||d.pockets.some(p=>p.id===r.pocketId&&p.accountId===t.accountId&&!p.archivedAt));
+ return validMatcher(r)&&r.accountId===t.accountId&&(r.pocketId===null||d.pockets.some(p=>p.id===r.pocketId&&p.accountId===t.accountId&&!p.archivedAt&&(!p.commitment||t.date>=(p.commitment.since??p.commitment.rates[0]!.from))));
 }
 /** Only an unambiguous exact match is automatic. Missing mandate evidence on a
  * mandate rule, overlaps and conflicts with existing pocket matching require review. */

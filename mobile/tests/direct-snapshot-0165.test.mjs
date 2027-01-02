@@ -81,3 +81,18 @@ test('Native reusable-publication function executes boundary and state-transitio
   assert.equal(result.status,0,result.stderr+result.stdout);
  }finally{rmSync(dir,{recursive:true,force:true});}
 });
+
+
+test('Native enforces 0.16.6 proposal capability only after explicit new sharing and reconstructs the exact published revision',()=>{
+ const cap=between('private static int publicationCapabilityRevision(', 'private static boolean reusablePublication(');
+ assert.match(cap,/!snapshot.has\("capabilities"\)\)return 0/);
+ assert.match(cap,/c.length\(\)==1&&BATCH_CLASSIFICATION.equals\(c.get\(0\)\)\)return 1/);
+ assert.match(cap,/c.length\(\)==2&&BATCH_CLASSIFICATION.equals\(c.get\(0\)\)&&POCKET_SCHEDULE.equals\(c.get\(1\)\)&&snapshot.has\("enrichissement"\)\)return 2/);
+ const auto=between('@ReactMethod public void publishAutomatic(', 'private long publishRichContent(');
+ assert.match(auto,/if\(\(publicationCapabilityRevision\(snapshot\)==2\)!=data.optBoolean\("rich_schedule_capable",false\)\)\{\s*setSharingState\(target,"review",true\);promise.resolve\(false\);return;/);
+ const publish=between('private long publishRichContent(', 'private JSONObject completedReceipt(');
+ assert.ok(publish.indexOf('publicationCapabilityRevision(snapshot)')<publish.indexOf('request(data,"publish"'));
+ assert.match(publish,/boolean batch=capabilities>=1;[\s\S]*put\("rich_schedule_capable",capabilities==2\)/);
+ const read=between('@ReactMethod public void readCommand(', '@ReactMethod public void validateCommand(');
+ assert.match(read,/if\(data.optBoolean\("rich_schedule_capable",false\)\)context.put\("revision",2\)/);
+});

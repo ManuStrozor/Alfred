@@ -29,6 +29,11 @@ public final class AlfredSheetManager extends ReactViewManager {
   @Override public ReactViewGroup createViewInstance(ThemedReactContext c){return new Surface(c);}
   @ReactProp(name="sheetEnabled",defaultBoolean=true)
   public void setSheetEnabled(ReactViewGroup v,boolean enabled){((Surface)v).setEnabledForSheet(enabled);}
+  @ReactProp(name="sheetPreparing",defaultBoolean=false)
+  public void setSheetPreparing(ReactViewGroup v,boolean preparing){((Surface)v).setPreparing(preparing);}
+  /** Custom scroll bodies own their gestures; only the full-width top strip may dismiss. */
+  @ReactProp(name="sheetHandleHeight",defaultFloat=0f)
+  public void setSheetHandleHeight(ReactViewGroup v,float height){((Surface)v).handleHeightDp=Math.max(0f,height);}
   @ReactProp(name="sheetEpoch",defaultInt=0)
   public void setSheetEpoch(ReactViewGroup v,int epoch){((Surface)v).setEpoch(epoch);}
   @ReactProp(name="sheetReduceMotion",defaultBoolean=false)
@@ -49,12 +54,19 @@ public final class AlfredSheetManager extends ReactViewManager {
   private static final class Surface extends ReactViewGroup{
     private final ThemedReactContext context;
     private final SheetGesture gesture=new SheetGesture();
-    private float startX,startY;
-    private boolean enabled=true,waiting=false,reduceMotion=false;
-    private int epoch;
+    private float startX,startY,handleHeightDp;
+    private boolean enabled=true,waiting=false,preparing=false,reduceMotion=false;
+    private int epoch,waitGeneration;
     private VelocityTracker velocity;
     Surface(ThemedReactContext c){super(c);context=c;}
     void setEnabledForSheet(boolean value){enabled=value;if(!value){gesture.cancel();waiting=false;settle(false);}}
+    void setPreparing(boolean value){
+      if(preparing==value)return;preparing=value;
+      if(value)waitGeneration++;else if(waiting)waitForClose(230);
+    }
+    private void waitForClose(int delay){
+      int token=++waitGeneration;postDelayed(()->{if(token==waitGeneration&&waiting&&!preparing){waiting=false;settle(true);}},delay);
+    }
     void setEpoch(int value){if(epoch!=value){epoch=value;waiting=false;gesture.cancel();settle(false);}}
     private void settle(boolean animate){
       animate().cancel();if(animate&&!reduceMotion)animate().translationY(0).setDuration(140).start();else setTranslationY(0);
@@ -81,6 +93,10 @@ public final class AlfredSheetManager extends ReactViewManager {
       }}
       return true;
     }
+    private boolean eligibleStart(float x,float y,float density){
+      if(handleHeightDp>0){int[] origin=new int[2];getLocationOnScreen(origin);return hit(this,x,y)&&SheetGesture.insideHandle((y-origin[1])/density,handleHeightDp);}
+      return eligibleAt(this,x,y);
+    }
     private boolean emit(){
       EventDispatcher dispatcher=UIManagerHelper.getEventDispatcherForReactTag(context,getId());if(dispatcher==null)return false;
       dispatcher.dispatchEvent(new Release(UIManagerHelper.getSurfaceId(this),getId(),epoch));return true;
@@ -89,12 +105,12 @@ public final class AlfredSheetManager extends ReactViewManager {
       final int action=e.getActionMasked();final float density=getResources().getDisplayMetrics().density;
       if(action==MotionEvent.ACTION_DOWN){
         freeVelocity();velocity=VelocityTracker.obtain();startX=e.getRawX();startY=e.getRawY();
-        gesture.down(enabled&&!waiting&&eligibleAt(this,startX,startY));
+        gesture.down(enabled&&!waiting&&!preparing&&eligibleStart(startX,startY,density));
       }
       if(velocity!=null)velocity.addMovement(e);
       final float dx=(e.getRawX()-startX)/density,dy=(e.getRawY()-startY)/density;
       if(action==MotionEvent.ACTION_MOVE){
-        boolean captured=gesture.captured();SheetGesture.State next=gesture.move(dx,dy,e.getPointerCount(),enabled&&!waiting);
+        boolean captured=gesture.captured();SheetGesture.State next=gesture.move(dx,dy,e.getPointerCount(),enabled&&!waiting&&!preparing);
         if(next==SheetGesture.State.DRAGGING&&!captured){
           MotionEvent cancel=MotionEvent.obtain(e);cancel.setAction(MotionEvent.ACTION_CANCEL);super.dispatchTouchEvent(cancel);cancel.recycle();
           NativeGestureUtil.notifyNativeGestureStarted(this,e);
@@ -104,11 +120,11 @@ public final class AlfredSheetManager extends ReactViewManager {
       else if(gesture.captured()){
         if(action==MotionEvent.ACTION_UP){
           if(velocity!=null)velocity.computeCurrentVelocity(1000);
-          boolean armed=gesture.release(dy,velocity==null?0:velocity.getYVelocity()/density,enabled&&!waiting);
+          boolean armed=gesture.release(dy,velocity==null?0:velocity.getYVelocity()/density,enabled&&!waiting&&!preparing);
           if(armed){waiting=true;if(!emit()){waiting=false;settle(true);}else{
             // The parent animates out. If a stale/blocked event cannot close,
             // return the native content instead of leaving it translated.
-            postDelayed(()->{if(waiting){waiting=false;settle(true);}},450);
+            waitForClose(450);
           }}else settle(true);
           freeVelocity();NativeGestureUtil.notifyNativeGestureEnded(this,e);
         }else if(action==MotionEvent.ACTION_CANCEL){gesture.reset();settle(true);freeVelocity();NativeGestureUtil.notifyNativeGestureEnded(this,e);}
@@ -117,7 +133,7 @@ public final class AlfredSheetManager extends ReactViewManager {
       if(action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_CANCEL){gesture.reset();freeVelocity();}
       boolean handled=super.dispatchTouchEvent(e);
       // A plain handle has no Pressable. Still claim the native touch stream.
-      return handled||(action==MotionEvent.ACTION_DOWN&&enabled&&!waiting&&eligibleAt(this,startX,startY));
+      return handled||(action==MotionEvent.ACTION_DOWN&&enabled&&!waiting&&!preparing&&eligibleStart(startX,startY,density));
     }
     @Override protected void onDetachedFromWindow(){waiting=false;gesture.reset();settle(false);freeVelocity();super.onDetachedFromWindow();}
   }

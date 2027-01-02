@@ -88,10 +88,10 @@ export class SqliteAlfredRepository implements AlfredRepository {
       rulesByAccount.set(rule.accountId, list);
     }
 
-    const assignmentsByTx = new Map<string, { pocketId: string; amountCents: number; goalTransfer?:boolean }[]>();
+    const assignmentsByTx = new Map<string, { pocketId: string; amountCents: number; goalTransfer?:boolean; retroactiveDue?:string }[]>();
     for (const a of assignments) {
       const list = assignmentsByTx.get(String(a.transaction_id)) ?? [];
-      list.push({ pocketId: String(a.pocket_id), amountCents: Number(a.amount_cents), ...(Number(a.goal_transfer)===1?{goalTransfer:true}:{}) });
+      list.push({ pocketId: String(a.pocket_id), amountCents: Number(a.amount_cents), ...(Number(a.goal_transfer)===1?{goalTransfer:true}:{}), ...(typeof a.retroactive_due==='string'?{retroactiveDue:a.retroactive_due}:{}) });
       assignmentsByTx.set(String(a.transaction_id), list);
     }
 
@@ -258,8 +258,8 @@ export class SqliteAlfredRepository implements AlfredRepository {
     );
     for (const a of tx.pocketAssignments) {
       await this.db.runAsync(
-        'INSERT INTO pocket_assignments (transaction_id,pocket_id,amount_cents,goal_transfer) VALUES (?,?,?,?)',
-        [tx.id, a.pocketId, a.amountCents,a.goalTransfer?1:0],
+        'INSERT INTO pocket_assignments (transaction_id,pocket_id,amount_cents,goal_transfer,retroactive_due) VALUES (?,?,?,?,?)',
+        [tx.id, a.pocketId, a.amountCents,a.goalTransfer?1:0,opt(a.retroactiveDue)],
       );
     }
   }
@@ -490,8 +490,8 @@ export class SqliteAlfredRepository implements AlfredRepository {
       );
       for (const a of tx.pocketAssignments) {
         await this.db.runAsync(
-          'INSERT INTO pocket_assignments (transaction_id,pocket_id,amount_cents,goal_transfer) VALUES (?,?,?,?)',
-          [tx.id, a.pocketId, a.amountCents,a.goalTransfer?1:0],
+          'INSERT INTO pocket_assignments (transaction_id,pocket_id,amount_cents,goal_transfer,retroactive_due) VALUES (?,?,?,?,?)',
+          [tx.id, a.pocketId, a.amountCents,a.goalTransfer?1:0,opt(a.retroactiveDue)],
         );
       }
     });

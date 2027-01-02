@@ -20,13 +20,14 @@ let present:((message:Message)=>void)|undefined;
 export function showAlfredMessage(title:string,message:string,choices:Choice[]=[{text:'Fermer',style:'cancel'}]){
  present?.({title,message,choices});
 }
-type SheetProps={title?:string;editableTitle?:{value:string;set:(v:string)=>void;placeholder:string};children:ReactNode;close:()=>void;dismissible?:boolean};
+type SheetProps={title?:string;editableTitle?:{value:string;set:(v:string)=>void;placeholder:string};children:ReactNode;close:()=>void;dismissible?:boolean;beforeDismiss?:()=>boolean|Promise<boolean>;fixedContent?:ReactNode;ownScroll?:boolean};
 type SheetEntry=SheetProps&{id:number};
 let nextSheetId=0;
 const sheetStore=()=>createSheetStack<SheetEntry>();
 const SheetContext=createContext<ReturnType<typeof sheetStore>|null>(null);
 /** One native modal; prior layers retain their mounted drafts when a message or
- * confirmation covers them. The controller never commits on dismissal. */
+ * confirmation covers them. Standard dismissal does not commit a form;
+ * an explicit beforeDismiss gate is reserved for save-on-close workflows. */
 export function AlfredSheets({children,onVisibilityChange}:{children:ReactNode;onVisibilityChange?:(visible:boolean)=>void}){
  const store=useRef<ReturnType<typeof sheetStore>|null>(null);if(!store.current)store.current=sheetStore();
  return <SheetContext.Provider value={store.current}>{children}<SheetOutlet store={store.current} onVisibilityChange={onVisibilityChange}/></SheetContext.Provider>;
@@ -62,9 +63,10 @@ function SheetDialog({entries,topId,store,dismiss}:{entries:readonly SheetEntry[
   </ImeViewportSurface>
  </Modal>;
 }
-function SheetLayer({title,editableTitle,children,close,dismissible=true,active,isTop,dismiss,viewport}:SheetProps&{active:boolean;isTop:()=>boolean;dismiss:React.RefObject<(()=>void)|null>;viewport:ReturnType<typeof sheetViewport>}){
+function SheetLayer({title,editableTitle,children,close,dismissible=true,beforeDismiss,fixedContent,ownScroll=false,active,isTop,dismiss,viewport}:SheetProps&{active:boolean;isTop:()=>boolean;dismiss:React.RefObject<(()=>void)|null>;viewport:ReturnType<typeof sheetViewport>}){
  const {reduceMotion}=usePresentation(),insets=useSafeAreaInsets(),{height}=useWindowDimensions(),offscreen=sheetOffscreenDistance(Math.max(height,Dimensions.get('screen').height)),offset=useRef(new Animated.Value(offscreen)).current;
- const latest=useRef({close,dismissible,reduceMotion,isTop,offscreen});latest.current={close,dismissible,reduceMotion,isTop,offscreen};
+ const [preparing,setPreparing]=useState(false);
+ const latest=useRef({close,dismissible,beforeDismiss,reduceMotion,isTop,offscreen});latest.current={close,dismissible,beforeDismiss,reduceMotion,isTop,offscreen};
  const motionRef=useRef<ReturnType<typeof createSheetMotion>|null>(null);
  if(!motionRef.current)motionRef.current=createSheetMotion({
   stop:()=>offset.stopAnimation(),
@@ -76,7 +78,11 @@ function SheetLayer({title,editableTitle,children,close,dismissible=true,active,
     :Animated.timing(offset,{toValue:kind==='close'?latest.current.offscreen:0,duration:reduced?0:kind==='close'?170:230,easing:kind==='close'?Easing.in(Easing.quad):Easing.out(Easing.cubic),useNativeDriver:SHEET_NATIVE_DRIVER});
    animation.start(({finished})=>complete(finished));
   },
- },{isTop:()=>latest.current.isTop(),dismissible:()=>latest.current.dismissible,close:()=>latest.current.close()});
+ },{isTop:()=>latest.current.isTop(),dismissible:()=>latest.current.dismissible,close:()=>latest.current.close(),beforeDismiss:()=>{
+   const result=latest.current.beforeDismiss?.()??true;
+   if(typeof result==='boolean')return result;
+   setPreparing(true);return result.finally(()=>setPreparing(false));
+  }});
  const motion=motionRef.current,finish=useCallback(()=>{if(latest.current.isTop()&&latest.current.dismissible)Keyboard.dismiss();motion.dismiss();},[motion]);
  const [sheetEpoch,setSheetEpoch]=useState(0),nativeEpoch=useRef(0);
  useLayoutEffect(()=>{if(!active)return;dismiss.current=finish;const epoch=++nativeEpoch.current;setSheetEpoch(epoch);motion.activate();
@@ -92,13 +98,14 @@ function SheetLayer({title,editableTitle,children,close,dismissible=true,active,
   onPanResponderTerminate:motion.cancel,
  })).current;
  return <View style={{position:'absolute',top:0,left:0,right:0,bottom:0,justifyContent:'flex-end',display:active?'flex':'none'}} accessibilityElementsHidden={!active} importantForAccessibility={active?'auto':'no-hide-descendants'}>
-    <Pressable accessibilityRole="button" accessibilityLabel="Fermer le panneau" disabled={!dismissible} onPress={finish} style={{position:'absolute',top:0,left:0,right:0,bottom:0,backgroundColor:'rgba(0,0,0,0.58)'}}/>
+    <Pressable accessibilityRole="button" accessibilityLabel="Fermer le panneau" disabled={!dismissible||preparing} onPress={finish} style={{position:'absolute',top:0,left:0,right:0,bottom:0,backgroundColor:'rgba(0,0,0,0.58)'}}/>
     <View pointerEvents="box-none" style={{position:'absolute',left:0,right:0,bottom:viewport.overlap,maxHeight:viewport.maxHeight}}>
     <Animated.View style={{transform:[{translateY:offset}],maxHeight:viewport.maxHeight}}>
-     <SheetSurface collapsable={false} style={{maxHeight:'100%',flexShrink:1}} sheetEnabled={active&&dismissible} sheetEpoch={sheetEpoch} sheetReduceMotion={!!reduceMotion} onAlfredSheet={e=>{if(e.nativeEvent.epoch===nativeEpoch.current&&latest.current.isTop())finish();}}>
+     <SheetSurface collapsable={false} style={{maxHeight:'100%',flexShrink:1}} sheetEnabled={active&&dismissible} sheetPreparing={preparing} sheetHandleHeight={ownScroll?(short?24:44):0} sheetEpoch={sheetEpoch} sheetReduceMotion={!!reduceMotion} onAlfredSheet={e=>{if(e.nativeEvent.epoch===nativeEpoch.current&&latest.current.isTop())finish();}}>
      <View accessibilityViewIsModal style={{backgroundColor:'#242435',borderTopLeftRadius:28,borderTopRightRadius:28,borderWidth:1,borderColor:'#3e3d50',maxHeight:'100%',flexShrink:1,paddingHorizontal:20,paddingBottom:viewport.visible?(short?4:12):Math.max(20,insets.bottom+12),gap:short?4:12}}>
-      <View style={{marginHorizontal:-20,gap:4}}><View {...(Platform.OS==='android'?{}:pan.panHandlers)} collapsable={false} style={{height:short?24:44,alignItems:'center',justifyContent:'center'}}><View style={{width:36,height:4,borderRadius:3,backgroundColor:'#64647d'}}/></View><View {...(Platform.OS!=='android'&&!editableTitle?pan.panHandlers:{})} style={{paddingHorizontal:20,paddingBottom:0,flexDirection:'row',alignItems:'center',gap:10,minHeight:32}}>{editableTitle?<><TextInput accessibilityLabel={editableTitle.placeholder} placeholder={editableTitle.placeholder} value={editableTitle.value} onChangeText={editableTitle.set} editable={dismissible} style={{flex:1,fontWeight:'700',fontSize:21,minHeight:32,paddingVertical:0,textAlign:'center'}}/></>:!!title&&<Text accessibilityRole="header" style={{flex:1,fontWeight:'700',fontSize:21,textAlign:'center'}}>{title}</Text>}</View></View>
-      <KeyboardScroll viewportManaged viewportVisible={viewport.visible} viewportKey={viewport.available} active={active} keyboardShouldPersistTaps="handled" style={{flexGrow:0,flexShrink:1}} contentContainerStyle={{gap:12,paddingBottom:4}}>{children}</KeyboardScroll>
+      <View style={{marginHorizontal:-20,gap:4}}><View {...(Platform.OS==='android'?{}:pan.panHandlers)} collapsable={false} style={{height:short?24:44,alignItems:'center',justifyContent:'center'}}><View style={{width:36,height:4,borderRadius:3,backgroundColor:'#64647d'}}/></View><View {...(Platform.OS!=='android'&&!ownScroll&&!editableTitle?pan.panHandlers:{})} style={{paddingHorizontal:20,paddingBottom:0,flexDirection:'row',alignItems:'center',gap:10,minHeight:32}}>{editableTitle?<><TextInput accessibilityLabel={editableTitle.placeholder} placeholder={editableTitle.placeholder} value={editableTitle.value} onChangeText={editableTitle.set} editable={dismissible} style={{flex:1,fontWeight:'700',fontSize:21,minHeight:32,paddingVertical:0,textAlign:'center'}}/></>:!!title&&<Text accessibilityRole="header" style={{flex:1,fontWeight:'700',fontSize:21,textAlign:'center'}}>{title}</Text>}</View></View>
+      {fixedContent}
+      {ownScroll?<View style={{flexShrink:1,minHeight:0,overflow:'hidden',gap:12}}>{children}</View>:<KeyboardScroll viewportManaged viewportVisible={viewport.visible} viewportKey={viewport.available} active={active} keyboardShouldPersistTaps="handled" style={{flexGrow:0,flexShrink:1}} contentContainerStyle={{gap:12,paddingBottom:4}}>{children}</KeyboardScroll>}
      </View>
      </SheetSurface>
     </Animated.View>

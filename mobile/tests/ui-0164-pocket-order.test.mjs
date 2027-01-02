@@ -58,9 +58,9 @@ test('drag geometry moves adjacent variable-height rows into the held row slot, 
  assert.deepEqual(relocatePocket(ids,'a',2),['b','c','a','d']);assert.deepEqual(relocatePocket(ids,'unknown',2),ids);assert.equal(sameOrder(ids,ids),true);assert.equal(pocketEdgeScroll(110,220),0);assert.ok(pocketEdgeScroll(0,220)<0);assert.ok(pocketEdgeScroll(219,220)>0);assert.deepEqual(ids,['a','b','c','d']);
 });
 
-test('actual reorder panel responds to grip movements with raised/translating rows, release persists, cancellation does not',async()=>{
+test('actual reorder panel keeps helper fixed, accumulates local moves, saves on dismissal only and retains a failed draft',async()=>{
  const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8'),src=read('src/design/PocketOrderPanel.tsx');
- assert.match(src,/dismissible=\{false\}/);assert.match(src,/name="menu"/);assert.match(src,/accessibilityRole="adjustable"/);assert.match(src,/onPanResponderTerminate/);assert.match(src,/removeClippedSubviews=\{false\}/);
+ assert.doesNotMatch(src,/dismissible=\{false\}/);assert.match(src,/beforeDismiss=\{beforeDismiss\} ownScroll fixedContent=/);assert.match(src,/name="menu"/);assert.match(src,/accessibilityRole="adjustable"/);assert.match(src,/onPanResponderTerminate/);assert.match(src,/removeClippedSubviews=\{false\}/);
  const el=(type,props,...children)=>({type,props:props??{},children}),values=[];let cursor=0;
  const ref=initial=>{const i=cursor++;if(!(i in values))values[i]={current:initial};return values[i];};
  const state=initial=>{const i=cursor++;if(!(i in values))values[i]=typeof initial==='function'?initial():initial;return [values[i],v=>values[i]=typeof v==='function'?v(values[i]):v];};
@@ -70,14 +70,23 @@ test('actual reorder panel responds to grip movements with raised/translating ro
  const js=ts.transpileModule(src.slice(src.indexOf('type Item=')).replace('export function PocketOrderPanel','function PocketOrderPanel'),{compilerOptions:{jsx:ts.JsxEmit.React,module:ts.ModuleKind.CommonJS,esModuleInterop:true}}).outputText;
  const f=new Function(...Object.keys(bindings),'exports',js+'\nreturn {PocketOrderPanel,Grip}')( ...Object.values(bindings),{});
  const flat=n=>Array.isArray(n)?n.flatMap(flat):n&&typeof n==='object'?[n,...flat(n.children)]:[];
- const rows=['a','b','c'].map(id=>({p:{id,name:id}}));let saves=[],closed=false,reject=false;
- const props={accountName:'Test',rows,saving:false,close:()=>{closed=true;},persist:async(before,next)=>{saves.push([before,next]);if(!reject)props.rows=next.map(id=>rows.find(r=>r.p.id===id));return !reject;},renderContent:r=>el('PocketBadge',{id:r.p.id})};
+ const rows=['a','b','c'].map(id=>({p:{id,name:id}}));let saves=[],closed=false,reject=false,hold=null;
+ const props={accountName:'Test',rows,saving:false,close:()=>{closed=true;},persist:async(before,next)=>{saves.push([before,next]);if(hold)await hold;if(!reject)props.rows=next.map(id=>rows.find(r=>r.p.id===id));return !reject;},renderContent:r=>el('PocketBadge',{id:r.p.id})};
  const render=()=>{cursor=0;return flat(f.PocketOrderPanel(props));};
  const grip=(tree,id)=>tree.find(x=>x.type===f.Grip&&x.props.id===id).props;
+ const sheet=tree=>tree.find(x=>x.type==='BottomSheet').props;
+ const displayed=tree=>tree.filter(x=>x.type===f.Grip).map(x=>x.props.id);
+ const requestDismiss=async tree=>{const panel=sheet(tree);if(await panel.beforeDismiss()){panel.close();return true;}return false;};
  const scrollApi={setNativeProps(){},scrollTo({y}){this.y=y;}};
- let tree=render(),scroller=tree.find(x=>x.type==='ScrollView');scroller.props.ref.current=scrollApi;scroller.props.onLayout({nativeEvent:{layout:{height:120}}});scroller.props.onContentSizeChange(200,180);tree.filter(x=>x.type==='AnimatedView').forEach(x=>x.props.onLayout({nativeEvent:{layout:{height:60}}}));
+ let tree=render(),scroller=tree.find(x=>x.type==='ScrollView');assert.equal(sheet(tree).dismissible,true);assert.equal(sheet(tree).ownScroll,true);assert.ok(flat(sheet(tree).fixedContent).some(x=>x.type==='Text'&&x.children.join('').includes('Glisse les poignées')));assert.ok(!flat(scroller).some(x=>x.type==='Text'&&x.children.join('').includes('Glisse les poignées')));assert.ok(!tree.some(x=>x.type==='Button')); scroller.props.ref.current=scrollApi;scroller.props.onLayout({nativeEvent:{layout:{height:120}}});scroller.props.onContentSizeChange(200,180);tree.filter(x=>x.type==='AnimatedView').forEach(x=>x.props.onLayout({nativeEvent:{layout:{height:60}}}));
  let a=grip(tree,'a');assert.ok(a.canStart('a'));a.begin('a',{nativeEvent:{locationY:22}});a.move('a',{dy:75,numberActiveTouches:1});tree=render();const cells=tree.filter(x=>x.type==='AnimatedView');assert.equal(cells[0].props.style.zIndex,10);assert.ok(cells[0].props.style.transform[0].translateY.value>0);assert.equal(cells[1].props.style.transform[0].translateY.value,-60);assert.equal(typeof tick,'function');
- a.release('a',{dy:75,numberActiveTouches:0});await new Promise(r=>setImmediate(r));assert.equal(tick,null);assert.deepEqual(saves,[[['a','b','c'],['b','a','c']]]);tree=render();assert.deepEqual(tree.filter(x=>x.type===f.Grip).map(x=>x.props.id),['b','a','c']);
- let c=grip(tree,'c');c.begin('c',{nativeEvent:{locationY:22}});c.move('c',{dy:-90,numberActiveTouches:2});c.release('c',{dy:-90,numberActiveTouches:0});assert.equal(saves.length,1);
- reject=true;c=grip(render(),'c');c.adjust('c',-1);await new Promise(r=>setImmediate(r));tree=render();assert.ok(tree.some(x=>x.props.accessibilityRole==='alert'));assert.deepEqual(tree.filter(x=>x.type===f.Grip).map(x=>x.props.id),['b','a','c']);tree.find(x=>x.type==='Button').props.onPress();assert.equal(closed,true);
+ a.release('a',{dy:75,numberActiveTouches:0});assert.equal(tick,null);assert.deepEqual(saves,[]);tree=render();assert.deepEqual(displayed(tree),['b','a','c']);
+ let c=grip(tree,'c');c.begin('c',{nativeEvent:{locationY:22}});c.move('c',{dy:-90,numberActiveTouches:2});c.release('c',{dy:-90,numberActiveTouches:0});assert.equal(saves.length,0);assert.deepEqual(displayed(render()),['b','a','c']);
+ c=grip(render(),'c');c.adjust('c',-1);tree=render();assert.deepEqual(displayed(tree),['b','c','a']);assert.equal(saves.length,0);
+ // The first dismissal attempt may fail; the two completed moves stay in the draft.
+ reject=true;assert.equal(await requestDismiss(tree),false);tree=render();assert.ok(flat(sheet(tree).fixedContent).some(x=>x.props.accessibilityRole==='alert'));assert.deepEqual(displayed(tree),['b','c','a']);assert.equal(closed,false);assert.deepEqual(saves,[[['a','b','c'],['b','c','a']]]);
+ // Retrying while the previous write is in flight must not start another save.
+ reject=false;let finish;hold=new Promise(r=>{finish=r});const attempt=requestDismiss(tree);assert.equal(await requestDismiss(render()),false);assert.equal(saves.length,2);assert.equal(closed,false);finish();assert.equal(await attempt,true);assert.equal(closed,true);assert.deepEqual(saves[1],saves[0]);
+ // Acknowledged write is idempotent even if a different alert prevented the sheet from closing.
+ tree=render();assert.equal(await sheet(tree).beforeDismiss(),true);assert.equal(saves.length,2);
 });

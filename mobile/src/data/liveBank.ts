@@ -8,8 +8,9 @@ import { makeTestCopy, chooseTestCopy, testCopyScenario, type TestCopy } from '.
 import { canClassifyPocketMovement, specificMovementLabel, bankMovementDirection, matchingMovementRule, toEurCandidates } from './bankMovements.ts';
 import {safeMetadata,validCustomRule,customCandidates,customRuleMatches,isBankMovementCandidate,type CustomMovementRule} from './customMovementRules.ts';
 import {validateObservations,validateObservationGap,planBankReconciliation,candidateMatches,type ObservationGap,type BankObservation,type ReconcileState,type ReconcileSlot} from './bankReconcile.ts';
-import {validatePendingRead,nextPendingSnapshot,pendingDisplay,pendingTransaction,pendingDirection,effectivePending,operationData,pendingClassification,validPendingForecast,pendingEditForBooked,withoutPendingEdit,setPendingEdit,type PendingRead,type PendingSnapshot,type PendingDisplay,type PendingClassification,type PendingEdit} from './bankPending.ts';
+import {createBudgetProjection,validatePendingRead,nextPendingSnapshot,pendingDisplay,pendingTransaction,pendingDirection,effectivePending,operationData,pendingClassification,validPendingForecast,pendingEditForBooked,withoutPendingEdit,setPendingEdit,type PendingRead,type PendingSnapshot,type PendingDisplay,type PendingClassification,type PendingEdit} from './bankPending.ts';
 import { reservationView,isSavingsAccount } from './reservation.ts';
+import {explicitRetroactiveDue} from './commitments.ts';
 import {envelopeFigures} from './monthly.ts';
 import {budgetPrefs,saveBudgetPrefs,budgetRules,salaryCreditIds,paydayExpenseBoundary,paydayExpensePeriodUpdate,type PaydayPeriodChoice,type BudgetRule} from './dailyBudget.ts';
 import {automaticMatcher,classifyMatched,isMatchable,validMatcher,matcherApplicable,matchingCandidates,matcherFrom,validCategory,type OperationMatcher} from './operationMatching.ts';
@@ -183,7 +184,10 @@ export class LiveRepository extends SqliteAlfredRepository{
     // a request to discard the current assignment or payday boundary.
     const previous=current.pocketAssignments[0];
     const pocketId=input.pocketId===undefined&&row.cents<0&&!isSavingsAccount(account)?previous?.pocketId??null:input.pocketId;
-    v={...input,...(pocketId!==undefined?{pocketId}:{}),
+    const dest=d.pockets.find(p=>p.id===pocketId&&p.accountId===row.accountId&&!p.archivedAt);
+    const observed=d.bankPending?.[row.accountId]?.observedAt?new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Paris'}).format(new Date(d.bankPending[row.accountId]!.observedAt!)):row.budgetDate??'',project=dest?.commitment?createBudgetProjection(d,observed,{schedule:budgetPrefs(await this.getPreferencesJson()).paydaySchedule}):undefined;
+    const retroactiveDue=input.pocketId!==undefined&&dest&&row.date&&!row.uncertain&&!row.stale?explicitRetroactiveDue(d,dest,current,observed,project):previous?.pocketId===pocketId?previous?.retroactiveDue:undefined;
+    v={...input,retroactiveDue,...(pocketId!==undefined?{pocketId}:{}),
       ...(input.goalTransfer===undefined&&previous&&previous.pocketId===pocketId?{goalTransfer:!!previous.goalTransfer}:{}),
       ...(input.cycle===undefined&&row.edit?.classification?.cycle?{cycle:row.edit.classification.cycle}:{})};
     patch={...patch,classification:v};
@@ -285,7 +289,7 @@ export class LiveRepository extends SqliteAlfredRepository{
   if(t.categoryId!==next.categoryId)await this.io.runAsync('UPDATE transactions SET category_id=? WHERE id=?',[next.categoryId??null,t.id]);
   if(JSON.stringify(t.pocketAssignments)!==JSON.stringify(next.pocketAssignments)){
    await this.io.runAsync('DELETE FROM pocket_assignments WHERE transaction_id=?',[t.id]);
-   for(const a of next.pocketAssignments)await this.io.runAsync('INSERT INTO pocket_assignments(transaction_id,pocket_id,amount_cents,goal_transfer) VALUES(?,?,?,?)',[t.id,a.pocketId,a.amountCents,a.goalTransfer?1:0]);
+   for(const a of next.pocketAssignments)await this.io.runAsync('INSERT INTO pocket_assignments(transaction_id,pocket_id,amount_cents,goal_transfer,retroactive_due) VALUES(?,?,?,?,?)',[t.id,a.pocketId,a.amountCents,a.goalTransfer?1:0,a.retroactiveDue??null]);
   }
   const prefs=budgetPrefs(await this.getPreferencesJson()),patch:Parameters<typeof saveBudgetPrefs>[1]={};
   if(next.pocketAssignments.some(a=>d.pockets.some(p=>p.id===a.pocketId&&p.budgetFrequency==='goal')))rule='Épargne';
@@ -314,12 +318,14 @@ export class LiveRepository extends SqliteAlfredRepository{
    const period=cycle?paydayExpensePeriodUpdate(d,id,accountId,cycle.day,cycle.month,day,cycle.inCurrent):null;
    let next={...t};
    if(category!==undefined)next.categoryId=category??undefined;
-   if(pocketId!==undefined&&((t.pocketAssignments[0]?.pocketId??null)!==pocketId||confirmGoalTransfer&&!t.pocketAssignments[0]?.goalTransfer)){
-    const p=d.pockets.find(p=>p.id===pocketId&&!p.archivedAt&&p.accountId===accountId);
+   const p=d.pockets.find(p=>p.id===pocketId&&!p.archivedAt&&p.accountId===accountId);
+   const project=p?.commitment?createBudgetProjection(d,day,{schedule:budgetPrefs(await this.getPreferencesJson()).paydaySchedule}):undefined;
+   const retroactiveDue=p&&t.pocketAssignments.length<=1?explicitRetroactiveDue(d,p,t,day,project):undefined;
+   if(pocketId!==undefined&&((t.pocketAssignments[0]?.pocketId??null)!==pocketId||confirmGoalTransfer&&!t.pocketAssignments[0]?.goalTransfer||retroactiveDue&&t.pocketAssignments[0]?.retroactiveDue!==retroactiveDue)){
     if(isSavingsAccount(a)||t.amountCents>=0||t.pocketAssignments.length>1||d.bankHistoryOnlyIds?.includes(id)||t.date<a.openingDate||pocketId!==null&&!p)throw Error('Pochette incompatible.');
     const part=-t.amountCents;
     if(p?.budgetFrequency==='goal'&&t.source!=='bank')throw Error('Associe uniquement un transfert bancaire confirmé.');
-    next.pocketAssignments=p&&part>0?[{pocketId:p.id,amountCents:part,...(p.budgetFrequency==='goal'?{goalTransfer:true}:{})}]:[];
+    next.pocketAssignments=p&&part>0?[{pocketId:p.id,amountCents:part,...(p.budgetFrequency==='goal'?{goalTransfer:true}:{}),...(retroactiveDue?{retroactiveDue}:{})}]:[];
    }
    reservationView({...d,transactions:d.transactions.map(x=>x.id===id?next:x)},accountId,day);
    await this.writeClassification(d,t,next,budgetRule);
@@ -431,7 +437,7 @@ export class LiveRepository extends SqliteAlfredRepository{
     const currentSnapshot=d.bankBalanceReferences?.[accountId];
     if(!slot.historical&&!currentSnapshot){slot.status='accepted';slot.externalId=external;slot.explicit=true;await this.persistReconcile(accountId,state);return;}
     const historical=slot.historical||o.date<account.openingDate;
-    const pocket=o.cents<0&&!historical?resolveEnvelope(d.pockets,accountId,o.label,'','auto').id:null;
+    const pocket=o.cents<0&&!historical?resolveEnvelope(d.pockets,accountId,o.label,'','auto',o.date).id:null;
     let t:Transaction={id:accountId+':'+external,accountId,date:o.date,label:o.label,amountCents:o.cents,status:'booked',source:'bank',externalId:external,pocketAssignments:pocket?[{pocketId:pocket,amountCents:-o.cents,...(d.pockets.some(p=>p.id===pocket&&p.budgetFrequency==='goal')?{goalTransfer:true}:{})}]:[]};
     const edit=pendingEditForBooked(d.bankPending?.[accountId],o.reference??undefined,o.cents,currentSnapshot?.observedAt??o.date+'T23:59:59Z');
     t=this.pendingPosting(d,t,edit,historical);
@@ -464,7 +470,7 @@ export class LiveRepository extends SqliteAlfredRepository{
   const next={...t,...(c?{categoryId:c.category??undefined}:{})};
   if(c?.pocketId!==undefined){
    const account=d.accounts.find(a=>a.id===t.accountId),p=d.pockets.find(p=>p.id===c.pocketId&&p.accountId===t.accountId&&!p.archivedAt);
-   next.pocketAssignments=!historical&&account&&!isSavingsAccount(account)&&t.amountCents<0&&p&&(p.budgetFrequency!=='goal'||c.goalTransfer)?[{pocketId:p.id,amountCents:-t.amountCents,...(p.budgetFrequency==='goal'?{goalTransfer:true}:{})}]:[];
+   next.pocketAssignments=!historical&&account&&!isSavingsAccount(account)&&t.amountCents<0&&p&&(p.budgetFrequency!=='goal'||c.goalTransfer)?[{pocketId:p.id,amountCents:-t.amountCents,...(p.budgetFrequency==='goal'?{goalTransfer:true}:{}),...(c.retroactiveDue&&c.retroactiveDue===p.commitment?.firstDue?{retroactiveDue:c.retroactiveDue}:{})}]:[];
   }
   const forecast=!historical&&validPendingForecast(d,next,edit);if(forecast)next.forecastOccurrenceId=forecast;
   return next;
@@ -485,7 +491,7 @@ export class LiveRepository extends SqliteAlfredRepository{
   }
   d.transactions.push(t);
   await this.applyPostingCycle(d,t,edit,day,historical);
-  if(!historical&&!edit?.classification){const classified=await this.applyFreshMatcher(d,t,day,resolveEnvelope(d.pockets,t.accountId,t.label,'','auto').ambiguous);d.transactions=d.transactions.map(v=>v.id===classified.id?classified:v);}
+  if(!historical&&!edit?.classification){const classified=await this.applyFreshMatcher(d,t,day,resolveEnvelope(d.pockets,t.accountId,t.label,'','auto',t.date).ambiguous);d.transactions=d.transactions.map(v=>v.id===classified.id?classified:v);}
   return true;
  }
  private async applyPostingCycle(d:AlfredData,t:Transaction,edit:PendingEdit|undefined,day:string,historical:boolean){
@@ -577,7 +583,7 @@ export class LiveRepository extends SqliteAlfredRepository{
         if(x.metadataVersion===1&&entry.metadata!==undefined)await this.storeMetadata(d,prior.id,entry.metadata);
         if(d.bankHistoryOnlyIds?.includes(prior.id)){
           const historical=!!existing&&prior.date<existing.openingDate;
-          const pocket=prior.amountCents<0&&!historical?resolveEnvelope(d.pockets,id,prior.label,'','auto').id:null;
+          const pocket=prior.amountCents<0&&!historical?resolveEnvelope(d.pockets,id,prior.label,'','auto',prior.date).id:null;
           const edit=pendingEditForBooked(d.bankPending?.[id],this.pendingReference(d,prior),entry.cents,x.observedAt??x.asOf+'T23:59:59Z');
           const inferred={...prior,pocketAssignments:pocket?[{pocketId:pocket,amountCents:-prior.amountCents,...(d.pockets.some(p=>p.id===pocket&&p.budgetFrequency==='goal')?{goalTransfer:true}:{})}]:[]};
           const t=this.pendingPosting(d,inferred,edit,historical);
@@ -601,7 +607,7 @@ export class LiveRepository extends SqliteAlfredRepository{
         continue;}
       if(known.some(t=>t.source!=='bank' && t.date===entry.date && t.amountCents===entry.cents))throw Error('Dépense manuelle potentiellement identique : vérifier avant import.');
       const historical=!!existing&&entry.date<existing.openingDate;
-      const pocket=entry.cents<0&&!historical?resolveEnvelope(d.pockets,id,entry.label,'','auto').id:null;
+      const pocket=entry.cents<0&&!historical?resolveEnvelope(d.pockets,id,entry.label,'','auto',entry.date).id:null;
       let t:Transaction={id:'eb:'+x.key+':'+entry.id,accountId:id,date:entry.date,label:entry.label,amountCents:entry.cents,status:'booked',source:'bank',externalId:entry.id,pocketAssignments:pocket?[{pocketId:pocket,amountCents:-entry.cents,...(d.pockets.some(p=>p.id===pocket&&p.budgetFrequency==='goal')?{goalTransfer:true}:{})}]:[]};
       const edit=pendingEditForBooked(d.bankPending?.[id],this.pendingReference(d,t),entry.cents,x.observedAt??x.asOf+'T23:59:59Z');
       t=this.pendingPosting(d,t,edit,historical);

@@ -1,10 +1,11 @@
 import {commitmentRate} from './commitments.ts';
 import type {LocalSnapshot} from './localRefresh.ts';
 import {parisBudgetDay} from './localRefresh.ts';
-import {chatGptProjection,chatGptAccounts} from './chatGptExport.ts';
+import {chatGptProjection,chatGptAccounts,datedBankReference} from './chatGptExport.ts';
 import {stableUi} from '../design/uiProfile.ts';
 import {reservationView,isSavingsAccount} from './reservation.ts';
-import {envelopeFigures,saveEnvelope} from './envelopes.ts';
+import {envelopeFigures,saveEnvelope,prepareEnvelopeCommitment} from './envelopes.ts';
+import {pocketScheduleChange,describePocketSchedule,type PocketSchedulePatch} from './chatGptPocketSchedule.ts';
 import {goalProgress,saveTransferGoal} from './goals.ts';
 import {budgetProjection,effectivePending,pendingTransaction} from './bankPending.ts';
 import {budgetPeriod,budgetPrefs,pocketRulePreferences,salaryCreditIds,type BudgetRule} from './dailyBudget.ts';
@@ -54,8 +55,9 @@ export function sharingAccountIdentity(snapshot:LocalSnapshot,scope:RichScope){
  return JSON.stringify(sharedAccounts(snapshot,scope).map(a=>a.id));
 }
 export const BATCH_CLASSIFICATION_CAPABILITY='batch_classification_v1';
+export const POCKET_SCHEDULE_CAPABILITY='pocket_schedule_v1';
 export type SharedReminderState={actifs:boolean;autorises:boolean;sains:boolean;delai_jours:1|3|7};
-export type RichPublicationDetails={enriched:boolean;reminders:SharedReminderState|null};
+export type RichPublicationDetails={enriched:boolean;reminders:SharedReminderState|null;revision?:2};
 export const legacyPublication:RichPublicationDetails={enriched:false,reminders:null};
 export function validSharedReminderState(v:unknown):v is SharedReminderState|null{
  if(v===null)return true;
@@ -65,7 +67,7 @@ export function validSharedReminderState(v:unknown):v is SharedReminderState|nul
 const utf8Length=(v:string)=>[...v].reduce((n,c)=>n+(c.codePointAt(0)!<0x80?1:c.codePointAt(0)!<0x800?2:c.codePointAt(0)!<0x10000?3:4),0);
 export function richSnapshot(snapshot:LocalSnapshot,scope:RichScope,now:Date,batchCapable=true,publication:RichPublicationDetails=legacyPublication){
  const {data:d,prefs,day}=snapshot;
- if(typeof publication.enriched!=='boolean'||!validSharedReminderState(publication.reminders))throw Error('Contexte du partage incompatible.');
+ if(typeof publication.enriched!=='boolean'||!validSharedReminderState(publication.reminders)||publication.revision!==undefined&&(publication.revision!==2||!publication.enriched||!batchCapable))throw Error('Contexte du partage incompatible.');
  if(stableUi(prefs).hideAmounts||parisBudgetDay(now)!==day||![0,30,90,365].includes(scope.historique)||typeof scope.libelles!=='boolean'||typeof scope.epargne!=='boolean')throw Error('Partage indisponible.');
  const accounts=sharedAccounts(snapshot,scope);
  if(!accounts.length||accounts.length>32)throw Error('Nombre de comptes non pris en charge.');
@@ -86,15 +88,16 @@ export function richSnapshot(snapshot:LocalSnapshot,scope:RichScope,now:Date,bat
  // alias preserves grouping without exposing the custom text; it is valid
  // for the specific publication, like operation and account references.
  const categoryAliases=new Map([...new Set([...tx.map(t=>t.categoryId),...rules.map(r=>r.category)].filter((v):v is string=>validCategory(v)&&!canonicalOperationCategories.has(v)))].sort().map((name,i)=>[name,categoryAliasPrefix+(i+1)]));
- const eligible=new Set(chatGptAccounts(snapshot).map(a=>a.id));
+ const datedBalances=publication.revision===2,published=datedBalances?now:undefined;
+ const eligible=new Set(chatGptAccounts(snapshot,published).map(a=>a.id));
  const opRules={...prefs.operationRules,...projection.rules},payIds=salaryCreditIds(d,prefs.paydaySchedule);
  const summaries=accounts.map(a=>{
    const ref=d.bankBalanceReferences?.[a.id],connected=a.id.startsWith('eb:')||!!ref;
-   const known=ref&&ref.asOf<=day&&Number.isFinite(Date.parse(ref.observedAt))&&ref.balanceType!=='OTHR';
-   const balance=connected?(known?ref.amountCents:null):reservationView(d,a.id,day,prefs.paydaySchedule,projection).real;
-   const fresh=eligible.has(a.id)&&(!connected||known);
-   let budget=null; if(fresh)try{budget=chatGptProjection(snapshot,a.id,now,projection)}catch{}
-   return {ref:accountMap.get(a.id)!,nom:scope.libelles?displayAccountName(a.name,connected):accountMap.get(a.id)!,type:a.type,hors_budget:!!a.excludedFromBudget||isSavingsAccount(a),solde_centimes:balance,observe_le:connected?(known?ref.observedAt:null):now.toISOString(),budget};
+   const known=datedBalances?datedBankReference(snapshot,a,now)!==null:ref&&ref.asOf<=day&&Number.isFinite(Date.parse(ref.observedAt))&&ref.balanceType!=='OTHR';
+   const balance=connected?(known?ref!.amountCents:null):reservationView(d,a.id,day,prefs.paydaySchedule,projection).real;
+   const available=eligible.has(a.id)&&(!connected||known);
+   let budget=null; if(available)try{budget=chatGptProjection(snapshot,a.id,now,projection,datedBalances)}catch{}
+   return {ref:accountMap.get(a.id)!,nom:scope.libelles?displayAccountName(a.name,connected):accountMap.get(a.id)!,type:a.type,hors_budget:!!a.excludedFromBudget||isSavingsAccount(a),solde_centimes:balance,observe_le:connected?(known?ref!.observedAt:null):now.toISOString(),budget};
  });
  const pocketRows=pockets.map(p=>{const f=envelopeFigures(d,p,day,projection),g=p.budgetFrequency==='goal'?goalProgress(d,p,day,undefined,undefined,projection):null;return {ref:pocketMap.get(p.id)!,compte:accountMap.get(pocketAccount(p)!)!,nom:scope.libelles?displayText(p.name):pocketMap.get(p.id)!,frequence:p.budgetFrequency??'once',budget_centimes:p.commitment?commitmentRate(p.commitment,day):p.budgetCents??null,regle:p.budgetFrequency==='goal'?'Épargne':prefs.pocketRules?.[p.id]??null,finance_centimes:f.funded,depense_centimes:f.spent,reste_centimes:f.left,cible_centimes:g?.target??null,epargne_centimes:g?.saved??null}});
  const planRows=plans.map(f=>({ref:planMap.get(f.id)!,compte:accountMap.get(f.accountId!)!,nom:scope.libelles?displayText(f.label):planMap.get(f.id)!,type:f.kind,montant_centimes:f.amountCents,debut:f.startDate,fin:f.endDate??null,intervalle_mois:f.intervalMonths,mois_actifs:f.activeMonths??[],regle:f.budgetRule??null}));
@@ -127,12 +130,12 @@ export function richSnapshot(snapshot:LocalSnapshot,scope:RichScope,now:Date,bat
  const details=publication.enriched?{
   pochettes:pockets.map(p=>({ref:pocketMap.get(p.id)!,...pocketDetails(snapshot,p,projection,scope.libelles,keywordText)})),
   previsions:plans.map(p=>({ref:planMap.get(p.id)!,...forecastDetails(snapshot,p,projection,scope.historique?from:undefined)})),
-  comptes:accounts.map(a=>({ref:accountMap.get(a.id)!,...accountDetails(snapshot,a,projection,scope.historique?from:null)})),
+  comptes:accounts.map(a=>({ref:accountMap.get(a.id)!,...accountDetails(snapshot,a,projection,scope.historique?from:null,published)})),
   cycles:detailedCycles,regles:rules.map(r=>({ref:rulesMap.get(r.id)!,critere:r.criterion,debut:r.from,conflits:reviewCounts.get(r.id)??0})),
-  previsionnel:(()=>{try{return outlookDetails(snapshot,accountMap,projection)}catch{return [];}})(),
+  previsionnel:(()=>{try{return outlookDetails(snapshot,accountMap,projection,published)}catch{return [];}})(),
   historique:historyDetails(txAll,tx,movementsAll,movements),rappels:publication.reminders
  }:undefined;
- const payload={schema_version:2,...(batchCapable?{capabilities:[BATCH_CLASSIFICATION_CAPABILITY]}:{}),devise:'EUR',genere_le:now.toISOString(),jour_budget:day,scope,comptes:summaries,pochettes:pocketRows,operations:operationRows,deplacements:movements,previsions:planRows,regles:ruleRows,cycles,paie:salary,historique:{debut:scope.historique?from:null,total:txAll.length,transmis:tx.length,tronque:txAll.length>tx.length,deplacements_total:movementsAll.length,deplacements_transmis:movements.length},...(details?{enrichissement:details}:{})};
+ const payload={schema_version:2,...(batchCapable?{capabilities:[BATCH_CLASSIFICATION_CAPABILITY,...(publication.revision===2?[POCKET_SCHEDULE_CAPABILITY]:[])]}:{}),devise:'EUR',genere_le:now.toISOString(),jour_budget:day,scope,comptes:summaries,pochettes:pocketRows,operations:operationRows,deplacements:movements,previsions:planRows,regles:ruleRows,cycles,paie:salary,historique:{debut:scope.historique?from:null,total:txAll.length,transmis:tx.length,tronque:txAll.length>tx.length,deplacements_total:movementsAll.length,deplacements_transmis:movements.length},...(details?{enrichissement:details}:{})};
  const proof=canonicalProof({data:d,prefs,day,scope});
  if(proof.length>8000000)throw Error("Historique local trop volumineux pour sécuriser les modifications. Aucune donnée n’a été publiée.");
  let json=JSON.stringify(payload);
@@ -154,10 +157,10 @@ export function richSnapshot(snapshot:LocalSnapshot,scope:RichScope,now:Date,bat
  }
  if(utf8Length(json)>65536||pockets.length>128||plans.length>128||rules.length>128)throw Error('Instantané trop volumineux. Réduis la période ou masque les libellés.');
  const transmitted=tx.slice(0,payload.operations.length);
- return {payload,json,proof,accounts,pockets,plans,tx:transmitted,categoryAliases};
+ return {payload,json,proof,accounts,pockets,plans,tx:transmitted,categoryAliases,localSnapshot:snapshot};
 }
 export type RichProjection=ReturnType<typeof richSnapshot>;
-export type RequestedChange={id:string;base:number;expires:number;action:string;target:string;name?:string;cents?:number;rule?:BudgetRule|null;category?:string|null;date?:string;kind?:'income'|'expense'};
+export type RequestedChange={id:string;base:number;expires:number;action:string;target:string;name?:string;cents?:number;rule?:BudgetRule|null;category?:string|null;date?:string;kind?:'income'|'expense';schedule?:PocketSchedulePatch};
 export type ClassificationItem={action:'classer_operation';target:string;rule:BudgetRule|null;category:string|null};
 export type RequestedBatch={id:string;base:number;expires:number;action:'classer_operations';items:ClassificationItem[]};
 export type RequestedCommand=RequestedChange|RequestedBatch;
@@ -200,6 +203,16 @@ export function previewChange(p:RichProjection,c:RequestedChange){
  }else if(c.action==='modifier_pochette'&&pocket&&pocket.accountId&&pocket.budgetFrequency!=='goal'&&!pocket.commitment&&exact(['cents','rule'])&&cents(c.cents)&&rule(c.rule)){
   const row=p.payload.pochettes[idx]!;title='Modifier le budget de '+pocket.name;before=(row.budget_centimes??row.finance_centimes)/100+' € · '+(row.regle??'Sans règle');after=c.cents!/100+' € · '+(c.rule??'Sans règle');
   run=async r=>saveEnvelope(r,pocket.accountId!,{id:pocket.id,name:pocket.name,budget:c.cents!,frequency:pocket.budgetFrequency??'once',calendarRule:pocket.schedule?.rule,words:pocket.merchantPatterns??[]},day,false,pocketRulePreferences(await r.getPreferencesJson(),pocket.id,c.rule??undefined));
+ }else if(c.action==='modifier_echeancier_pochette'&&p.payload.capabilities?.includes(POCKET_SCHEDULE_CAPABILITY)&&pocket?.accountId&&pocket.budgetFrequency!=='goal'&&exact(['schedule'])){
+  const account=p.accounts.find(a=>a.id===pocket.accountId);
+  if(!account||account.excludedFromBudget||isSavingsAccount(account))throw Error('Compte exclu du budget.');
+  const schedule=pocketScheduleChange(pocket,c.schedule,day);
+  const local=p.localSnapshot,projection=budgetProjection(local.data,day,undefined,local.prefs.paydaySchedule);
+  // Preview and commit use the same local protection of past and paid dates.
+  prepareEnvelopeCommitment(local.data,pocket,schedule,day,projection);
+  title='Modifier l’échéancier · '+pocket.name;
+  ({before,after}=describePocketSchedule(pocket,schedule,c.schedule!));before=account.name+' · '+pocket.name+'\n'+before;
+  run=async r=>saveEnvelope(r,pocket.accountId!,{id:pocket.id,name:pocket.name,budget:pocket.budgetCents??schedule.rates[0]!.amountCents,frequency:schedule.frequency,words:pocket.merchantPatterns??[],commitment:schedule},day,false);
  }else if(c.action==='creer_objectif'&&a&&!a.excludedFromBudget&&!isSavingsAccount(a)&&exact(['name','cents'])&&label(c.name)&&cents(c.cents)){
   title='Créer un objectif d’épargne';before='Aucun';after=a.name+' · '+c.name+' · '+c.cents!/100+' €';
   run=async r=>saveTransferGoal(r,a.id,{id:id('goal'),name:c.name!,target:c.cents!,words:[]},day,true,pocketRulePreferences(await r.getPreferencesJson(),id('goal'),'Épargne'));

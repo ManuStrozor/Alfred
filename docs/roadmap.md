@@ -33,6 +33,14 @@ Flou supérieur discret pleine largeur, marge basse suffisante, boutons et titre
 
 Voir [contrat des instantanés](instantanes.md). Calculs locaux, échéances et tarifs, provisions, prévisionnel par cycle, rythme initial, rapprochements, règles et qualité du partage. Nouveau périmètre revu sur le téléphone, sans nouvel appairage ; MCP compatible à promouvoir avant APK après accords distincts.
 
+## 0.16.6 — rapprochements et cohérence d’interface (Go du 02/01/2027)
+
+- Rapprochement rétroactif explicite d’une opération réalisée avant la création d’une pochette avec sa première échéance pertinente ; préserver l’historique, les périodes et éviter le double comptage. Pas de transfert prévisionnel récurrent dans ce lot (écarté par le propriétaire).
+- Propositions MCP de modifications d’échéancier, avec confirmation locale explicite et protection des échéances déjà réglées.
+- Rétablir le calcul de budget et rythme dans l’instantané lorsque la date de solde fiable précède le jour budgétaire ; distinguer la date de solde de la date de partage et l’absence de données.
+- Transition de page fluide sans fondu des ombres ni position intermédiaire observable ; stabiliser le contenu avant l’animation et respecter la réduction de mouvement.
+- Réorganisation de pochettes : en-tête fixe, liste seule défilante, glisser-déposer local et sauvegarde unique à la fermeture. Pas de bouton Terminé ; fermeture commune par poignée supérieure, appui extérieur et retour Android, distincte des poignées de ligne. Contrat transversal testé pour les panneaux.
+
 ## Automatisations ultérieures (non Go)
 
 - Étudier la publication sur événement Android en arrière-plan au-delà des événements au premier plan du candidat 0.16.0 ; quotas, autorisation opt-in et visibilité des échecs, sans promettre de temps réel.
