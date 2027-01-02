@@ -11,7 +11,7 @@ Dernière vérification : **2 janvier 2027**. Cette fiche décrit la production 
 
 ## Candidat Android / MCP 0.16.16
 
-Code Android 102 ; MCP 0.16.16. Icônes/menu et sélection des règles ; échéanciers autorisés via MCP ; synchronisation sur notification bancaire (permission distincte) et actualisation optionnelle du partage en arrière-plan, planification locale Android. 642 tests Android et typage, 20 MCP, 44 Bank, 4 activation et contrats historiques réussis ; prébuild Expo et contrôles natifs de manifeste vérifiés. Échéanciers revus indépendamment et automatisations testées sur fixtures ; pas d’émulation Android réelle ni d’appel bancaire réel. Compilation officielle, déploiement MCP et passerelle, signature et validation physique restent à confirmer. Bank inchangé.
+Code Android 102 ; MCP 0.16.16. Icônes/menu et sélection des règles ; échéanciers autorisés via MCP ; synchronisation sur notification bancaire (permission distincte) et actualisation optionnelle du partage en arrière-plan, planification locale Android. 642 tests Android et typage, 20 MCP, 44 Bank, 4 activation et contrats historiques réussis ; prébuild Expo et contrôles natifs de manifeste vérifiés. Échéanciers revus indépendamment et automatisations testées sur fixtures ; pas d’émulation Android réelle ni d’appel bancaire réel. [Compilation officielle #123](https://github.com/ManuStrozor/Alfred/actions/runs/53357746688) et [CI MCP #34](https://github.com/ManuStrozor/Alfred/actions/runs/53357746687) réussies ; manifeste final vérifié sans permissions excessives. Source `5aa76925e3589aee0e4658d61dc61201f9a92fb5`, [binaire non signé](https://github.com/ManuStrozor/Alfred/releases/tag/apk-alfred-0.16.16-123), SHA256 `84d30c797957b2a142f26fc725f31a83ca21f3959a2cff1cce1a3012466f7453` vérifié après téléchargement. Déploiement MCP et passerelle, signature et validation physique restent à autoriser/confirmer. Bank inchangé.
 
 ## Vérifié et à confirmer
 
@@ -21,7 +21,7 @@ Code Android 102 ; MCP 0.16.16. Icônes/menu et sélection des règles ; échéa
 - Rapprochement rétroactif et cohérence du disponible et du rythme confirmés.
 - Catalogue : fluidité 0.16.12 confirmée sur téléphone. Les 116 URL et miniatures du catalogue public français des particuliers sont validées avec les deux contrôles corrigés ; 114 banques affichables hors connexions déjà présentes. Reste à tester le rendu 0.16.13 sur téléphone.
 - Restent à confirmer sur téléphone : autres parcours du lot 0.16.10, finalisation de la connexion ChatGPT introduite en 0.16.9 (0.16.8 avait nécessité l'association manuelle), transitions avec/sans ombres, gestes de réorganisation et fermeture, première notification réelle d’échéance.
-- Échéanciers MCP reportés ; ne pas publier ni signer le candidat complet abandonné.
+- Échéanciers MCP intégrés au candidat 0.16.16 ; ancien candidat 0.16.6 abandonné.
 
 ## Organisation du dépôt
 
