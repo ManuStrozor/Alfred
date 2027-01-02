@@ -11,7 +11,7 @@ Dernière vérification : **2 janvier 2027**. Cette fiche décrit la production 
 
 ## Candidat Android 0.16.15
 
-Code 101. Filtres de classement du relevé, éditeur clair de règles automatiques avec aperçu en lecture seule, impact des pochettes avant enregistrement. 612 tests Android et typage, 20 MCP, 44 Bank, 4 activation et contrats historiques verts ; 300 comparaisons différentielles du donut identiques à la 0.16.14. Compilation officielle puis signature et test physique à confirmer ; aucun déploiement serveur.
+Code 101. Filtres de classement du relevé, éditeur clair de règles automatiques avec aperçu en lecture seule, impact des pochettes avant enregistrement. 612 tests Android et typage, 20 MCP, 44 Bank, 4 activation et contrats historiques verts ; 300 comparaisons différentielles du donut identiques à la 0.16.14. [Compilation #122](https://github.com/ManuStrozor/Alfred/actions/runs/53350485589) et [MCP CI #33](https://github.com/ManuStrozor/Alfred/actions/runs/53350486688) réussies. Source `6a5472353e4243e0c0975c89bba3507c4f56d863`, [tag non signé](https://github.com/ManuStrozor/Alfred/releases/tag/apk-alfred-0.16.15-122), SHA256 du binaire téléchargé et du fichier de contrôle concordants : `df6bac9d10eefee73828be1081d13d02b52da21ececa99fc1042ce9e7a7f603b`. Signature et test physique à confirmer ; aucun déploiement serveur.
 
 ## Vérifié et à confirmer
 
