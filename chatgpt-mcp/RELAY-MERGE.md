@@ -16,3 +16,7 @@ Les versions préalables au transfert ne sont pas un rollback sûr : Cloudflare 
 ## Validation locale
 
 Le test Workerd simule la compatibilité *après* transfert avec les deux scripts liés au même DO SQLite (il ne simule pas la migration Cloudflare du plan de contrôle). Il vérifie l'ancienne et la nouvelle APK au niveau du protocole, l'identité de la paire, le chiffré et la demande en attente, les limites de corps, les reçus idempotents, la révocation et les scopes OAuth. Le `wrangler deploy --dry-run` ne vérifie que le bundle et les bindings, pas les identifiants distants ni l'admissibilité de la migration réelle. Aucune opération distante n'a été exécutée pour préparer cette procédure.
+
+## Déploiement Cloudflare depuis GitHub
+
+Le Worker existant `alfred-mcp` est relié à `ManuStrozor/Alfred`, branche `production/alfred-mcp`, répertoire `chatgpt-mcp`. Aucun aperçu n’est activé. Les identifiants des stockages et les secrets restent configurés côté Cloudflare ; le build remplace les identifiants factices par ceux des liaisons existantes, vérifie le code, puis déploie en conservant les variables d’exécution. Toute mise à jour de la branche production déclenche un déploiement : ne la mettre à jour qu’après le Go explicite de Manu pour le commit concerné. Le dépôt demeure public pour conserver l’approbation de signature APK, qui reste indépendante. La connexion Git ne constitue pas à elle seule une preuve de migration réussie.
