@@ -25,6 +25,11 @@ Maintenir une intégration responsable, tests synthétiques et contre-vérificat
 - Grille sans mini-cartes, logos et noms complets de petite taille ; conserver le défilement fluide et toutes les banques. Aperçu sans mini-cartes validé.
 - iBanFirst : le fournisseur renvoie un logo belge pour l’établissement français ; autoriser les chemins de logos pays valides du fournisseur dans Bank et Android, sans relâcher les autres contrôles ni revenir aux images originales. Tests locaux réussis ; compilation officielle, autorisations distinctes de déploiement Bank et signature Android, puis vérification sur téléphone.
 
+## Prochain lot — partage sélectif de l’instantané (non Go)
+
+- Inventaire de 11 familles du contrat réel : comptes et soldes, budget/rythme, pochettes/échéances, opérations, déplacements internes, dépenses/revenus prévus, prévisionnel, cycles/répartition, règles automatiques, salaire, rappels. Un interrupteur par famille, compteurs calculés sur la projection effectivement transmissible après limites, et aperçu du périmètre avant publication. Garder les réglages indépendants de période, libellés et épargne. Aperçu à valider.
+- Exclure les champs désactivés et leurs enrichissements/références descriptives dès la sérialisation Android ; références anonymes techniques minimales si indispensables à une famille activée. Aucune valeur absente représentée comme zéro ; le MCP et la passerelle doivent distinguer non partagé de vide, refuser les propositions hors périmètre, respecter les consentements existants. Une nouvelle sélection ne change le partage distant qu’après remplacement confirmé ; éviter la republication automatique avec un périmètre ancien. Migration et compatibilité des publications, tests de confidentialité et de régression à prévoir avant toute livraison. Ne rien déployer ni signer sans Go distinct.
+
 ## Pistes non validées
 
 - Pistes d'audit non validées : filtre « Non classées », aperçu d'impact d'une pochette, meilleure présentation du classement automatique. La limitation de données Trade Republic est documentée par Enable Banking ; ne pas inventer d'opération ou de libellé et ne pas changer son import sans nouvelle preuve.
