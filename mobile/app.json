@@ -6,7 +6,7 @@
         "foregroundImage": "./assets/alfred-adaptive.png"
       },
       "package": "fr.manu.alfred.banque",
-      "versionCode": 93,
+      "versionCode": 94,
       "softwareKeyboardLayoutMode": "resize",
       "allowBackup": false,
       "edgeToEdgeEnabled": true,
@@ -40,6 +40,26 @@
             "BROWSABLE",
             "DEFAULT"
           ]
+        },
+        {
+          "action": "VIEW",
+          "autoVerify": true,
+          "data": [
+            {
+              "scheme": "https",
+              "host": "alfred-mcp.manustrozor.workers.dev",
+              "path": "/app/chatgpt/authorize"
+            },
+            {
+              "scheme": "https",
+              "host": "alfred-mcp.manustrozor.workers.dev",
+              "path": "/app/chatgpt/connected"
+            }
+          ],
+          "category": [
+            "BROWSABLE",
+            "DEFAULT"
+          ]
         }
       ]
     },
@@ -61,7 +81,7 @@
     "scheme": "alfred-prive",
     "slug": "alfred",
     "userInterfaceStyle": "light",
-    "version": "0.16.7",
+    "version": "0.16.8",
     "androidNavigationBar": {
       "backgroundColor": "#00000000",
       "barStyle": "light-content"

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import ts from 'typescript';
+import * as appLinks from '../src/data/chatGptAppLinks.ts';
 import * as refresh from '../src/data/localRefresh.ts';
 import * as rich from '../src/data/chatGptRich.ts';
 import * as sharing from '../src/data/chatGptSharing.ts';
@@ -12,8 +13,8 @@ const code=ts.transpileModule(raw,{compilerOptions:{jsx:ts.JsxEmit.React,module:
 
 // Execute the actual screen's handlers and state transitions with an in-memory
 // React hook seam and mocked native bridge; no UI runtime/network/phone data.
-function screen({association='active',masked=false,saving=false,failRevocation=false,receiptSent=true,pending=false,failFlush=false,initialMcp=true,applying=false,corrupt=false,relayFailure=false,legacyJournal=false,oldNative=false,batch=false,unknownReceipt=false}={}){
- const state=[],effects=[],calls=[],modules={exports:{}};let i=0,tree,service=oldNative?'legacy':'mcp',command=null,registered=initialMcp,authorized=initialMcp,approved=false,relayRevoked=false,revocations=0;
+function screen({association='active',masked=false,saving=false,failRevocation=false,receiptSent=true,pending=false,failFlush=false,initialMcp=true,applying=false,corrupt=false,relayFailure=false,legacyJournal=false,oldNative=false,batch=false,unknownReceipt=false,siteFlow=false,initialOwner=initialMcp}={}){
+ const state=[],effects=[],calls=[],modules={exports:{}};const localFlow=appLinks.createChatGptAppFlow();let i=0,tree,service=oldNative?'legacy':'mcp',command=null,registered=initialOwner,authorized=initialMcp,approved=false,relayRevoked=false,revocations=0;
  const config={mcp:structuredClone(sharing.initialShareConfiguration)};
  const slots={mcp:initialMcp?(corrupt?'indisponible':association):'absente'},receiptPending={mcp:initialMcp&&(pending||applying||corrupt)};
  const audit=()=>({relayRevoked,auditAvailable:!corrupt,uncertain:applying||corrupt,receipts:pending?1:0,pending:receiptPending.mcp});
@@ -34,7 +35,7 @@ function screen({association='active',masked=false,saving=false,failRevocation=f
   prepareEnrollment:async(regenerate,expected)=>{expectService(expected);calls.push(['prepare',regenerate]);return JSON.stringify({hash:'a'.repeat(64),expires:Date.now()+1800000})},
   activateEnrollment:async(expected)=>{expectService(expected);registered=true;calls.push(['activate']);return true},
   enrollOwner:async(c,expected)=>{expectService(expected);registered=true;calls.push(['enroll',c]);return true},
-  inspectOwnerAuthorization:async(c,expected)=>{expectService(expected);assert.ok(registered);calls.push(['inspect',c]);return JSON.stringify({code:c,expiresAt:new Date(Date.now()+300000).toISOString(),scope:['alfred:read','alfred:propose'],clientName:'ChatGPT',redirectUri:'https://chatgpt.com/connector_platform_oauth_redirect'})},
+  inspectOwnerAuthorization:async(c,expected)=>{expectService(expected);assert.ok(registered);calls.push(['inspect',c]);return JSON.stringify({code:c,expiresAt:new Date(Date.now()+300000).toISOString(),scope:['alfred:read','alfred:propose'],clientName:siteFlow?appLinks.CHATGPT_CLIENT:'ChatGPT',redirectUri:siteFlow?appLinks.CHATGPT_CALLBACK:'https://chatgpt.com/connector_platform_oauth_redirect'})},
   decideOwnerAuthorization:async(c,allow,proposals,expected)=>{expectService(expected);calls.push(['ownerDecision',c,allow,proposals]);approved=allow;return true},
   pairOwner:async(expected)=>{expectService(expected);assert.ok(authorized);calls.push(['pairOwner']);slots.mcp='active';return true},
   resetOwnerPair:async(expected)=>{expectService(expected);slots.mcp='absente';calls.push(['resetOwner']);return true},
@@ -50,8 +51,8 @@ function screen({association='active',masked=false,saving=false,failRevocation=f
   finishRevokedAssociation:async(expected)=>{expectService(expected);assert.equal(slots.mcp,'révoquée');assert.ok(relayRevoked);calls.push(['finishRevoked']);slots.mcp='absente';receiptPending.mcp=false;return true},
  };
  const deps={
-  react:React,'react-native':{Platform:{OS:'android'},NativeModules:{AlfredDirectPublish:native}},
-  '../data/localRefresh':refresh,'../data/chatGptRich':rich,'../data/chatGptSharing':sharing,'./uiProfile':ui,'./ReminderBridge':{remindersAvailable:false,reminderState:async()=>null},'./AlertPanel':{BottomSheet:'BottomSheet'},'./components':{Card:'Card',Button:'Button',Link:'Link',Toggle:'Toggle'},'./Selectors':{Selector:'Selector'},'./nativeTheme':{Text:'Text',TextInput:'TextInput'}
+  react:React,'react-native':{Linking:{openURL:async url=>calls.push(['open',url])},Platform:{OS:'android'},NativeModules:{AlfredDirectPublish:native}},
+  '../data/chatGptAppLinks':{...appLinks,chatGptAppFlow:localFlow},'../data/localRefresh':refresh,'../data/chatGptRich':rich,'../data/chatGptSharing':sharing,'./uiProfile':ui,'./ReminderBridge':{remindersAvailable:false,reminderState:async()=>null},'./AlertPanel':{BottomSheet:'BottomSheet'},'./components':{Card:'Card',Button:'Button',Link:'Link',Toggle:'Toggle'},'./Selectors':{Selector:'Selector'},'./nativeTheme':{Text:'Text',TextInput:'TextInput'}
  };
  new Function('require','exports','module',code)(id=>{assert.ok(id in deps,id);return deps[id]},modules.exports,modules);
  const now=new Date(),day=refresh.parisBudgetDay(now),snapshot={
@@ -60,7 +61,7 @@ function screen({association='active',masked=false,saving=false,failRevocation=f
    pockets:[],allocations:[],transfers:[],recurring:[],transactions:batch?[1,2,3].map(i=>({id:'op'+i,accountId:'fixture-account',date:day,label:'Marchand '+i,amountCents:-100,source:'manual',status:'booked',pocketAssignments:[]})):[],
   }
  };
- const props={snapshot,saving,shareRevision:0,afterReceipt:()=>calls.push(['afterReceipt']),publishRich:async(scope,expected,accounts,automatic)=>{expectService(expected);assert.equal(accounts,JSON.stringify(['fixture-account']));calls.push(['publish',{...scope},automatic]);config[service]={...config[service],publishedScope:{...scope},lastPublished:Date.now(),automatic,status:automatic?'ready':'off'};return Date.now()+86400000},applyChange:async(scope,cmd,expected,batchCapable,selection)=>{expectService(expected);calls.push(['apply',scope,cmd.id,...(cmd.action==='classer_operations'?[selection]:[])]);return true}};
+ const props={snapshot,saving,shareRevision:0,consumeAppLink:()=>{props.appLink=undefined},afterReceipt:()=>calls.push(['afterReceipt']),publishRich:async(scope,expected,accounts,automatic)=>{expectService(expected);assert.equal(accounts,JSON.stringify(['fixture-account']));calls.push(['publish',{...scope},automatic]);config[service]={...config[service],publishedScope:{...scope},lastPublished:Date.now(),automatic,status:automatic?'ready':'off'};return Date.now()+86400000},applyChange:async(scope,cmd,expected,batchCapable,selection)=>{expectService(expected);calls.push(['apply',scope,cmd.id,...(cmd.action==='classer_operations'?[selection]:[])]);return true}};
  function render(){i=0;tree=modules.exports.ChatGptConnector(props);while(effects.length)effects.shift()();return tree}
  function flatten(n){if(Array.isArray(n))return n.flatMap(flatten);if(!n||typeof n!=='object')return [];return [n,...flatten(n.children)]}
  const find=(type,label)=>flatten(tree).find(n=>n.type===type&&(label===undefined||n.props.label===label||n.props.title===label||n.props.accessibilityLabel===label));
@@ -96,10 +97,10 @@ test('mask and saving lock prohibit publication and commands; masking while revi
 });
 test('disconnected entry has only the owner authorization path, code erased on dismissal and no automatic publication',async()=>{
  const s=screen({association:'absente'});await s.flush();assert.ok(s.hasText('Non connecté'));assert.equal(s.count('Card'),1);
- assert.ok(!s.find('Button','Actualiser les données partagées'));assert.ok(!s.find('Link','Changer de connexion'));assert.ok(!s.find('Button','Associer Alfred')||s.find('Button','Saisir un code ChatGPT'));
- await s.press('Saisir un code ChatGPT');assert.ok(s.find('BottomSheet','Autoriser ChatGPT'));assert.ok(s.find('TextInput','Code ChatGPT').props.secureTextEntry);
+ assert.ok(!s.find('Button','Actualiser les données partagées'));assert.ok(!s.find('Link','Changer de connexion'));assert.ok(!s.find('Button','Associer Alfred')||s.find('Link','Autre méthode'));
+ await s.press('Autre méthode');assert.ok(s.find('BottomSheet','Autoriser ChatGPT'));assert.ok(s.find('TextInput','Code ChatGPT').props.secureTextEntry);
  await s.set('TextInput','Code ChatGPT','A'.repeat(22));s.close();
- await s.press('Saisir un code ChatGPT');assert.equal(s.find('TextInput','Code ChatGPT').props.value,'');
+ await s.press('Autre méthode');assert.equal(s.find('TextInput','Code ChatGPT').props.value,'');
  s.close();assert.equal(s.calls.length,0);
 });
 test('failed remote revocation remains unconfirmed and never offers insecure local forget',async()=>{
@@ -120,8 +121,8 @@ test('Single definitive path: owner enrollment, OAuth approval, pairing, opt-in 
  const s=screen({initialMcp:false,legacyJournal:true});await s.flush();assert.ok(s.hasText('Non connecté'));
  assert.ok(s.hasText('ancienne association est conservée localement'));assert.ok(!s.find('Link','Changer de connexion'));assert.equal(s.calls.length,0);
  assert.ok(!s.find('Button','Associer Alfred'));await s.press('Enregistrer ce téléphone');await s.press('Préparer l’inscription');assert.ok(s.hasText('a'.repeat(64)));await s.press('Activer l’inscription');
- await s.press('Saisir un code ChatGPT');await s.set('TextInput','Code ChatGPT','A'.repeat(22));await s.press('Vérifier le code');
- assert.ok(s.find('BottomSheet','Confirmer l’accès ChatGPT'));assert.equal(s.find('Selector','Propositions de modification').props.value,'no');await s.press('Autoriser');
+ await s.press('Autre méthode');await s.set('TextInput','Code ChatGPT','A'.repeat(22));await s.press('Vérifier le code');
+ assert.ok(s.find('BottomSheet','Autoriser ChatGPT'));assert.equal(s.find('Selector','Propositions de modification').props.value,'no');await s.press('Autoriser');
  assert.ok(!s.find('Button','Associer Alfred'));s.completeBrowser();await s.press('Vérifier la connexion');await s.press('Associer Alfred');
  assert.ok(s.hasText('Connecté'));assert.equal(s.slots.mcp,'active');
  await s.press('Actualiser les données partagées');assert.ok(s.hasText('Comptes concernés : Compte fictif'));
@@ -193,4 +194,41 @@ test('an acknowledged uncertain batch must not trigger automatic republishing',a
  s.setCommand({scope:rich.defaultRichScope,command:{id,base:s.generation,expires:Date.now()+600000,action:'classer_operations',items}});
  await s.press('Demandes à valider');await s.press('Tout sélectionner');await s.press('Appliquer 2 classement(s)');
  assert.ok(s.hasText('Résultat local incertain'));assert.ok(!s.calls.some(c=>c[0]==='afterReceipt'));
+});
+
+test('App Link flow requires local initiation and explicit consent; browser return verifies before pairing',async()=>{
+ const s=screen({association:'absente',initialMcp:false,initialOwner:true,siteFlow:true});await s.flush();
+ const link={kind:'authorize',code:'A'.repeat(22),handle:'B'.repeat(43)};
+ s.props.appLink=link;s.render();await s.flush();
+ assert.ok(s.hasText('Demande non initiée'));assert.equal(s.calls.length,0);
+ await s.press('Connecter ChatGPT');assert.deepEqual(s.calls,[['open',appLinks.CHATGPT_CONNECT_URL]]);
+ s.props.appLink=link;s.render();await s.flush();
+ assert.ok(s.find('BottomSheet','Autoriser ChatGPT'));assert.equal(s.find('Selector','Propositions de modification').props.value,'no');
+ assert.ok(!s.hasText(appLinks.CHATGPT_CALLBACK));await s.press('Détails de l’autorisation');assert.ok(s.hasText(appLinks.CHATGPT_CALLBACK));
+ await s.press('Autoriser');assert.deepEqual(s.calls.slice(-2),[['ownerDecision',link.code,true,false],['open',appLinks.chatGptContinueUrl(link)]]);
+ s.completeBrowser();s.props.appLink={kind:'connected'};s.render();await s.flush();
+ assert.equal(s.slots.mcp,'active');assert.ok(s.hasText('ChatGPT connecté'));assert.equal(s.calls.filter(x=>x[0]==='pairOwner').length,1);assert.ok(!s.calls.some(x=>x[0]==='publish'));
+});
+test('App Link rejects untrusted client and unverified return cannot pair',async()=>{
+ const s=screen({association:'absente',initialMcp:false,initialOwner:true});await s.flush();
+ await s.press('Connecter ChatGPT');s.props.appLink={kind:'authorize',code:'A'.repeat(22),handle:'B'.repeat(43)};s.render();await s.flush();
+ assert.ok(!s.find('BottomSheet','Autoriser ChatGPT'));assert.ok(!s.calls.some(x=>x[0]==='ownerDecision'));
+ s.props.appLink={kind:'connected'};s.render();await s.flush();
+ assert.ok(s.hasText('Connexion non confirmée'));assert.ok(!s.calls.some(x=>x[0]==='pairOwner'));
+});
+
+test('already-active return matches a locally started flow; unsolicited return cannot claim success',async()=>{
+ const s=screen({association:'active',initialMcp:true,siteFlow:true});await s.flush();
+ s.props.appLink={kind:'connected'};s.render();await s.flush();
+ assert.ok(s.hasText('Connexion non confirmée'));assert.ok(!s.hasText('ChatGPT connecté.'));assert.ok(!s.calls.some(x=>x[0]==='pairOwner'));
+ await s.press('Autoriser à nouveau ChatGPT');s.props.appLink={kind:'connected'};s.render();await s.flush();
+ assert.ok(s.hasText('ChatGPT connecté.'));assert.ok(!s.calls.some(x=>x[0]==='pairOwner'||x[0]==='publish'));
+});
+
+test('refusing the app-mode consent only resumes the browser to finish denial; cannot pair or publish',async()=>{
+ const s=screen({association:'absente',initialMcp:false,initialOwner:true,siteFlow:true});await s.flush();
+ const link={kind:'authorize',code:'A'.repeat(22),handle:'B'.repeat(43)};
+ await s.press('Connecter ChatGPT');s.props.appLink=link;s.render();await s.flush();
+ await s.press('Refuser');assert.deepEqual(s.calls.slice(-2),[['ownerDecision',link.code,false,false],['open',appLinks.chatGptContinueUrl(link)]]);
+ s.props.appLink={kind:'connected'};s.render();await s.flush();assert.ok(s.hasText('Connexion non confirmée'));assert.equal(s.slots.mcp,'absente');assert.ok(!s.calls.some(x=>x[0]==='pairOwner'||x[0]==='publish'));
 });

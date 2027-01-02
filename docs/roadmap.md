@@ -16,6 +16,10 @@ Maintenir une intégration responsable, tests synthétiques et contre-vérificat
 - Transferts prévisionnels récurrents entre comptes : retirés du lot sur décision du propriétaire. Ne pas développer sans nouvelle demande.
 - Widget dans une pile Samsung : incident résolu en retirant puis réajoutant l’instance affectée. Aucun diagnostic ou correctif supplémentaire sauf récidive.
 
+## Lot connexion ChatGPT — développement approuvé
+
+- Parcours visuel validé : démarrage dans Alfred, transfert HTTPS vérifié vers le téléphone, validation explicite, finalisation OAuth dans le navigateur d’origine, retour et vérification réelle. Code manuel en secours ; aucune architecture multi-utilisateur ni nouveau service. Déploiements MCP/Site et signature Android séparément autorisés.
+
 ## Prochain lot — demandes recueillies, aucun Go de développement
 
 - Calendrier : même rendu pour toutes les échéances, récapitulatif du jour en une seule somme nette (entrées moins sorties), sans libellé et signe moins uniquement si négatif ; couleur de texte normale selon thème. Harmoniser aussi le rendu des montants des lignes, sans distinction visuelle arbitraire selon leur origine. Règle de présentation uniquement, sans mutation des montants métier.

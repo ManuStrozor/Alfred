@@ -7,15 +7,20 @@ import { batchTool, proposalToolName, MAX_MCP_BODY, BatchProposalError } from '.
 import { bodyJSON, json, callTool, purgeData, keyOK } from './core.mjs';
 import {relayRequest} from './relay/worker.mjs';
 export {EncryptedRelay} from './relay/worker.mjs';
-import { READ, PROPOSE, ORIGIN, RESOURCE, activeOwner, ownerPropsValid, activeRedirectClient, validRedirectUri, validAuthRequest, createPhoneAuthorization, browserAuthorization, consumePhoneAuthorization, markAuthorized, deviceConfigOK, deviceRequest, withinRateLimit, purgeDeviceAuth } from './device-auth.mjs';
+import { READ, PROPOSE, ORIGIN, RESOURCE, activeOwner, ownerPropsValid, activeRedirectClient, validRedirectUri, validAuthRequest, SITES_REDIRECT_URI, createPhoneAuthorization, browserAuthorization, consumePhoneAuthorization, markAuthorized, deviceConfigOK, deviceRequest, withinRateLimit, purgeDeviceAuth } from './device-auth.mjs';
 const activeTools=[...tools,batchTool];
 
 const escape=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const exactOrigin=req=>req.headers.get('Origin')===ORIGIN;
 const headers=()=>new Headers({'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Content-Security-Policy':"default-src 'none'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",'X-Frame-Options':'DENY','X-Content-Type-Options':'nosniff','Referrer-Policy':'same-origin'});
-function page(content,status=200,extra){
+function page(content,status=200,extra,appScript=false){
+ // Only the fixed, same-origin fragment-to-form script can run on handoff pages.
  const h=headers();
  if(extra)for(const [k,v] of extra)if(k.toLowerCase()==='set-cookie')h.append(k,v);else if(k.toLowerCase()!=='content-security-policy')h.set(k,v);
+ if(appScript)h.set('Content-Security-Policy',h.get('Content-Security-Policy')+"; script-src 'self'");
+ // Firefox emits Origin:null for a POST initiated by a no-referrer document.
+ // Keep exact origins for the same-origin consent POST without exposing paths.
+ if(appScript)h.set('Referrer-Policy','strict-origin');
  return new Response('<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Alfred</title><body><main><h1>Alfred</h1>'+content+'</main></body></html>',{status,headers:h});
 }
 const redirect=(location,h=new Headers())=>{h.set('Location',location);h.set('Cache-Control','no-store');h.set('Referrer-Policy','no-referrer');return new Response(null,{status:302,headers:h});};
@@ -30,11 +35,56 @@ async function smallForm(req){
 }
 
 const prompt='<p>Alfred consulte uniquement les instantanés que tu partages depuis Android. Les propositions restent à valider dans Alfred. Aucun accès bancaire direct.</p>';
-function consentPage(handle,code,waiting=false,extra){
- return page(prompt+'<p>Dans Alfred Android, ouvre la connexion ChatGPT et copie le code ci-dessous pour vérifier puis approuver cette demande. Ne valide aucun code que tu n’as pas demandé.</p><p><code>'+escape(code)+'</code></p>'+(waiting?'<p>Autorisation du téléphone encore en attente.</p>':'<p>Ce code expire dans dix minutes.</p>')+'<form method="post" action="/authorize"><input type="hidden" name="handle" value="'+escape(handle)+'"><input type="hidden" name="phone_code" value="'+escape(code)+'"><button name="decision" value="continue">Continuer après approbation</button> <button name="decision" value="cancel">Annuler</button></form>',200,extra);
+// These are public Android App Links, NOT an additional authentication channel.
+// Only the existing consent's independent phone decision + browser cookie can grant access.
+const APP_PATH='/app/chatgpt';
+const APP_LINKS=[{relation:['delegate_permission/common.handle_all_urls'],target:{
+ namespace:'android_app',package_name:'fr.manu.alfred.banque',
+ sha256_cert_fingerprints:['3B:32:A7:DB:EF:E2:3A:9B:64:3C:F9:F5:F5:7D:DA:8C:D1:D1:84:1B:5E:9A:EB:16:64:FD:1B:96:B6:01:75:F2']
+}}];
+function consentPage(handle,code,waiting=false,extra,site=false,appLaunch=false){
+ const form='<form method="post" action="/authorize"><input type="hidden" name="handle" value="'+escape(handle)+'"><input type="hidden" name="phone_code" value="'+escape(code)+'"><button name="decision" value="continue">Continuer après approbation</button> <button name="decision" value="cancel">Annuler</button></form>';
+ const manual='<p>Dans Alfred Android, ouvre la connexion ChatGPT et copie le code ci-dessous pour vérifier puis approuver cette demande. Ne valide aucun code que tu n’as pas demandé.</p><p><code>'+escape(code)+'</code></p>'+(waiting?'<p>Autorisation du téléphone encore en attente.</p>':'<p>Ce code expire dans dix minutes.</p>')+form;
+ if(!site||!appLaunch)return page(prompt+manual,200,extra);
+ const link=ORIGIN+APP_PATH+'/authorize#code='+encodeURIComponent(code)+'&handle='+encodeURIComponent(handle);
+ return page(prompt+'<p>Vérifie et autorise la connexion dans Alfred. Ne valide aucune demande que tu n’as pas lancée.</p>'+(waiting?'<p>Autorisation du téléphone encore en attente.</p>':'')+'<p><a '+(appLaunch?'id="open-alfred" ':'')+'rel="noreferrer" href="'+escape(link)+'">Ouvrir Alfred</a></p><details><summary>Autre méthode</summary>'+manual+'</details>'+(appLaunch?'<script src="/app/chatgpt/continue.js"></script>':''),200,extra,appLaunch);
+}
+const continuationScript=`'use strict';
+{
+ const open=document.getElementById('open-alfred');
+ if(location.pathname==='/authorize'&&open){
+  // One best-effort attempt; browsers that require a gesture keep the actual link.
+  location.assign(open.href);
+ }else{
+  const fragment=location.hash,hadQuery=!!location.search;
+  // Erase the fragment even on failure. Never move it into a query or a new URL.
+  try { history.replaceState(null,'',location.pathname); }
+  catch { throw new Error('Retour impossible.'); }
+  const match=/^#code=([A-Za-z0-9_-]{22})&handle=([A-Za-z0-9_-]{43})$/.exec(fragment);
+  const form=document.getElementById('continue');
+  if(match&&form&&!hadQuery){
+   form.elements.namedItem('phone_code').value=match[1];
+   form.elements.namedItem('handle').value=match[2];
+   if(location.pathname==='/app/chatgpt/continue')form.submit();
+   else if(location.pathname==='/app/chatgpt/authorize'){
+    document.getElementById('manual-code').textContent=match[1];
+    form.hidden=false;
+   }
+  }
+ }
+}`;
+function appPage(req,url){
+ const {pathname:path}=url;
+ if(!['/.well-known/assetlinks.json',APP_PATH+'/authorize',APP_PATH+'/continue',APP_PATH+'/connected',APP_PATH+'/continue.js'].includes(path))return null;
+ if(req.method!=='GET'||url.search)return json({message:'Requête invalide.'},req.method!=='GET'?405:400);
+ if(path==='/.well-known/assetlinks.json')return json(APP_LINKS,200,{'Cache-Control':'public, max-age=3600'});
+ if(path===APP_PATH+'/continue.js')return new Response(continuationScript,{headers:{'Content-Type':'text/javascript; charset=utf-8','Cache-Control':'no-store','Content-Security-Policy':"default-src 'none'",'X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'}});
+ if(path===APP_PATH+'/continue')return page('<p>Si la connexion ne se termine pas automatiquement, reviens dans ton navigateur initial et utilise « Autre méthode » pour continuer après approbation.</p><form id="continue" method="post" action="/authorize" hidden><input type="hidden" name="phone_code"><input type="hidden" name="handle"><input type="hidden" name="decision" value="continue"></form><script src="/app/chatgpt/continue.js"></script>',200,undefined,true);
+ if(path===APP_PATH+'/authorize')return page('<p>Si Alfred ne s’est pas ouvert, utilise le code ci-dessous dans Alfred Android ou retourne à la page d’autorisation dans ton navigateur et utilise « Autre méthode ».</p><form id="continue" method="post" action="/authorize" hidden><p><code id="manual-code"></code></p><input type="hidden" name="phone_code"><input type="hidden" name="handle"><button name="decision" value="continue">Continuer après approbation</button> <button name="decision" value="cancel">Annuler</button></form><script src="/app/chatgpt/continue.js"></script>',200,undefined,true);
+ return page('<p>Retourne dans Alfred pour vérifier l’état de la connexion ChatGPT.</p>');
 }
 const defaultHandler={async fetch(req,env){
- const path=new URL(req.url).pathname,method=req.method,oauth=env.OAUTH_PROVIDER;
+ const url=new URL(req.url),path=url.pathname,method=req.method,oauth=env.OAUTH_PROVIDER;
  try{
   if(path==='/authorize'&&method==='GET'){
    const owner=await activeOwner(env);
@@ -43,7 +93,8 @@ const defaultHandler={async fetch(req,env){
    if(!validAuthRequest(request,env))throw Error('Client ou permissions non autorisés.');
    const description=await oauth.describeConsent(request), consent=await oauth.beginConsent(request);
    const code=await createPhoneAuthorization(env,owner,consent.handle,request,description.clientName);
-   return consentPage(consent.handle,code,false,consent.headers);
+   const site=request.redirectUri===SITES_REDIRECT_URI, appHint=url.searchParams.getAll('alfred_app');
+   return consentPage(consent.handle,code,false,consent.headers,site,site&&appHint.length===1&&appHint[0]==='1');
   }
   if(path==='/authorize'&&method==='POST'){
    const f=await smallForm(req.clone());
@@ -66,7 +117,7 @@ const defaultHandler={async fetch(req,env){
     return redirect(denied.redirectTo,denied.headers);
    }
    if(!validRedirectUri(row.redirect_uri,env)||!await activeRedirectClient(env,row.client_id))throw Error('Client non autorisé.');
-   if(row.decision===0)return consentPage(handle,code,true);
+   if(row.decision===0)return consentPage(handle,code,true,undefined,row.redirect_uri===SITES_REDIRECT_URI);
    const approved=await oauth.approveConsent(req,handle);
    if(!validAuthRequest(approved.request,env))throw Error('Client non autorisé.');
    const ticket=await consumePhoneAuthorization(env,row,approved.request);
@@ -140,10 +191,13 @@ async function boundProtocolBody(req,max=16384){
 }
 export default {
  async fetch(req,env,ctx){
-  if(new URL(req.url).origin!==ORIGIN)return json({message:'Hôte non autorisé.'},400);
-  if(!configured(env))return json({message:'Service indisponible.'},503);
+  const url=new URL(req.url);
+  if(url.origin!==ORIGIN)return json({message:'Hôte non autorisé.'},400);
   if(req.url.length>8192)return json({message:'Requête invalide.'},400);
-  const path=new URL(req.url).pathname;
+  // Public immutable verification + browser handoff assets have no data or side effects.
+  const appResponse=appPage(req,url);if(appResponse)return appResponse;
+  if(!configured(env))return json({message:'Service indisponible.'},503);
+  const path=url.pathname;
   // Android uses the existing pair credential and encrypted protocol, not an
   // OAuth token. Only app routes are exposed. The relay enforces its original
   // streamed 100k bound (rich snapshots exceed the OAuth form body limit).
