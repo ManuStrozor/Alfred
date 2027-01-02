@@ -41,3 +41,6 @@ Les préférences rythme et compte principal utilisent la même mutation locale,
 
 ### Demandes ChatGPT
 Les actions locales confirmées sont exécutées dans la même file et recalculées ; l'accusé de réception ne publie pas directement l'instantané distant. Un accusé confirmé peut déclencher une actualisation séparée au premier plan si le propriétaire l'a autorisée explicitement. Voir [contrat](chatgpt.md). Les règles de reprise SQLite sont dans [Données](donnees.md#reprise-sqlite).
+
+### Exécution locale en arrière-plan (0.16.16)
+Un planificateur WorkManager natif déclenche le même ReactHost (tâche JS sans ouverture d’écran), un circuit de travail par fonction ; la file locale est commune au premier plan et à la tâche et un bail natif protège les opérations entre contextes React recréés. Aucune libération forcée d’une écriture encore en cours lors d’un timeout. Les actions bancaires concurrentes partagent une file réseau ; les mutations et publications utilisent une lecture fraîche et une sérialisation des accès. Après mutation, widget et rappels sont suspendus puis republiés sur une lecture cohérente ou invalidés en cas d’échec ; l’interface ouverte invalide ses anciennes projections. Une fin WorkManager ou l’absence de tâche n’atteste pas une publication ou une lecture réussie. [Tests](../mobile/tests/background-runtime-01616.test.mjs).

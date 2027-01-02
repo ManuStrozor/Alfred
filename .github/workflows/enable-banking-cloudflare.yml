@@ -115,10 +115,19 @@ jobs:
           grep -Fq 'add(AlfredPullPackage())' android/app/src/main/java/fr/manu/alfred/banque/MainApplication.kt
           grep -Fq 'add(AlfredDirectPackage())' android/app/src/main/java/fr/manu/alfred/banque/MainApplication.kt
           grep -Fq 'add(AlfredReminderPackage())' android/app/src/main/java/fr/manu/alfred/banque/MainApplication.kt
+          grep -Fq 'add(AlfredBackgroundPackage())' android/app/src/main/java/fr/manu/alfred/banque/MainApplication.kt
+          grep -Fq 'add(AlfredBankNotificationPackage())' android/app/src/main/java/fr/manu/alfred/banque/MainApplication.kt
+          grep -Fq 'androidx.work:work-runtime:2.10.1' android/app/build.gradle
+          for f in AlfredLocalLease.java AlfredBackgroundScheduler.java AlfredBackgroundWorker.java AlfredBackgroundPackage.java; do
+            cmp "native/background/$f" "android/app/src/main/java/fr/manu/alfred/banque/$f"
+          done
+          for f in BankNotificationSelection.java AlfredBankNotificationListener.java AlfredBankNotificationPackage.java; do
+            cmp "native/banknotifications/$f" "android/app/src/main/java/fr/manu/alfred/banque/$f"
+          done
           for f in DueReminderClock.java PocketReminderScheduler.java PocketReminderReceiver.java AlfredReminderPackage.java; do
             cmp "native/reminders/$f" "android/app/src/main/java/fr/manu/alfred/banque/$f"
           done
-          cmp native/reminders/drawable/alfred_reminder_bell.xml android/app/src/main/res/drawable/alfred_reminder_bell.xml
+          cmp native/reminders/drawable/alfred_reminder_icon.png android/app/src/main/res/drawable-nodpi/alfred_reminder_icon.png
           cmp native/direct/AlfredDirectPackage.java android/app/src/main/java/fr/manu/alfred/banque/AlfredDirectPackage.java
           cmp native/direct/DirectCipher.java android/app/src/main/java/fr/manu/alfred/banque/DirectCipher.java
           cmp native/pull/PullGesture.java android/app/src/main/java/fr/manu/alfred/banque/PullGesture.java
@@ -143,9 +152,18 @@ jobs:
           assert len(reminders)==1 and reminders[0].attrib.get(key+'exported')=='false'
           actions={x.attrib.get(key+'name') for x in reminders[0].findall('intent-filter/action')}
           assert {'android.intent.action.BOOT_COMPLETED','android.intent.action.MY_PACKAGE_REPLACED','android.intent.action.TIME_SET','android.intent.action.TIMEZONE_CHANGED'} <= actions
-          permissions={x.attrib.get(key+'name') for x in root.findall('uses-permission')}
+          tools='{http://schemas.android.com/tools}'
+          permissions={x.attrib.get(key+'name') for x in root.findall('uses-permission') if x.attrib.get(tools+'node')!='remove'}
+          blocked={x.attrib.get(key+'name') for x in root.findall('uses-permission') if x.attrib.get(tools+'node')=='remove'}
+          assert {'android.permission.READ_EXTERNAL_STORAGE','android.permission.WRITE_EXTERNAL_STORAGE','android.permission.SYSTEM_ALERT_WINDOW'} <= blocked
           assert {'android.permission.POST_NOTIFICATIONS','android.permission.RECEIVE_BOOT_COMPLETED'} <= permissions
-          assert not ({'android.permission.SCHEDULE_EXACT_ALARM','android.permission.USE_EXACT_ALARM','android.permission.BIND_NOTIFICATION_LISTENER_SERVICE'} & permissions)
+          assert not ({'android.permission.SCHEDULE_EXACT_ALARM','android.permission.USE_EXACT_ALARM','android.permission.BIND_NOTIFICATION_LISTENER_SERVICE','android.permission.QUERY_ALL_PACKAGES'} & permissions)
+          listeners=[x for x in app.findall('service') if x.attrib.get(key+'name','').endswith('AlfredBankNotificationListener')]
+          assert len(listeners)==1 and listeners[0].attrib.get(key+'permission')=='android.permission.BIND_NOTIFICATION_LISTENER_SERVICE'
+          assert listeners[0].attrib.get(key+'exported')=='true'
+          assert {x.attrib.get(key+'name') for x in listeners[0].findall('intent-filter/action')}=={'android.service.notification.NotificationListenerService'}
+          package_queries={p.attrib.get(key+'name') for q in root.findall('queries') for p in q.findall('package')}
+          assert {'com.revolut.revolut','de.traderepublic.app','fr.lcl.android.customerarea'} <= package_queries
           PY_CHECK
           python3 - <<'PY'
           import pathlib,re
@@ -176,7 +194,9 @@ jobs:
           APK="Alfred-${ALFRED_VERSION}-unsigned.apk"
           cp mobile/android/app/build/outputs/apk/release/app-release-unsigned.apk "$APK"
           "$A/aapt" dump badging "$APK" > package.txt
-          "$A/aapt" dump permissions "$APK"
+          "$A/aapt" dump permissions "$APK" > permissions.txt
+          cat permissions.txt
+          if grep -Eq "uses-permission.*android\.permission\.(READ_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE|SYSTEM_ALERT_WINDOW|QUERY_ALL_PACKAGES|SCHEDULE_EXACT_ALARM|USE_EXACT_ALARM|BIND_NOTIFICATION_LISTENER_SERVICE)" permissions.txt; then echo "Permission excessive inattendue"; exit 1; fi
           grep -Fq "package: name='fr.manu.alfred.banque' versionCode='$ALFRED_VERSION_CODE' versionName='$ALFRED_VERSION'" package.txt
           grep -Fxq "application-label:'Alfred'" package.txt
           grep -Eq "^application-icon-[0-9]+:'res/" package.txt

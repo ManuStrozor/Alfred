@@ -56,7 +56,7 @@ test('reste négatif signé et véritable zéro ; limites strictes de cents et c
 test('raccordement explicite : seul le MCP natif, aucune permission de stockage ou export orphelin',()=>{
  const p=read('src/design/ChatGptConnector.tsx'),j=read('JalonDeux.tsx'),manifest=read('app.json'),plugin=read('plugins/withAlfredDirect.js');
  assert.doesNotMatch(p,/label="Enregistrer le fichier JSON"|title="Autoriser l’export"|saveChatGptDocument|AlfredBudgetExport/);
- assert.match(manifest,/withAlfredDirect/);assert.doesNotMatch(manifest,/withAlfredExport|WRITE_EXTERNAL_STORAGE|READ_EXTERNAL_STORAGE/);
+ assert.match(manifest,/withAlfredDirect/);assert.doesNotMatch(manifest,/withAlfredExport/);const android=JSON.parse(manifest).expo.android;for(const permission of ['android.permission.WRITE_EXTERNAL_STORAGE','android.permission.READ_EXTERNAL_STORAGE','android.permission.SYSTEM_ALERT_WINDOW']){assert.ok(android.blockedPermissions.includes(permission));assert.ok(!(android.permissions??[]).includes(permission));}
  assert.match(plugin,/AlfredDirectPackage/);assert.match(plugin,/fs.rm\(path.join\(root,'AlfredExportPackage.java'\),\{force:true\}\)/);
- assert.match(j,/section==='chatgpt-connection'/);assert.doesNotMatch(j,/saveChatGptDocument|exportChatGptAccount/);assert.match(j,/publishChatGptRich\(await lifecycle.current.refresh\(\),scope,service,accounts,automatic\)/);
+ assert.match(j,/section==='chatgpt-connection'/);assert.doesNotMatch(j,/saveChatGptDocument|exportChatGptAccount/);assert.match(j,/lane\.refreshAndAccess\(async fresh=>\{if\(lifecycle.current!==lane\|\|fresh.day!==today\(\)\)throw Error\([^)]*\);return publishChatGptRich\(fresh,scope,service,accounts,automatic,background\);\}\)/);
 });

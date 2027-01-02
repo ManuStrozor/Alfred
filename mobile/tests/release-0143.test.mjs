@@ -5,12 +5,15 @@ const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
 test('direct publication remains explicit, shares the canonical projection and refresh, retains mask and definitive backend',()=>{
  const ui=read('src/design/ChatGptConnector.tsx'),entry=read('JalonDeux.tsx');
  assert.match(ui,/richSnapshot\(snapshot,scope,new Date\(\),true,await enrichedPublication\(\)\)/);
- assert.match(ui,/direct\.publishScoped\(p.json,p.proof,approvedAccounts,automatic,service\)/);
+ assert.match(ui,/direct\.publishScoped\(p.json,p.proof,approvedAccounts,automatic,service,background&&automatic\)/);
+ assert.match(ui,/snapshot.day!==parisBudgetDay\(\)\|\|stableUi\(snapshot.prefs\).hideAmounts/);
+ assert.match(ui,/background=automatic&&backgroundReview/);assert.match(ui,/setPanel\(null\);setBackgroundReview\(false\)/);
+ assert.match(ui,/publishRich\(review.scope,service,review.accountIdentity,automatic,background\)/);
  assert.doesNotMatch(ui,/publishChatGptSnapshot|selectService|alfred-demo-budget-mcp/);
  assert.doesNotMatch(ui,/label="Publier un résumé limité|label="Exporter un instantané JSON"/);
  assert.match(ui,/if\(locked\|\|masked\|\|stale\|\|association!=='active'\|\|inFlight.current\|\|!configLoaded\|\|!ownerReady\|\|!start\(true,true\)\)return/);
  assert.match(ui,/if\(!richReview\|\|reviewRef.current!==richReview\)return;[\s\S]*?if\(richReview.day!==parisBudgetDay\(\)\)[\s\S]*?if\(!start\(true,true\)\)return;/);
- assert.doesNotMatch(entry,/publishChatGptAccount|publishChatGptSnapshot/);assert.match(entry,/publishChatGptRich\(await lifecycle.current.refresh\(\),scope,service,accounts,automatic\)/);
+ assert.doesNotMatch(entry,/publishChatGptAccount|publishChatGptSnapshot/);assert.match(entry,/lane\.refreshAndAccess\(async fresh=>\{if\(lifecycle.current!==lane\|\|fresh.day!==today\(\)\)throw Error\([^)]*\);return publishChatGptRich\(fresh,scope,service,accounts,automatic,background\);\}\)/);
  assert.match(ui,/label=\{config.automatic\?[^\n]*'Publier sur ChatGPT'\} disabled=\{locked\|\|masked\|\|!ownerReady\|\|association!=='active'\}/);
  assert.match(ui,/secureTextEntry autoCorrect=\{false\}/);
  assert.match(ui,/setCode\(''\);setPanel\(null\)/);

@@ -19,16 +19,16 @@ test('Native automatic sharing cannot migrate snapshot schema without explicit o
  assert.match(auto,/if\(pending\(data\)\)\{promise.resolve\(false\);return;\}/);
  assert.match(auto,/if\(snapshot.has\("enrichissement"\)!=data.optBoolean\("rich_enriched",false\)\)\{\s*setSharingState\(target,"review",true\);promise.resolve\(false\);return;\s*\}/);
  assert.match(auto,/if\(analysisVersion\(snapshot\)!=data.optInt\("rich_analysis_version",0\)\)\{\s*setSharingState\(target,"review",true\);promise.resolve\(false\);return;\s*\}/);
- assert.ok(auto.indexOf('if(analysisVersion(snapshot)!=')<auto.indexOf('publishRichContent(data,document,proof,true)'));
- assert.ok(auto.indexOf('if(pending(data))')<auto.indexOf('publishRichContent(data,document,proof,true)'));
- assert.ok(auto.indexOf('snapshot.has("enrichissement")!=')<auto.indexOf('publishRichContent(data,document,proof,true)'));
+ assert.ok(auto.indexOf('if(analysisVersion(snapshot)!=')<auto.indexOf('publishRichContent(data,document,proof,true,backgroundRun,consentVersion)'));
+ assert.ok(auto.indexOf('if(pending(data))')<auto.indexOf('publishRichContent(data,document,proof,true,backgroundRun,consentVersion)'));
+ assert.ok(auto.indexOf('snapshot.has("enrichissement")!=')<auto.indexOf('publishRichContent(data,document,proof,true,backgroundRun,consentVersion)'));
  assert.doesNotMatch(auto,/clearAssociation\(|deleteEntry\(|flushReceipts\(|saveAssociation\(/);
  assert.match(auto,/if\(prefs.getLong\(autoRetryKey\(target\),0\)>now\)\{promise.resolve\(false\);return;\}/);
  assert.match(auto,/if\(reusablePublication\(data.optBoolean\("rich_batch_capable",false\),localDigest\(proof\).equals\(data.optString\("rich_local_digest"\)\),sameReminders\(reminders,previous\),day\(new Date\(generation\)\).equals\(snapshot.optString\("jour_budget"\)\)&&day\(\).equals\(snapshot.optString\("jour_budget"\)\),generation,now\)\)/);
  assert.match(auto,/failure.status==423[\s\S]*putLong\(autoRetryKey\(target\),System.currentTimeMillis\(\)\+60000L\)/);
  const manual=between('@ReactMethod public void publishScoped(', '@ReactMethod public void publishAutomatic(');
  assert.match(manual,/sameScope\(requested,shareScope\(target\)\)/);
- assert.match(manual,/publishRichContent\(data,document,proof,false\)/);
+ assert.match(manual,/publishRichContent\(data,document,proof,false,false,consentVersion\)/);
 });
 
 test('Published metadata is authenticated locally, null-safe, and never substituted for pending command proof',()=>{

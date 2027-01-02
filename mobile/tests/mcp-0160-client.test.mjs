@@ -6,8 +6,10 @@ const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
 test('Native consent is bound to the exact selected transport before accessing the encrypted association or relay',()=>{
  const source=read('native/direct/AlfredDirectPackage.java'),routing=read('native/direct/DirectTransport.java');
  const method=name=>{const start=source.indexOf('@ReactMethod public void '+name+'(');assert.ok(start>=0,name);const end=source.indexOf('@ReactMethod public void ',start+1);return source.slice(start,end<0?undefined:end)};
- for(const name of ['publishScoped','publishAutomatic','sharingConfiguration','setSharingScope','stopAutomaticSharing','pauseAutomaticSharing','ownerStatus','enrollOwner','prepareEnrollment','activateEnrollment','inspectOwnerAuthorization','decideOwnerAuthorization','pairOwner','resetOwnerPair','readCommand','validateCommand','commandReceipt','disconnectMcp','finishRevokedAssociation']){
-  const body=method(name);assert.match(body,/String expected(?:,boolean review)?,Promise promise/);assert.match(body,/requireSelected\(expected\)/);
+ for(const name of ['publishScoped','publishAutomatic','sharingConfiguration','setSharingScope','stopAutomaticSharing','stopBackgroundSharing','pauseAutomaticSharing','ownerStatus','enrollOwner','prepareEnrollment','activateEnrollment','inspectOwnerAuthorization','decideOwnerAuthorization','pairOwner','resetOwnerPair','readCommand','validateCommand','validateBatchCommand','commandReceipt','commandBatchReceipt','disconnectMcp','finishRevokedAssociation']){
+  const body=method(name),expected={publishScoped:'enableBackground',publishAutomatic:'background',pauseAutomaticSharing:'review'}[name];
+  assert.ok(body.split('){')[0].endsWith('String expected'+(expected?',boolean '+expected:'')+',Promise promise'),name+' exact expected transport');assert.match(body,/requireSelected\(expected\)/);
+  const selectedAt=body.indexOf('requireSelected(expected)'),access=body.search(/stored\(|deviceRequest\(|request\(/);if(access>=0)assert.ok(selectedAt<access||body.slice(access).startsWith('stored(requireSelected(expected))'),name+' checks transport before access');
  }
  assert.match(source,/target=requireSelected\(expected\)[\s\S]*target\.verifyPairCode\(code,Module::unb64\)[\s\S]*request\(target,"claim",new JSONObject\(\)\.put\("pair",parts\[1\]\)\.put\("claim",parts\[2\]\),null\)/);
  assert.match(source,/HttpsURLConnection c=\(HttpsURLConnection\)target\.endpoint\(op\)\.openConnection\(\)/);
@@ -29,5 +31,8 @@ test('Definitive mode uses the exact existing MCP slot and never reads, migrates
  assert.match(source,/DEVICE_SLOT="sealed_mcp_owner",DEVICE_ALIAS="AlfredMcpOwnerDeviceV1"/);
  assert.match(source,/private void readyToPublish\(JSONObject data\)[\s\S]*data\.has\("applying_command"\)[\s\S]*flushReceipts\(data\)/);
  assert.doesNotMatch(source,/SQLite|deleteDatabase|removeCreated|enablebanking/);
- const j=read('JalonDeux.tsx');assert.match(j,/publishChatGptRich\(await lifecycle.current.refresh\(\),scope,service,accounts,automatic\)/);assert.match(j,/validateChatGptCommand\(fresh,scope,cmd,true,service,batchCapable,publication\)/);
+ assert.match(source,/enableBackground&&\(!enableAuto\|\|!requested.has\("familles"\)\)/);
+ assert.match(source,/if\(backgroundRun&&!backgroundGranted\(target,data\)\)\{promise.resolve\(false\);return;\}/);
+ const local=read('src/data/localRefresh.ts');assert.match(local,/refreshAndAccess<T>\(action:[^\n]*this.enqueue\(async\(\)=>action\(await this.read\(\),this.repo\)\)/);
+ const j=read('JalonDeux.tsx');assert.match(j,/lane\.refreshAndAccess\(async fresh=>\{if\(lifecycle.current!==lane\|\|fresh.day!==today\(\)\)throw Error\([^)]*\);return publishChatGptRich\(fresh,scope,service,accounts,automatic,background\);\}\)/);assert.match(j,/validateChatGptCommand\(fresh,scope,cmd,true,service,batchCapable,publication\)/);
 });

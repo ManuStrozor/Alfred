@@ -35,6 +35,7 @@ import java.util.Locale;
 import java.util.TimeZone;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicLong;
 
 /** Explicit native direct publication. Never send a plaintext snapshot, key,
  * account identifier, or the full association code over the network. */
@@ -46,11 +47,16 @@ public final class AlfredDirectPackage implements ReactPackage {
   private static final String DEVICE_SLOT="sealed_mcp_owner",DEVICE_ALIAS="AlfredMcpOwnerDeviceV1",ENROLL_SLOT="sealed_mcp_enrollment",ENROLL_ALIAS="AlfredMcpEnrollmentV1";
   private static final int RICH_BYTES=65536, COMMAND_RESPONSE_BYTES=65536;
   private static final String BATCH_CLASSIFICATION="batch_classification_v1";
+  private static final String POCKET_SCHEDULE="pocket_schedule_v1";
   private static final int MAX_PROOF_CHARS=8000000;
   private static final long SHARE_FRESHNESS_MS=30L*60000L;
   private static final int FLAGS=Base64.URL_SAFE|Base64.NO_PADDING|Base64.NO_WRAP;
   private final SharedPreferences prefs;
-  private final ExecutorService queue=Executors.newSingleThreadExecutor();
+  private static final ExecutorService queue=Executors.newSingleThreadExecutor();
+  private static final AtomicLong consentEpoch=new AtomicLong();
+  private volatile boolean invalidated=false;
+  private void invalidateConsent(String expected){if("mcp".equals(expected))consentEpoch.incrementAndGet();}
+  private boolean sameConsent(long version){return !invalidated&&consentEpoch.get()==version;}
   private final SecureRandom rng=new SecureRandom();
   Module(ReactApplicationContext c){super(c);prefs=c.getSharedPreferences("alfred_direct_private",Context.MODE_PRIVATE);}
   @Override public String getName(){return "AlfredDirectPublish";}
@@ -179,11 +185,11 @@ public final class AlfredDirectPackage implements ReactPackage {
    // generated code. The owner administrator configures the hash server-side.
    promise.resolve(new JSONObject().put("hash",hexDigest(data.getString("code"))).put("expires",data.getLong("expires")).toString());
   });}
-  @ReactMethod public void activateEnrollment(String expected,Promise promise){perform(promise,()->{
+  @ReactMethod public void activateEnrollment(String expected,Promise promise){invalidateConsent(expected);perform(promise,()->{
    DirectTransport target=requireSelected(expected);JSONObject data=preparedEnrollment();if(data==null)throw new UserFailure("L’inscription a expiré. Prépare une nouvelle empreinte.");
    enrollOwnerCode(target,data.getString("code"));promise.resolve(true);
   });}
-  @ReactMethod public void enrollOwner(String code,String expected,Promise promise){perform(promise,()->{
+  @ReactMethod public void enrollOwner(String code,String expected,Promise promise){invalidateConsent(expected);perform(promise,()->{
    enrollOwnerCode(requireSelected(expected),code);promise.resolve(true);
   });}
   private void enrollOwnerCode(DirectTransport target,String code) throws Exception {
@@ -252,7 +258,7 @@ public final class AlfredDirectPackage implements ReactPackage {
    return request(target,op,body,credential);
   }
   private interface Job{void run() throws Exception;}
-  private void perform(Promise promise,Job job){queue.submit(()->{try{job.run();}catch(RelayFailure e){
+  private void perform(Promise promise,Job job){queue.submit(()->{try{if(invalidated)throw new IllegalStateException();job.run();}catch(RelayFailure e){
    String message=e.status==401||e.status==404?"Association absente ou expirée. Retire-la puis associe de nouveau Alfred.":e.status==409?"Instantané plus ancien ou déjà publié. Actualise Alfred et recommence.":e.status==429?"Réessaye dans quelques secondes.":"Relais indisponible. Réessaye plus tard.";
    promise.reject("DIRECT",message);
   }catch(UserFailure e){promise.reject("DIRECT",e.getMessage());}catch(Exception ignored){promise.reject("DIRECT","Publication directe indisponible. Vérifie l’association et réessaye.");}});}
@@ -290,6 +296,8 @@ public final class AlfredDirectPackage implements ReactPackage {
   }
   private static String scopeKey(DirectTransport t){return "sharing_scope_"+t.id;}
   private static String autoKey(DirectTransport t){return "sharing_auto_"+t.id;}
+  private static String backgroundKey(DirectTransport t){return "sharing_background_"+t.id;}
+  private static String backgroundAttemptKey(DirectTransport t){return "sharing_background_attempt_"+t.id;}
   private static String shareStatusKey(DirectTransport t){return "sharing_status_"+t.id;}
   private static String autoRetryKey(DirectTransport t){return "sharing_retry_after_"+t.id;}
   private static final List<String> SHARE_FAMILIES=Arrays.asList("comptes","budget","pochettes","operations","deplacements","previsions","previsionnel","cycles","regles","paie","rappels");
@@ -324,15 +332,21 @@ public final class AlfredDirectPackage implements ReactPackage {
   private static boolean sameScope(JSONObject a,JSONObject b) throws Exception {return a!=null&&b!=null&&checkedScope(a).toString().equals(checkedScope(b).toString());}
   private void setSharingState(DirectTransport t,String status,boolean disable) throws Exception {
    SharedPreferences.Editor edit=prefs.edit().putString(shareStatusKey(t),status);
-   if(disable)edit.putBoolean(autoKey(t),false).remove(autoRetryKey(t));
+   if(disable)edit.putBoolean(autoKey(t),false).putBoolean(backgroundKey(t),false).remove(autoRetryKey(t)).remove(backgroundAttemptKey(t));
    if(!edit.commit())throw new IllegalStateException();
   }
   private boolean autoGranted(DirectTransport t,JSONObject data) throws Exception {
    return !accessRevoked(t)&&data!=null&&data.optLong("pair_expiry")>System.currentTimeMillis()&&prefs.getBoolean(autoKey(t),false)
      &&sameScope(shareScope(t),data.optJSONObject("auto_scope"))&&secretOk(data.optString("auto_accounts"));
   }
+  private boolean backgroundGranted(DirectTransport t,JSONObject data) throws Exception {
+   // Only a new, explicit successful publication can write both grants.
+   // The private preference is a revocation switch; the consent itself is sealed.
+   return autoGranted(t,data)&&prefs.getBoolean(backgroundKey(t),false)&&Boolean.TRUE.equals(data.opt("auto_background"))
+     &&shareScope(t).has("familles")&&sameScope(shareScope(t),data.optJSONObject("rich_scope"));
+  }
   private JSONObject shareConfiguration(DirectTransport t,JSONObject data) throws Exception {
-   return new JSONObject().put("scope",shareScope(t)).put("automatic",autoGranted(t,data))
+   return new JSONObject().put("scope",shareScope(t)).put("automatic",autoGranted(t,data)).put("background",backgroundGranted(t,data))
     .put("lastPublished",data!=null&&data.optLong("rich_generation")>0?data.getLong("rich_generation"):JSONObject.NULL)
     .put("publishedScope",data!=null&&data.has("rich_scope")?publishedScope(data):JSONObject.NULL)
     .put("status",prefs.getString(shareStatusKey(t),"off"));
@@ -342,19 +356,24 @@ public final class AlfredDirectPackage implements ReactPackage {
    try{data=stored(target);}catch(Exception failure){if(!accessRevoked(target))throw failure;}
    promise.resolve(shareConfiguration(target,data).toString());
   });}
-  @ReactMethod public void setSharingScope(String raw,String expected,Promise promise){perform(promise,()->{
+  @ReactMethod public void setSharingScope(String raw,String expected,Promise promise){invalidateConsent(expected);perform(promise,()->{
    DirectTransport target=requireSelected(expected);JSONObject next=checkedScope(new JSONObject(raw));
    if(!sameScope(next,shareScope(target))){
     // A settings edit never sends data. It atomically suspends previously
     // approved automation even when offline; explicit new publication required.
-    if(!prefs.edit().putString(scopeKey(target),next.toString()).putBoolean(autoKey(target),false).putString(shareStatusKey(target),"off").commit())throw new IllegalStateException();
+    if(!prefs.edit().putString(scopeKey(target),next.toString()).putBoolean(autoKey(target),false).putBoolean(backgroundKey(target),false).remove(backgroundAttemptKey(target)).putString(shareStatusKey(target),"off").commit())throw new IllegalStateException();
    }
    promise.resolve(shareConfiguration(target,stored(target)).toString());
   });}
-  @ReactMethod public void stopAutomaticSharing(String expected,Promise promise){perform(promise,()->{
+  @ReactMethod public void stopAutomaticSharing(String expected,Promise promise){invalidateConsent(expected);perform(promise,()->{
    DirectTransport target=requireSelected(expected);setSharingState(target,"off",true);promise.resolve(true);
   });}
-  @ReactMethod public void pauseAutomaticSharing(String expected,boolean review,Promise promise){perform(promise,()->{
+  @ReactMethod public void stopBackgroundSharing(String expected,Promise promise){invalidateConsent(expected);perform(promise,()->{
+   DirectTransport target=requireSelected(expected);
+   if(!prefs.edit().putBoolean(backgroundKey(target),false).remove(backgroundAttemptKey(target)).commit())throw new IllegalStateException();
+   promise.resolve(true);
+  });}
+  @ReactMethod public void pauseAutomaticSharing(String expected,boolean review,Promise promise){if(review)invalidateConsent(expected);perform(promise,()->{
    DirectTransport target=requireSelected(expected);if(autoGranted(target,stored(target)))setSharingState(target,review?"review":"error",review);promise.resolve(true);
   });}
   @ReactMethod public void connectionStatus(Promise promise){perform(promise,()->{
@@ -432,28 +451,36 @@ public final class AlfredDirectPackage implements ReactPackage {
   private static boolean reusablePublication(boolean batch,boolean proofMatches,boolean remindersMatch,boolean sameDay,long generation,long now){
    return batch&&proofMatches&&remindersMatch&&sameDay&&generation>0&&now>=generation&&now-generation<SHARE_FRESHNESS_MS;
   }
+  private static boolean backgroundDue(long generation,long attempt,long now){
+   long latest=Math.max(generation,attempt);return latest>0&&now>=latest&&now-latest>=SHARE_FRESHNESS_MS;
+  }
   /** Explicit review or a previously approved exact scope. Account identifiers
    * are hashed only locally; they never become part of the network request. */
-  @ReactMethod public void publishScoped(String document,String proof,String accounts,boolean enableAuto,String expected,Promise promise){perform(promise,()->{
+  @ReactMethod public void publishScoped(String document,String proof,String accounts,boolean enableAuto,String expected,boolean enableBackground,Promise promise){long consentVersion=consentEpoch.get();perform(promise,()->{
+   if(!sameConsent(consentVersion))throw new UserFailure("Autorisation modifiée. Vérifie le nouvel aperçu.");
    DirectTransport target=requireSelected(expected);if(accessRevoked(target))throw new UserFailure("Accès révoqué.");
    JSONObject data=stored(target);
    if(data==null||data.optLong("pair_expiry")<=System.currentTimeMillis())throw new UserFailure("Association indisponible.");
    JSONObject requested=checkedScope(new JSONObject(document).getJSONObject("scope"));
    if(!sameScope(requested,shareScope(target)))throw new UserFailure("Les paramètres du partage ont changé. Vérifie-les avant de republier.");
-   if(accounts==null||accounts.length()>16384)throw new IllegalArgumentException();
+   if(accounts==null||accounts.length()>16384||enableBackground&&(!enableAuto||!requested.has("familles")))throw new IllegalArgumentException();
    setSharingState(target,"off",true);
    try{
-    long expiry=publishRichContent(data,document,proof,false);
+    long expiry=publishRichContent(data,document,proof,false,false,consentVersion);
     if(enableAuto){
-     data.put("auto_scope",requested).put("auto_accounts",localDigest(accounts));saveAssociation(data);
-     if(!prefs.edit().putBoolean(autoKey(target),true).putString(shareStatusKey(target),"ready").commit())throw new IllegalStateException();
+     if(!sameConsent(consentVersion))throw new UserFailure("Instantané publié, mais autorisation automatique modifiée. Vérifie le nouvel aperçu.");
+     data.put("auto_scope",requested).put("auto_accounts",localDigest(accounts)).put("auto_background",enableBackground);saveAssociation(data);
+     if(!prefs.edit().putBoolean(autoKey(target),true).putBoolean(backgroundKey(target),enableBackground).putString(shareStatusKey(target),"ready").commit())throw new IllegalStateException();
     }else setSharingState(target,"off",true);
     promise.resolve((double)expiry);
    }catch(Exception failure){setSharingState(target,"error",true);throw failure;}
   });}
-  @ReactMethod public void publishAutomatic(String document,String proof,String accounts,String expected,Promise promise){perform(promise,()->{
+  @ReactMethod public void publishAutomatic(String document,String proof,String accounts,String expected,boolean background,Promise promise){long consentVersion=consentEpoch.get();perform(promise,()->{
    DirectTransport target=requireSelected(expected);if(accessRevoked(target)){promise.resolve(false);return;}JSONObject data=stored(target);
    if(!autoGranted(target,data)){promise.resolve(false);return;}
+   if(!sameConsent(consentVersion)){promise.resolve(false);return;}
+   boolean backgroundRun=background||getReactApplicationContext().getLifecycleState()!=com.facebook.react.common.LifecycleState.RESUMED;
+   if(backgroundRun&&!backgroundGranted(target,data)){promise.resolve(false);return;}
    // A previous release might have recovered an unknown outcome without pausing
    // auto-sharing. Require explicit review if that outcome postdates publication.
    if(unreviewedUnknown(data)){setSharingState(target,"review",true);promise.resolve(false);return;}
@@ -470,23 +497,44 @@ public final class AlfredDirectPackage implements ReactPackage {
    if(analysisVersion(snapshot)!=data.optInt("rich_analysis_version",0)){
     setSharingState(target,"review",true);promise.resolve(false);return;
    }
+   // An existing automatic grant cannot silently gain a new proposal capability.
+   if(((publicationCapabilities(snapshot)&2)!=0)!=data.optBoolean("rich_schedule_capable",false)){
+    setSharingState(target,"review",true);promise.resolve(false);return;
+   }
    Object reminders=snapshotReminders(snapshot),previous=publishedReminders(data);
    long now=System.currentTimeMillis(),generation=data.optLong("rich_generation");
    if(prefs.getLong(autoRetryKey(target),0)>now){promise.resolve(false);return;}
+   // Background requests are strictly rate-limited even if the financial proof changes.
+   // Persist attempts before the network, so process death or duplicate work cannot retry early.
+   if(backgroundRun&&!backgroundDue(generation,prefs.getLong(backgroundAttemptKey(target),0),now)){promise.resolve(false);return;}
    // A successful foreground local read may renew a 30-minute-old snapshot,
    // or publish changed reminder state without waiting for financial changes.
-   // This is not a bank sync and creates no periodic/background network task.
+   // This does not read the bank; a separately consented background job supplies fresh local data.
    if(reusablePublication(data.optBoolean("rich_batch_capable",false),localDigest(proof).equals(data.optString("rich_local_digest")),sameReminders(reminders,previous),day(new Date(generation)).equals(snapshot.optString("jour_budget"))&&day().equals(snapshot.optString("jour_budget")),generation,now)){
     setSharingState(target,"ready",false);promise.resolve(false);return;
    }
+   if(backgroundRun&&!prefs.edit().putLong(backgroundAttemptKey(target),now).commit())throw new IllegalStateException();
    try{
-    publishRichContent(data,document,proof,true);setSharingState(target,"ready",false);promise.resolve(true);
+    // Recheck the lifecycle immediately before the send; a foreground event may have lost its activity.
+    if(!backgroundRun&&getReactApplicationContext().getLifecycleState()!=com.facebook.react.common.LifecycleState.RESUMED){promise.resolve(false);return;}
+    publishRichContent(data,document,proof,true,backgroundRun,consentVersion);setSharingState(target,"ready",false);promise.resolve(true);
    }catch(RelayFailure failure){
     if(failure.status==423){if(!prefs.edit().putLong(autoRetryKey(target),System.currentTimeMillis()+60000L).putString(shareStatusKey(target),"pending").commit())throw new IllegalStateException();promise.resolve(false);return;}
     setSharingState(target,"error",false);throw failure;
    }catch(Exception failure){setSharingState(target,"error",false);throw failure;}
   });}
-  private long publishRichContent(JSONObject data,String document,String proof,boolean automatic) throws Exception {
+  /** Persist exact capability flags for proof reconstruction. Old snapshots
+   * can omit the list or advertise batch only; new selective scopes may use
+   * either or both, in canonical order. */
+  private static int publicationCapabilities(JSONObject snapshot)throws Exception{
+   if(!snapshot.has("capabilities"))return 0;
+   JSONArray capabilities=snapshot.getJSONArray("capabilities");
+   boolean batch=BATCH_CLASSIFICATION.equals(capabilities.optString(0));
+   boolean schedule=POCKET_SCHEDULE.equals(capabilities.optString(batch?1:0));
+   if(capabilities.length()==0||capabilities.length()!=(batch?1:0)+(schedule?1:0)||schedule&&(!snapshot.has("enrichissement")||snapshot.optInt("analyse_version")!=1))throw new IllegalArgumentException();
+   return (batch?1:0)|(schedule?2:0);
+  }
+  private long publishRichContent(JSONObject data,String document,String proof,boolean automatic,boolean backgroundRun,long consentVersion) throws Exception {
    requireActiveOwnerAssociation(selected());readyToPublish(data);
    byte[] raw=document.getBytes(StandardCharsets.UTF_8),key=null;
    try{
@@ -496,16 +544,18 @@ public final class AlfredDirectPackage implements ReactPackage {
     boolean enriched=snapshot.has("enrichissement");Object reminders=snapshotReminders(snapshot);int analysis=analysisVersion(snapshot);
     long generation=generated(snapshot.optString("genere_le")),now=System.currentTimeMillis();
     if(snapshot.optInt("schema_version")!=2||!"EUR".equals(snapshot.optString("devise"))||!day().equals(budgetDay)||generation<=now-86400000L||generation>now+300000L||!DirectTransport.MCP.id.equals(data.getString("service")))throw new IllegalArgumentException();
+    int capabilityFlags=publicationCapabilities(snapshot);
+    boolean batch=(capabilityFlags&1)!=0,schedule=(capabilityFlags&2)!=0;
     String pair=data.getString("pair");key=unb64(data.getString("key"));byte[] iv=new byte[12];rng.nextBytes(iv);
     byte[] ciphertext=DirectCipher.transform(key,iv,raw,"ALFRED2|"+pair+"|"+generation+"|"+budgetDay,true);
     JSONObject envelope=new JSONObject().put("v",2).put("pair",pair).put("generated",generation).put("day",budgetDay).put("nonce",b64(iv)).put("ciphertext",b64(ciphertext));
     JSONObject body=new JSONObject().put("pair",pair).put("envelope",envelope);
     if(automatic)body.put("automatic",true);
+    if(!sameConsent(consentVersion))throw new UserFailure("Actualisation suspendue : autorisation modifiée.");
+    if(automatic&&(backgroundRun?!backgroundGranted(selected(),data):getReactApplicationContext().getLifecycleState()!=com.facebook.react.common.LifecycleState.RESUMED))throw new UserFailure("Actualisation suspendue : autorisation ou état de l’app modifié.");
     JSONObject response=request(data,"publish",body,data.getString("token"));
     if(response.optLong("expires")<=now)throw new IllegalArgumentException();
-    JSONArray capabilities=snapshot.optJSONArray("capabilities");
-    boolean batch=capabilities!=null&&capabilities.length()==1&&BATCH_CLASSIFICATION.equals(capabilities.optString(0));
-    data.put("rich_generation",generation).put("rich_scope",snapshot.getJSONObject("scope")).put("rich_digest",proofDigest).put("rich_local_digest",localDigest(proof)).put("rich_batch_capable",batch).put("rich_enriched",enriched).put("rich_reminders",reminders).put("rich_analysis_version",analysis);
+    data.put("rich_generation",generation).put("rich_scope",snapshot.getJSONObject("scope")).put("rich_digest",proofDigest).put("rich_local_digest",localDigest(proof)).put("rich_batch_capable",batch).put("rich_schedule_capable",schedule).put("rich_enriched",enriched).put("rich_reminders",reminders).put("rich_analysis_version",analysis);
     data.remove("reviewed_batch_id");data.remove("reviewed_batch_count");data.remove("reviewed_batch_digest");saveAssociation(data);
     return response.getLong("expires");
    }finally{Arrays.fill(raw,(byte)0);if(key!=null)Arrays.fill(key,(byte)0);}
@@ -621,9 +671,10 @@ public final class AlfredDirectPackage implements ReactPackage {
     JSONObject cmd=new JSONObject(new String(raw,StandardCharsets.UTF_8));
     if(!id.equals(cmd.optString("id"))||base!=cmd.optLong("base")||expires!=cmd.optLong("expires"))throw new IllegalArgumentException();
     boolean batch="classer_operations".equals(cmd.optString("action"));JSONArray items=cmd.optJSONArray("items");
+    if("modifier_echeancier_pochette".equals(cmd.optString("action"))&&!data.optBoolean("rich_schedule_capable",false))throw new UserFailure("Actualise les données avant de traiter cet échéancier.");
     if(batch!=(count!=0)||batch&&(items==null||items.length()!=count))throw new IllegalArgumentException();
     if(batch){data.put("reviewed_batch_id",id).put("reviewed_batch_count",count).put("reviewed_batch_digest",batchDigest(c));saveAssociation(data);}
-    promise.resolve(new JSONObject().put("command",cmd).put("scope",publishedScope(data)).put("batchCapable",data.optBoolean("rich_batch_capable",false)).put("enriched",data.optBoolean("rich_enriched",false)).put("reminders",publishedReminders(data)).put("analysisVersion",data.optInt("rich_analysis_version",0)).toString());
+    promise.resolve(new JSONObject().put("command",cmd).put("scope",publishedScope(data)).put("batchCapable",data.optBoolean("rich_batch_capable",false)).put("scheduleCapable",data.optBoolean("rich_schedule_capable",false)).put("enriched",data.optBoolean("rich_enriched",false)).put("reminders",publishedReminders(data)).put("analysisVersion",data.optInt("rich_analysis_version",0)).toString());
    }finally{Arrays.fill(key,(byte)0);if(raw!=null)Arrays.fill(raw,(byte)0);}
   });}
   @ReactMethod public void validateCommand(String id,double generation,String document,String proof,boolean commit,String expected,Promise promise){perform(promise,()->{
@@ -678,7 +729,7 @@ public final class AlfredDirectPackage implements ReactPackage {
    if(sent&&!prefs.edit().remove(autoRetryKey(selected())).commit())throw new IllegalStateException();
    promise.resolve(makeReceipt(id,outcome,count,number).put("sent",sent).toString());
   });}
-  @ReactMethod public void disconnectMcp(String expected,Promise promise){perform(promise,()->{
+  @ReactMethod public void disconnectMcp(String expected,Promise promise){invalidateConsent(expected);perform(promise,()->{
    DirectTransport target=requireSelected(expected);
    // Opt-out is durable even if the device is offline. The owner credential
    // is independent of the encrypted association, so a failed receipt or a
@@ -691,12 +742,12 @@ public final class AlfredDirectPackage implements ReactPackage {
    if(!retained)clearAssociation();
    promise.resolve(audit.put("accessRevoked",true).put("localRetained",retained).toString());
   });}
-  @ReactMethod public void finishRevokedAssociation(String expected,Promise promise){perform(promise,()->{
+  @ReactMethod public void finishRevokedAssociation(String expected,Promise promise){invalidateConsent(expected);perform(promise,()->{
    DirectTransport target=requireSelected(expected);if(!accessRevoked(target)||!prefs.getBoolean(MCP_RELAY_REVOKED,false))throw new UserFailure("Le retrait du relais n’est pas confirmé.");
    // Only the explicit separate local acknowledgement can remove a retired
    // slot, including interrupted application or unconfirmed receipt state.
    setSharingState(target,"off",true);clearAssociation();promise.resolve(true);
   });}
-  @Override public void invalidate(){queue.shutdown();super.invalidate();}
+  @Override public void invalidate(){invalidated=true;super.invalidate();}
  }
 }

@@ -378,6 +378,23 @@ test('real Workerd OAuth + phone approval + consolidated MCP + transferred relay
   assert.equal(bridgeCommand.id,proposed.structuredContent.id);
   assert.equal(projection.pockets.length,0);
   assert.equal((await relayCall('receipt',{pair,id:bridgeCommand.id,status:'rejected'},device)).status,200);
+  // Same real encrypted request flow, selective pocket-only publication.
+  await new Promise(resolve=>setTimeout(resolve,1100));
+  const scheduleNow=new Date(),sd=parisBudgetDay(scheduleNow),future=new Date(Date.parse(sd)+7*86400000).toISOString().slice(0,10),finish=new Date(Date.parse(sd)+40*86400000).toISOString().slice(0,10);
+  const localSchedule={day:sd,prefs:budgetPrefs(null),data:{accounts:[{id:'synthetic-account',name:'Compte fictif',type:'checking',currency:'EUR',openingBalanceCents:123456,openingDate:sd,savingsRules:[]}],pockets:[{id:'fake-pocket',accountId:'synthetic-account',name:'Pochette factice',color:'#146047',budgetFrequency:'monthly',budgetCents:10000,commitment:{kind:'subscription',firstDue:future,frequency:'monthly',interval:1,rates:[{from:sd,amountCents:10000}]}}],allocations:[],transfers:[],recurring:[],transactions:[]}};
+  const sp=richSnapshot(localSchedule,{historique:0,libelles:false,epargne:true,familles:['pochettes']},scheduleNow,true,{enriched:true,revision:2,reminders:null,scheduleCapable:true}).payload;
+  assert.equal((await relayCall('publish',{pair,envelope:await envelope(sp,pair,key)},device)).status,201);
+  const sr=await siteTool('consulter_pochettes');assert.deepEqual(sr.structuredContent.capabilities,['pocket_schedule_v1']);assert.equal(sr.structuredContent.donnees[0].details.engagement.debut,future);
+  const sa={action:'modifier_echeancier_pochette',target:'P1',publication:sp.genere_le,schedule:{end_date:finish,rate_date:future,rate_cents:9000}};
+  for(const bad of [{...sa,publication:p.genere_le},{...sa,schedule:{rate_cents:500}},{...sa,target:'C1'}])assert.equal((await siteTool('proposer_modification',bad)).isError,true);
+  assert.equal((await(await relayCall('commands',{pair},device)).json()).command,null);
+  const so=await siteTool('proposer_modification',sa);assert.equal(so.isError,false,JSON.stringify(so));
+  const sc=(await(await relayCall('commands',{pair},device)).json()).command;assert.equal(sc.id,so.structuredContent.id);
+  const scheduleAes=await crypto.subtle.importKey('raw',Buffer.from(key,'base64url'),'AES-GCM',false,['decrypt']);
+  const clearSchedule=JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:Buffer.from(sc.nonce,'base64url'),additionalData:new TextEncoder().encode('ALFRED-CMD2|'+pair+'|'+sc.id+'|'+sc.base+'|'+sc.expires)},scheduleAes,Buffer.from(sc.ciphertext,'base64url'))));
+  assert.deepEqual(clearSchedule.schedule,sa.schedule);assert.equal(clearSchedule.target,'P1');assert.equal(clearSchedule.action,sa.action);
+  assert.equal((await relayCall('receipt',{pair,id:sc.id,status:'rejected'},device)).status,200);
+  assert.equal((await siteTool('etat_modification')).structuredContent.dernier_resultat.status,'rejected');
   // Publish a synthetic batch-capable phone snapshot and exercise the real
   // MCP via Sites, including >16KiB UTF-8 request and encrypted relay response.
   await new Promise(resolve=>setTimeout(resolve,1100));

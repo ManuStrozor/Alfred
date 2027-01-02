@@ -20,7 +20,8 @@ module.exports=function withAlfredReminders(config){
   const root=path.join(c.modRequest.platformProjectRoot,'app/src/main'),src=path.join(c.modRequest.projectRoot,'native/reminders');
   const dest=path.join(root,'java',...pkg.split('.'));await fs.mkdir(dest,{recursive:true});
   for(const name of ['DueReminderClock.java','PocketReminderScheduler.java','PocketReminderReceiver.java','AlfredReminderPackage.java'])await fs.copyFile(path.join(src,name),path.join(dest,name));
-  const drawable=path.join(root,'res/drawable');await fs.mkdir(drawable,{recursive:true});await fs.copyFile(path.join(src,'drawable/alfred_reminder_bell.xml'),path.join(drawable,'alfred_reminder_bell.xml'));
+  const drawable=path.join(root,'res/drawable-nodpi');await fs.mkdir(drawable,{recursive:true});await fs.copyFile(path.join(src,'drawable/alfred_reminder_icon.png'),path.join(drawable,'alfred_reminder_icon.png'));
+  await fs.rm(path.join(root,'res/drawable/alfred_reminder_bell.xml'),{force:true});
   return c;
  }]);
 };

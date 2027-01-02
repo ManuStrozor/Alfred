@@ -54,12 +54,13 @@ function loadComponent(path,deps){
  const code=ts.transpileModule(read(path),{compilerOptions:{jsx:ts.JsxEmit.React,module:ts.ModuleKind.CommonJS,esModuleInterop:true}}).outputText;
  const module={exports:{}};new Function('require','exports','module',code)(id=>{assert.ok(id in deps,id);return deps[id]},module.exports,module);return module.exports;
 }
-async function settings({available=true,fail=false,reduced=false,settingsFail=false}={}){
+async function settings({available=true,fail=false,reduced=false,settingsFail=false,maskStopFail=false}={}){
  const h=seam(),r=new MemoryAlfredRepository(),calls=[];let actual='original',failNext=fail,systemReduced=reduced;const resumes=new Set(),motionEvents=new Set();
  const base={...ui.stableUi({}),hideAmounts:true,hideNavOnScroll:false};await r.setPreferencesJson(JSON.stringify({uiProfile:base,dailyGoalEuros:19}));
  const mod=loadComponent('src/design/DisplaySettingsPanel.tsx',{
   react:h.React,'react-native':{Platform:{OS:'android'},AccessibilityInfo:{isReduceMotionEnabled:async()=>systemReduced,addEventListener:(_,fn)=>{motionEvents.add(fn);return {remove(){motionEvents.delete(fn)}}}},Linking:{sendIntent:async action=>{calls.push(['intent',action]);if(settingsFail)throw Error('fixture')}},AppState:{addEventListener:(_,fn)=>{resumes.add(fn);return {remove(){resumes.delete(fn)}}}},Image:'Image'},
   '../data/dailyBudget':daily,'./uiProfile':ui,'./AlertPanel':{BottomSheet:'BottomSheet'},
+  './ChatGptConnector':{suspendShareForAmountMask:async becomingMasked=>{calls.push(['stopShare',becomingMasked]);if(maskStopFail&&!becomingMasked)throw Error('fixture');return !maskStopFail;}},
   './components':Object.fromEntries(['Card','List','ListRow','Button','Radio','Toggle'].map(k=>[k,k])),
   './nativeTheme':{Text:'Text',View:'View',Pressable:'Pressable'},
   './LauncherIcon':{launcherIconAvailable:available,launcherIconOptions:[{id:'original',label:'Original',image:1},{id:'forest',label:'Forêt',image:2}],getLauncherIcon:async()=>{calls.push(['read']);return actual},setLauncherIcon:async id=>{calls.push(['icon',id]);if(failNext){failNext=false;throw Error('fixture');}actual=id;}}
@@ -94,6 +95,14 @@ test('saving a single parameter merges only that key into the freshest profile a
  const apply=h.find('Button','Appliquer').props.onPress;apply();apply();await h.flush();
  p=ui.stableUi(daily.budgetPrefs(await h.r.getPreferencesJson()));assert.equal(p.hideNavOnScroll,true);
  assert.equal(h.calls.filter(c=>c[0]==='save').length,2);
+});
+test('amount visibility changes stop sharing in the local write lane; failed stop cannot reveal amounts',async()=>{
+ const h=await settings();await h.open('Masquer les montants');await h.press('Toggle','Masquer les montants');await h.press('Button','Appliquer');
+ assert.equal(ui.stableUi(daily.budgetPrefs(await h.r.getPreferencesJson())).hideAmounts,false);assert.deepEqual(h.calls.filter(c=>c[0]==='stopShare'),[['stopShare',false]]);
+ await h.open('Masquer les montants');await h.press('Toggle','Masquer les montants');await h.press('Button','Appliquer');
+ assert.equal(ui.stableUi(daily.budgetPrefs(await h.r.getPreferencesJson())).hideAmounts,true);assert.deepEqual(h.calls.filter(c=>c[0]==='stopShare'),[['stopShare',false],['stopShare',true]]);
+ const blocked=await settings({maskStopFail:true});await blocked.open('Masquer les montants');await blocked.press('Toggle','Masquer les montants');await blocked.press('Button','Appliquer');
+ assert.equal(ui.stableUi(daily.budgetPrefs(await blocked.r.getPreferencesJson())).hideAmounts,true);assert.ok(blocked.find('BottomSheet','Masquer les montants'));
 });
 test('launcher gallery reads the actual choice, never changes on preview/dismiss, applies explicitly and refreshes on resume',async()=>{
  const h=await settings();await h.open('Icône de l’application');

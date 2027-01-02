@@ -1,7 +1,6 @@
 import {bankRefreshResult,bankRefreshTitle,type BankRefreshResult} from './src/data/bankSyncResult';
 import {BottomSheet,showAlfredMessage} from './src/design/AlertPanel';
 import {DateSelector} from './src/design/DateSelector';
-import {pendingDisplay,validatePendingRead} from './src/data/bankPending';
 import {observationGapLabel} from './src/data/bankReconcile';
 import {historyStart,customHistoryValid,twoYearsBefore} from './src/design/operationList';
 import React,{useEffect,useRef,useState,useImperativeHandle,useMemo,useCallback,memo} from 'react';
@@ -9,16 +8,17 @@ import {Linking,AppState,useWindowDimensions,FlatList,type ListRenderItem} from 
 import {savedPair,savePair,forget,savedBankBrands,saveBankBrands,savedBankReturn,saveBankReturn,clearBankReturn,rpc,type Pair,originOK} from './src/data/privateBank';
 import {appReturnOrigin,supportsBankReturn,isBankReturn,completeBankReturn,type BankReturn} from './src/data/bankReturn';
 import {migrateBankPair} from './src/data/bankPairMigration';
-import {type LiveRepository,type Statement,type HistoricalStatement,type HistoricalImportMode,type BankAccountKind} from './src/data/liveBank';
+import {type LiveRepository,type Statement,type HistoricalStatement,type HistoricalImportMode} from './src/data/liveBank';
+import {readBankState,synchronizeBankConnections,runWithBankSecurityCleanup,type BankConnection as Connection,type BankAccount as Acct,type BankPendingConnection as Pending} from './src/data/bankSync';
+import {withBankSync} from './src/data/backgroundExecution';
+import {AutomaticBankSyncPanel} from './src/design/AutomaticBankSyncPanel';
+import {clearAutomaticBankSelection,removeAutomaticBankSelection} from './src/data/automaticBankNative';
 import {Text,TextInput,View,Pressable} from './src/design/nativeTheme';
 import {mergeBrands,type BankBrands} from './src/design/bankBrands';
 import {BankBrandLogo} from './src/design/BankLogo';
 import {availableCatalogBanks,bankGridLayout,BANK_GRID_GAP,BANK_GRID_INITIAL_ROWS,BANK_GRID_BATCH_ROWS,BANK_GRID_WINDOW} from './src/design/bankCatalog';
 import {Card,Button,ListRow,EmptyState,SearchField} from './src/design/components';
-type Acct={key:string;label:string;currency:string;accountKind?:BankAccountKind};
 type Bank={name:string;logo?:string|null};
-type Connection={institution:string;logo?:string|null;status:'active'|'expired';until:number;accounts:Acct[]};
-type Pending={institution:string;ready:boolean;returnId?:string;unknown?:boolean};
 const parisToday=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Paris'}).format(new Date());
 const button=(name:string,run:()=>void,disabled=false,selected?:boolean)=><Button key={name} label={name} accessibilityLabel={name==='+'?'Ajouter une banque':name==='↻'?'Synchroniser toutes les banques':name} onPress={run} disabled={disabled} selected={selected} secondary={name!=='Déconnecter'} destructive={name==='Déconnecter'}/>;
 const Logo=memo(function Logo({name,value,size=36}:{name:string;value?:string|null;size?:number}){
@@ -62,12 +62,16 @@ export function LiveBankPanel({localAccess,commit,commitHistory,locked,visible=t
  useEffect(()=>{if(!visible){closePair();closeBank();setCatalog(false)}},[visible]);
  const note=(message:string,modal=true,title='Connexions bancaires')=>{if(message&&modal)showAlfredMessage(title,message);};
  useEffect(()=>{savedPair().then(async x=>{if(x){brandsRef.current=await savedBankBrands();onBrands?.(brandsRef.current);localReturn.current=await savedBankReturn(x.origin);}pairing(x);}).catch(()=>note('Impossible de lire le coffre du téléphone.')).finally(()=>setLoaded(true));},[]);
- const run=(fn:()=>Promise<unknown>)=>{if(latch.current||locked)return;latch.current=true;wait(true);onBankActivity?.(true);note('');void fn().catch(e=>{const message=e?.message||'Connexion indisponible.';note(message,true,'Erreur bancaire');onSyncError?.(message);}).finally(()=>{latch.current=false;wait(false);onBankActivity?.(false);});};
+ const run=(fn:()=>Promise<unknown>,cancelAutomatic?:()=>Promise<void>)=>{
+  if(latch.current||locked)return;latch.current=true;wait(true);onBankActivity?.(true);note('');let automaticWarning='';
+  void runWithBankSecurityCleanup(fn,withBankSync,cancelAutomatic,message=>{automaticWarning=message;}).then(()=>{
+   if(automaticWarning)note(automaticWarning,true,'Synchronisation automatique');
+  }).catch(e=>{const message=e?.message||'Connexion indisponible.';note([message,automaticWarning].filter(Boolean).join('\n\n'),true,'Erreur bancaire');onSyncError?.(message);}).finally(()=>{latch.current=false;wait(false);onBankActivity?.(false);});
+ };
  const expires=(b:Connection)=>b.status!=='active'||b.until<=expiryTick;
  const remainingDays=(b:Connection)=>Math.max(0,Math.ceil((b.until-expiryTick)/86400000));
  const readState=(r:any)=>{
-  if(r.protocol!==2||!Array.isArray(r.connections)||r.connections.length>12||!r.connections.every((b:any)=>typeof b.institution==='string'&&['active','expired'].includes(b.status)&&Number.isFinite(b.until)&&Array.isArray(b.accounts)&&b.accounts.length<=18))throw Error('Mets le service Alfred à jour pour connecter plusieurs banques. Aucun changement de budget.');
-  connect(r.connections);setPending(r.pending||null);return r.connections as Connection[];
+  const state=readBankState(r);connect(state.connections);setPending(state.pending);return state.connections;
  };
  const publishBrands=(next:BankBrands)=>{if(JSON.stringify(next)===JSON.stringify(brandsRef.current))return;brandsRef.current=next;onBrands?.(next);brandWrites.current=brandWrites.current.catch(()=>{}).then(()=>saveBankBrands(next)).catch(()=>{});};
  useEffect(()=>{if(loaded&&pair)publishBrands(mergeBrands(brandsRef.current,connections,banks));},[connections,banks,loaded,pair]);
@@ -88,31 +92,10 @@ export function LiveBankPanel({localAccess,commit,commitHistory,locked,visible=t
  const finishPending=async(p:Pair)=>{try{const marker=await savedBankReturn(p.origin);if(marker){const result=await completeBankReturn(marker,()=>request(p,'status'),args=>request(p,'finish',args));const list=readState(result.state);if(result.done){await clearBankReturn();localReturn.current=null;if(result.connected)await syncAll(list.filter(b=>b.institution===marker.institution));else note('Connexion annulée ou expirée.');}else note('Autorisation encore en attente.');}else await refresh(p,true);}catch(e){await refresh(p).catch(()=>{});throw e;}};
 
  const act=(label:string,fn:()=>Promise<unknown>)=>button(label,()=>run(fn),busy||locked);
- const fetchCurrent=async(b:Connection,a:Acct,deadline:number,p=pair)=>{
-  if(!p)return {n:0,history:false,other:false};
-  const today=parisToday(),since=await localAccess(r=>r.since(a.key)),from=since??historyStart(today,days);
-  if(from<historyStart(today,90))throw Error('Dernière lecture trop ancienne pour la limite de 90 jours.');
-  const result:Statement|HistoricalStatement=await request(p,'sync',{institution:b.institution,key:a.key,balanceMode:'available',instantBalance:true,otherBalance:true,historyIfBalanceUnavailable:!!since,metadata:true,referenceGap:true,reconcileVersion:3,matchVersion:1,pendingVersion:1,from},Math.max(1,deadline-Date.now()));
-  // Old Worker still imports BOOK; report that the pending refresh was not available.
-  try{result.pendingRead=validatePendingRead(result.pendingRead);}catch{result.pendingRead={status:'unavailable',observedAt:new Date().toISOString(),reason:'unavailable'};}
-  if(result.key!==a.key||result.institution!==b.institution||result.from!==from)throw Error('Relevé incompatible.');
-  if(result.referenceGap&&'historyOnly' in result)throw Error(result.referenceGap.withheld+' opération(s) non importées : références bancaires absentes ou ambiguës. Dernier solde conservé.');
-  if('historyOnly' in result){if(!since||result.historyOnly!==true||(result.to!==today&&result.to!==parisToday())||!Array.isArray(result.balanceUnavailable))throw Error('Solde non vérifiable.');const n=await commitHistory(result,'current-fallback');if(n===null)throw Error('Import historique non appliqué.');return {n,history:true,other:false,pendingUnavailable:result.pendingRead.status!=='complete'};}
-  if(!result.balanceKind)throw Error('Relevé incompatible.');
-  if(result.referenceGap&&result.balanceKind==='booked')throw Error(result.referenceGap.withheld+' opération(s) non rapprochées : solde communiqué '+(result.balance/100).toLocaleString('fr-FR',{style:'currency',currency:'EUR'})+' ; dernier solde comptabilisé conservé.');
-  if(since&&((await localAccess(r=>r.syncedBalanceKind(a.key)))==='other')!==(result.balanceKind==='other')){if(result.referenceGap)throw Error('Nature du solde différente et historique incomplet. Dernier état conservé.');if(result.metadataVersion!==1)throw Error('Nature du solde différente. Dernier solde conservé.');const history:HistoricalStatement={historyOnly:true,key:result.key,institution:result.institution,accountName:result.accountName,currency:result.currency,from:result.from,to:result.asOf,entries:result.entries,metadataVersion:1,pendingRead:result.pendingRead,...(result.reconcileVersion?{reconcileVersion:result.reconcileVersion,observations:result.observations,observationGap:result.observationGap}:{})};const n=await commitHistory(history,'current-fallback');if(n===null)throw Error('Import historique non appliqué.');return {n,history:true,other:false,pendingUnavailable:result.pendingRead.status!=='complete'};}
-  const n=await commit(result);if(n===null)throw Error('Import non appliqué.');
-  const saved=await localAccess(r=>r.loadAll()),gap=saved.bankReferenceGaps?.['eb:'+a.key];
-  return {n,history:false,other:result.balanceKind==='other',gap,pendingUnavailable:result.pendingRead.status!=='complete',pending:pendingDisplay(saved).filter(t=>t.accountId==='eb:'+a.key&&!t.ignored).length,pendingUncertain:pendingDisplay(saved).some(t=>t.accountId==='eb:'+a.key&&!t.ignored&&t.uncertain)};
- };
  const syncAll=async(bs:Connection[],onStart?:()=>void,p=pair)=>{
-  let count=0,history=0,n=0,pendingCount=0,started=false;const failures:string[]=[],warnings:string[]=[],skipped:string[]=[];
-  const deadline=Date.now()+120000;
-  accounts: for(const b of bs){
-   if(b.status!=='active'||b.until<=Date.now()){failures.push(b.institution+' : autorisation expirée');continue;}
-   for(const a of b.accounts){if(Date.now()>=deadline){warnings.push('Délai total de synchronisation atteint. Les comptes non lus restent inchangés ; tu peux les actualiser plus tard.');break accounts;}try{if((await localAccess(r=>r.removedAccounts())).includes('eb:'+a.key))continue;const seconds=await localAccess(r=>r.claimBankRead(a.key));if(seconds){skipped.push(b.institution+' : prochaine lecture dans '+Math.ceil(seconds/60)+' min.');continue;}if(!started){started=true;onStart?.();}const result=await fetchCurrent(b,a,deadline,p);n+=result.n;pendingCount+=result.pending??0;if(result.pendingUnavailable)warnings.push(b.institution+' : opérations en attente non vérifiées ; dernière liste conservée, impact budgétaire suspendu.');if(result.pendingUncertain)warnings.push(b.institution+' : une opération ne peut pas être distinguée d’une écriture comptabilisée ; impact en attente de vérification.');if(result.history){history++;warnings.push(b.institution+' : opérations seules importées, dernier solde conservé ; opérations en attente traitées séparément.');}else{count++;if(result.gap)warnings.push(b.institution+' : solde actualisé. '+(result.gap.observationGap?result.gap.observationGap.withheld+' ligne(s) inexploitable(s) : '+observationGapLabel(result.gap.observationGap)+'. Vérifie les opérations.':result.gap.withheld+' élément(s) à vérifier dans Opérations.'));if(result.other)warnings.push(b.institution+' : solde bancaire reçu. Vérifie les liquidités dans les réglages avant de l’inclure au budget.');}}catch(e){const message=e instanceof Error?e.message:'Lecture indisponible';failures.push(b.institution+' : '+message);if(message.includes('NO_SESSION')){setExpiryTick(Date.now());await refresh(p!).catch(()=>{});break;}}}
-  }
-  const result=bankRefreshResult({count,history,n,pendingCount,warnings,failures,skipped});note(result.message,!onStart,bankRefreshTitle(result.status));if(result.error)onSyncError?.(result.error);if(result.status==='success')onSuccessfulImport?.();return result;
+  if(!p)return bankRefreshResult({count:0,history:0,n:0,pendingCount:0,warnings:[],failures:[],skipped:[]});
+  const {result}=await synchronizeBankConnections(bs,p,{localAccess,request,commit,commitHistory,days,onStart,onNoSession:async()=>{setExpiryTick(Date.now());await refresh(p).catch(()=>{});}});
+  note(result.message,!onStart,bankRefreshTitle(result.status));if(result.error)onSyncError?.(result.error);if(result.status==='success')onSuccessfulImport?.();return result;
  };
  // One latch for manual sync, pull-refresh and consent return, across all screens.
  useImperativeHandle(refreshRef,()=>({sync:async(onStart)=>{
@@ -120,7 +103,7 @@ export function LiveBankPanel({localAccess,commit,commitHistory,locked,visible=t
   if(!pair)return {message:'Aucun compte bancaire connecté.',status:'info'};
   if(latch.current||locked)return {message:'Une actualisation bancaire est déjà en cours.',status:'info'};
   latch.current=true;wait(true);onBankActivity?.(true);note('');
-  try{return await syncAll(await refresh(pair),onStart);}
+  try{return await withBankSync(async()=>syncAll(await refresh(pair),onStart));}
   catch(e){const message=e instanceof Error?e.message:'Lecture bancaire indisponible.';note(message,false);onSyncError?.(message);return {message,status:'error',error:message};}
   finally{latch.current=false;wait(false);onBankActivity?.(false);}
  }}));
@@ -155,7 +138,7 @@ export function LiveBankPanel({localAccess,commit,commitHistory,locked,visible=t
   if(typeof r.returnId==='string'){await saveBankReturn({origin:pair.origin,institution:name,returnId:r.returnId});localReturn.current={origin:pair.origin,institution:name,returnId:r.returnId};}else{await clearBankReturn();localReturn.current=null;}
   setPending({institution:name,ready:false,returnId:r.returnId});setCatalog(false);await Linking.openURL(r.url);note('Termine l’autorisation auprès de '+name+'.');
  };
- const revoke=(b:Connection,renew:boolean)=>showAlfredMessage(renew?'Renouveler '+b.institution+' ?':'Déconnecter '+b.institution+' ?',renew?'Cette banque seule sera déconnectée avant la nouvelle autorisation. Les données et les autres banques restent intactes.':'Les opérations importées et les autres banques sont conservées.',[{text:'Annuler',style:'cancel'},{text:renew?'Renouveler':'Déconnecter',style:'destructive',onPress:()=>run(async()=>{if(!pair)return;readState(await request(pair,'revoke',{institution:b.institution}));setSelected('');if(renew)await begin(b.institution);else note('Banque déconnectée.');})}]);
+ const revoke=(b:Connection,renew:boolean)=>showAlfredMessage(renew?'Renouveler '+b.institution+' ?':'Déconnecter '+b.institution+' ?',renew?'Cette banque seule sera déconnectée avant la nouvelle autorisation. Les données et les autres banques restent intactes.':'Les opérations importées et les autres banques sont conservées.',[{text:'Annuler',style:'cancel'},{text:renew?'Renouveler':'Déconnecter',style:'destructive',onPress:()=>run(async()=>{if(!pair)return;readState(await request(pair,'revoke',{institution:b.institution}));setSelected('');if(renew)await begin(b.institution);else note('Banque déconnectée.');},()=>removeAutomaticBankSelection(b.institution))}]);
  const disabled=busy||locked,{width,fontScale}=useWindowDimensions();
  const compact=width/fontScale<245;
  return <Card title="Connexions bancaires">
@@ -175,7 +158,8 @@ export function LiveBankPanel({localAccess,commit,commitHistory,locked,visible=t
   <View style={{flex:1,minWidth:0}}><Button label="Ajouter" accessibilityLabel="Ajouter une banque" onPress={()=>run(async()=>{if(!banks.length)await listBanks(pair);setCatalog(!catalog);})} disabled={disabled||!!pending} secondary/></View>
   <View style={{flex:1,minWidth:0}}><Button label="Synchroniser" accessibilityLabel="Synchroniser toutes les banques" onPress={()=>run(()=>synchronizeManually(pair))} disabled={disabled||!!pending} secondary/></View>
  </View>
- {button('Oublier l’appairage',()=>showAlfredMessage('Oublier l’appairage ?','Seule la clé d’appairage de ce téléphone sera oubliée. Les autorisations bancaires ne sont pas révoquées et les comptes, opérations et budgets déjà enregistrés restent sur le téléphone.',[{text:'Annuler',style:'cancel'},{text:'Oublier',style:'destructive',onPress:()=>run(async()=>{await brandWrites.current;await forget();brandsRef.current={};onBrands?.({});brandRead.current=false;localReturn.current=null;pairing(null);connect([]);setPending(null);setBanks([]);setCatalog(false);})}]),disabled)}
+ {visible&&<AutomaticBankSyncPanel connections={connections} pending={!!pending} saving={disabled}/>}
+ {button('Oublier l’appairage',()=>showAlfredMessage('Oublier l’appairage ?','Seule la clé d’appairage de ce téléphone sera oubliée. Les autorisations bancaires ne sont pas révoquées et les comptes, opérations et budgets déjà enregistrés restent sur le téléphone.',[{text:'Annuler',style:'cancel'},{text:'Oublier',style:'destructive',onPress:()=>run(async()=>{await brandWrites.current;await forget();brandsRef.current={};onBrands?.({});brandRead.current=false;localReturn.current=null;pairing(null);connect([]);setPending(null);setBanks([]);setCatalog(false);},clearAutomaticBankSelection)}]),disabled)}
  </>}
  {busy&&<Text>En cours…</Text>}</Card>;
 }

@@ -9,3 +9,8 @@ Les deux adaptations PNG 1024 × 1024 gardent le motif et les proportions de la 
 Vérifié par Expo prebuild : ressources mipmap mdpi à xxxhdpi standard, rondes, premiers plans adaptatifs et XML adaptive-icon. Manifest : @mipmap/ic_launcher, @mipmap/ic_launcher_round, label @string/app_name. Vérifier également l'APK avec aapt et l'inventaire ZIP en CI.
 
 Les variantes de l’icône du lanceur sont décrites dans [Interface](../../docs/interface.md).
+
+## Icônes de l'interface et des notifications
+
+- Connexion ChatGPT : tracé officiel du Blossom OpenAI, issu de l'archive SVG de la [charte OpenAI](https://openai.com/brand/) (`OAI_OpenAI-Blossom_Black.svg`). Seul le cadrage de la marge transparente et la couleur commune des icônes du menu sont adaptés ; le tracé et ses proportions sont conservés. Ce symbole identifie l'intégration ChatGPT, pas Alfred.
+- Petites notifications Android : `native/reminders/drawable/alfred_reminder_icon.png` conserve à l'identique le canal alpha du logo historique `alfred-original.png`, en blanc monochrome transparent. Android applique la couleur système.

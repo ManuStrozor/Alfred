@@ -3,6 +3,7 @@ import {AccessibilityInfo,AppState,Image,Linking,Platform} from 'react-native';
 import {type LiveRepository} from '../data/liveBank';
 import {budgetPrefs,saveBudgetPrefs} from '../data/dailyBudget';
 import {stableUi,type UiProfile} from './uiProfile';
+import {suspendShareForAmountMask} from './ChatGptConnector';
 import {launcherIconOptions,getLauncherIcon,setLauncherIcon,launcherIconAvailable,type LauncherIconId} from './LauncherIcon';
 import {BottomSheet} from './AlertPanel';
 import {Card,List,ListRow,Button,Radio,Toggle} from './components';
@@ -89,6 +90,7 @@ export function DisplaySettingsPanel({profile,save,saving}:Props){
    const value=draft[key];
    const ok=await save(async r=>{
     const current=stableUi(budgetPrefs(await r.getPreferencesJson()));
+    if(key==='hideAmounts'&&value!==current.hideAmounts)await suspendShareForAmountMask(value===true);
     await saveBudgetPrefs(r,{uiProfile:{...current,[key]:value}});
    },'Affichage enregistré.');
    if(ok&&mounted.current)setEdit(null);

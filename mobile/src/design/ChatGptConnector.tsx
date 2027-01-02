@@ -19,29 +19,63 @@ type RetiredAudit={relayRevoked:boolean;auditAvailable:boolean;uncertain:boolean
 type OwnerStatus={registered:boolean;authorized:boolean;association:'absente'|'active'|'expirée'|'à terminer'};
 type Enrollment={hash:string;expires:number};
 type OwnerReview={code:string;expiresAt:string;scope:('alfred:read'|'alfred:propose')[];clientName:string;redirectUri:string};
-type DirectModule={disconnectMcp:(expected:DirectService)=>Promise<string>;finishRevokedAssociation:(expected:DirectService)=>Promise<boolean>;prepareEnrollment:(regenerate:boolean,service:DirectService)=>Promise<string>;activateEnrollment:(service:DirectService)=>Promise<boolean>;sharingConfiguration:(service:DirectService)=>Promise<string>;setSharingScope:(json:string,service:DirectService)=>Promise<string>;stopAutomaticSharing:(service:DirectService)=>Promise<boolean>;pauseAutomaticSharing:(service:DirectService,review:boolean)=>Promise<boolean>;publishScoped:(json:string,proof:string,accounts:string,automatic:boolean,service:DirectService)=>Promise<number>;publishAutomatic:(json:string,proof:string,accounts:string,service:DirectService)=>Promise<boolean>;ownerStatus:(service:DirectService)=>Promise<string>;enrollOwner:(code:string,service:DirectService)=>Promise<boolean>;inspectOwnerAuthorization:(code:string,service:DirectService)=>Promise<string>;decideOwnerAuthorization:(code:string,approve:boolean,allowProposals:boolean,service:DirectService)=>Promise<boolean>;pairOwner:(service:DirectService)=>Promise<boolean>;resetOwnerPair:(service:DirectService)=>Promise<boolean>;connectionStatus:()=>Promise<string>;readCommand:(expected:DirectService)=>Promise<string|null>;validateCommand:(id:string,generation:number,json:string,proof:string,commit:boolean,expected:DirectService)=>Promise<boolean>;commandReceipt:(id:string,status:'applied'|'rejected'|'conflict',expected:DirectService)=>Promise<string>;validateBatchCommand:(id:string,generation:number,json:string,proof:string,count:number,selected:number,commit:boolean,expected:DirectService)=>Promise<boolean>;commandBatchReceipt:(id:string,status:'applied'|'rejected'|'conflict',count:number,applied:number,expected:DirectService)=>Promise<string>};
+type DirectModule={disconnectMcp:(expected:DirectService)=>Promise<string>;finishRevokedAssociation:(expected:DirectService)=>Promise<boolean>;prepareEnrollment:(regenerate:boolean,service:DirectService)=>Promise<string>;activateEnrollment:(service:DirectService)=>Promise<boolean>;sharingConfiguration:(service:DirectService)=>Promise<string>;setSharingScope:(json:string,service:DirectService)=>Promise<string>;stopAutomaticSharing:(service:DirectService)=>Promise<boolean>;pauseAutomaticSharing:(service:DirectService,review:boolean)=>Promise<boolean>;publishScoped:(json:string,proof:string,accounts:string,automatic:boolean,service:DirectService,background:boolean)=>Promise<number>;publishAutomatic:(json:string,proof:string,accounts:string,service:DirectService,background:boolean)=>Promise<boolean>;stopBackgroundSharing:(service:DirectService)=>Promise<boolean>;ownerStatus:(service:DirectService)=>Promise<string>;enrollOwner:(code:string,service:DirectService)=>Promise<boolean>;inspectOwnerAuthorization:(code:string,service:DirectService)=>Promise<string>;decideOwnerAuthorization:(code:string,approve:boolean,allowProposals:boolean,service:DirectService)=>Promise<boolean>;pairOwner:(service:DirectService)=>Promise<boolean>;resetOwnerPair:(service:DirectService)=>Promise<boolean>;connectionStatus:()=>Promise<string>;readCommand:(expected:DirectService)=>Promise<string|null>;validateCommand:(id:string,generation:number,json:string,proof:string,commit:boolean,expected:DirectService)=>Promise<boolean>;commandReceipt:(id:string,status:'applied'|'rejected'|'conflict',expected:DirectService)=>Promise<string>;validateBatchCommand:(id:string,generation:number,json:string,proof:string,count:number,selected:number,commit:boolean,expected:DirectService)=>Promise<boolean>;commandBatchReceipt:(id:string,status:'applied'|'rejected'|'conflict',count:number,applied:number,expected:DirectService)=>Promise<string>};
+const backgroundWork=Platform.OS==='android'?NativeModules.AlfredBackgroundWork as {configureSnapshot:(enabled:boolean)=>Promise<boolean>}|undefined:undefined;
+const backgroundWorkAvailable=typeof backgroundWork?.configureSnapshot==='function';
+async function configureBackgroundWork(enabled:boolean){
+ if(!backgroundWorkAvailable)return !enabled;
+ try{return await backgroundWork!.configureSnapshot(enabled)===true;}catch{return false;}
+}
 const direct=Platform.OS==='android'?NativeModules.AlfredDirectPublish as DirectModule|undefined:undefined;
 async function enrichedPublication():Promise<RichPublicationDetails>{
- if(remindersAvailable)try{const r=await reminderState();return {enriched:true,revision:2,reminders:{actifs:r.enabled,autorises:r.allowed,sains:r.healthy,delai_jours:r.lead}};}catch{}
- return {enriched:true,revision:2,reminders:null};
+ if(remindersAvailable)try{const r=await reminderState();return {enriched:true,revision:2,scheduleCapable:true,reminders:{actifs:r.enabled,autorises:r.allowed,sains:r.healthy,delai_jours:r.lead}};}catch{}
+ return {enriched:true,revision:2,scheduleCapable:true,reminders:null};
 }
-function readPublicationContext(p:{enriched?:unknown;reminders?:unknown;analysisVersion?:unknown}):RichPublicationDetails{
+function readPublicationContext(p:{enriched?:unknown;reminders?:unknown;analysisVersion?:unknown;scheduleCapable?:unknown}):RichPublicationDetails{
  // A legacy native module did not supply these keys. Do not select the new
  // projection when reconstructing an old pending command. Explicitly malformed
  // metadata fails closed. Rebuild key insertion order used in the document.
- if(p.enriched===undefined&&p.reminders===undefined&&p.analysisVersion===undefined)return legacyPublication;
- if(typeof p.enriched!=='boolean'||!validSharedReminderState(p.reminders)||!p.enriched&&p.reminders!==null||p.analysisVersion!==undefined&&p.analysisVersion!==0&&(p.analysisVersion!==1||!p.enriched))throw Error('Contexte de publication incompatible.');
- const r=p.reminders;return {enriched:p.enriched,...(p.analysisVersion===1?{revision:2 as const}:{}),reminders:r?{actifs:r.actifs,autorises:r.autorises,sains:r.sains,delai_jours:r.delai_jours}:null};
+ if(p.enriched===undefined&&p.reminders===undefined&&p.analysisVersion===undefined&&p.scheduleCapable===undefined)return legacyPublication;
+ if(p.scheduleCapable!==undefined&&(typeof p.scheduleCapable!=='boolean'||p.scheduleCapable&&(!p.enriched||p.analysisVersion!==1))||typeof p.enriched!=='boolean'||!validSharedReminderState(p.reminders)||!p.enriched&&p.reminders!==null||p.analysisVersion!==undefined&&p.analysisVersion!==0&&(p.analysisVersion!==1||!p.enriched))throw Error('Contexte de publication incompatible.');
+ const r=p.reminders;return {enriched:p.enriched,...(p.scheduleCapable===true?{scheduleCapable:true}:{}),...(p.analysisVersion===1?{revision:2 as const}:{}),reminders:r?{actifs:r.actifs,autorises:r.autorises,sains:r.sains,delai_jours:r.delai_jours}:null};
 }
-export async function publishChatGptRich(snapshot:LocalSnapshot,scope:RichScope,service:DirectService,approvedAccounts:string,automatic:boolean){
- if(!direct)throw Error('Publication directe indisponible.');
+export async function publishChatGptRich(snapshot:LocalSnapshot,scope:RichScope,service:DirectService,approvedAccounts:string,automatic:boolean,background=false){
+ if(!direct||snapshot.day!==parisBudgetDay()||stableUi(snapshot.prefs).hideAmounts)throw Error('Publication directe indisponible. Vérifie les données locales et le masquage.');
  const p=richSnapshot(snapshot,scope,new Date(),true,await enrichedPublication());
  if(sharingAccountIdentity(snapshot,scope)!==approvedAccounts)throw Error('Les comptes à partager ont changé. Vérifie le nouvel aperçu.');
- return direct.publishScoped(p.json,p.proof,approvedAccounts,automatic,service);
+ return direct.publishScoped(p.json,p.proof,approvedAccounts,automatic,service,background&&automatic);
 }
-export async function autoShareChatGpt(snapshot:LocalSnapshot){
+export async function backgroundShareAllowed(){
  if(!direct||typeof direct.sharingConfiguration!=='function')return false;
- return publishAutomaticSharing(snapshot,direct,new Date(),await enrichedPublication());
+ const status=JSON.parse(await direct.connectionStatus()) as {service:unknown;association:unknown;pending:unknown};
+ if(status.service!=='mcp'||status.association!=='active'){
+  if(status.service==='mcp'&&['révoquée','absente','expirée'].includes(String(status.association)))await configureBackgroundWork(false);
+  return false;
+ }
+ const config=parseShareConfiguration(await direct.sharingConfiguration('mcp'));
+ if(!config.automatic||!config.background){await configureBackgroundWork(false);return false;}
+ return status.pending===false;
+}
+/** Mask changes are local preference writes in the shared budget lane.
+ * Stop durable automation before either hiding or revealing amounts, including
+ * a pending-receipt case where the normal auto pipeline does no projection. */
+export async function suspendShareForAmountMask(becomingMasked:boolean){
+ // Always allow the local privacy setting to become more restrictive even
+ // if the native preference store is temporarily unavailable. The fresh
+ // snapshot check independently refuses every masked publication. Revealing
+ // amounts must first confirm stop, so an old grant cannot revive silently.
+ let stopped=false;
+ try{stopped=!direct||await direct.stopAutomaticSharing('mcp')===true;}catch{}
+ await configureBackgroundWork(false);
+ if(!stopped&&!becomingMasked)throw Error('Arrêt du partage automatique non confirmé. Réessaye avant de désactiver le masquage.');
+ return stopped;
+}
+export async function markBackgroundShareReadError(){
+ try{if(direct&&await backgroundShareAllowed())await direct.pauseAutomaticSharing('mcp',false);}catch{}
+}
+export async function autoShareChatGpt(snapshot:LocalSnapshot,background=false,canSend:()=>Promise<boolean>=async()=>true){
+ if(!direct||typeof direct.sharingConfiguration!=='function')return false;
+ return publishAutomaticSharing(snapshot,direct,new Date(),await enrichedPublication(),background,canSend);
 }
 export async function validateChatGptCommand(snapshot:LocalSnapshot,scope:RichScope,cmd:RequestedChange,commit:boolean,service:DirectService,batchCapable=true,publication:RichPublicationDetails=legacyPublication){
  if(!direct)throw Error('Connexion indisponible.');
@@ -68,7 +102,7 @@ function countLabel(key:ShareFamily,count:FamilyCounts[ShareFamily]){
  const n=count.transmitted,total=count.total;
  return (n!==total?n+'/'+total:String(n))+' '+familyNouns[key][(n!==total?total:n)>1?1:0];
 }
-type ConnectorProps={snapshot:LocalSnapshot;saving:boolean;shareRevision:number;publishRich:(scope:RichScope,service:DirectService,accounts:string,automatic:boolean)=>Promise<number>;applyChange:(scope:RichScope,cmd:RequestedCommand,service:DirectService,batchCapable:boolean,selection?:readonly string[],publication?:RichPublicationDetails)=>Promise<boolean>;afterReceipt:()=>void;appLink?:ChatGptAppLink;consumeAppLink?:(link:ChatGptAppLink)=>void};
+type ConnectorProps={snapshot:LocalSnapshot;saving:boolean;shareRevision:number;publishRich:(scope:RichScope,service:DirectService,accounts:string,automatic:boolean,background:boolean)=>Promise<number>;applyChange:(scope:RichScope,cmd:RequestedCommand,service:DirectService,batchCapable:boolean,selection?:readonly string[],publication?:RichPublicationDetails)=>Promise<boolean>;afterReceipt:()=>void;appLink?:ChatGptAppLink;consumeAppLink?:(link:ChatGptAppLink)=>void};
 type Candidate={scope:RichScope;command:RequestedCommand;title:string;batchCapable:boolean;publication:RichPublicationDetails;before?:string;after?:string;rows?:{target:string;before:string;after:string}[]};
 const BATCH_PAGE=12;
 const associationLabel:Record<Association,string>={lecture:'Vérification de la connexion…',absente:'Non connecté',active:'Connecté sur cet appareil',expirée:'Association expirée',révoquée:'Accès ChatGPT révoqué',indisponible:'Connexion indisponible'};
@@ -76,6 +110,7 @@ const associationLabel:Record<Association,string>={lecture:'Vérification de la 
 export function ChatGptConnector({snapshot,saving,shareRevision,publishRich,applyChange,afterReceipt,appLink,consumeAppLink}:ConnectorProps){
  const [config,setConfig]=useState<ShareConfiguration>(initialShareConfiguration),[configLoaded,setConfigLoaded]=useState(false),scope=config.scope;
  const [owner,setOwner]=useState<OwnerStatus|null>(null),[ownerError,setOwnerError]=useState(false),[ownerReview,setOwnerReview]=useState<OwnerReview|null>(null),[allowProposals,setAllowProposals]=useState(false),[enrollment,setEnrollment]=useState<Enrollment|null>(null),[manualEnrollment,setManualEnrollment]=useState(false),[retired,setRetired]=useState<RetiredAudit|null>(null);
+ const [backgroundReview,setBackgroundReview]=useState(false);
  const [richReview,setRichReview]=useState<Review|null>(null),[candidate,setCandidate]=useState<Candidate|null>(null),[selection,setSelection]=useState<string[]>([]),[batchPage,setBatchPage]=useState(0);
  const [association,setAssociation]=useState<Association>('lecture'),[code,setCode]=useState(''),[panel,setPanel]=useState<Panel|null>(null),[directBusy,setDirectBusy]=useState(false),[message,setMessage]=useState('');
  const [authorizationDetails,setAuthorizationDetails]=useState(false);
@@ -122,12 +157,13 @@ export function ChatGptConnector({snapshot,saving,shareRevision,publishRich,appl
     catch{state=null;failed=true;}
    }
    if(epoch!==statusEpoch.current)return;
+   if(nextConfig&&!nextConfig.background&&response.association!=='active')void configureBackgroundWork(false);
    setLegacyJournal(response.legacyJournal===true);setAssociation(response.association as Association);setPendingReceipts(response.pending);setConfig(nextConfig??initialShareConfiguration);setConfigLoaded(nextConfig!==null);setRetired(response.association==='révoquée'?response.retired??null:null);
    if(checkOwner){setOwner(state);setOwnerError(failed);}
    return {local:response.association as Association,owner:state};
   }catch{if(epoch===statusEpoch.current){setAssociation('indisponible');setConfigLoaded(false);}}
  };
- useEffect(()=>{if(!inFlight.current)void currentAssociation(association==='lecture')},[shareRevision]);
+ useEffect(()=>{if(!inFlight.current)void currentAssociation(association==='lecture')},[shareRevision,foregroundRevision]);
  useEffect(()=>{
   screenMounted.current=true;
   const sub=AppState.addEventListener('change',state=>{if(state==='active')setForegroundRevision(n=>n+1);});
@@ -135,7 +171,7 @@ export function ChatGptConnector({snapshot,saving,shareRevision,publishRich,appl
   if(AppState.currentState==='active'&&chatGptAppFlow.pending())setForegroundRevision(n=>n+1);
   return ()=>{screenMounted.current=false;sub.remove();};
  },[]);
- const clearRichReview=()=>{reviewRef.current=null;setRichReview(null);};
+ const clearRichReview=()=>{reviewRef.current=null;setRichReview(null);setBackgroundReview(false);};
  const clearOwnerReview=()=>{ownerReviewRef.current=null;setOwnerReview(null);automaticReview.current=null;setAuthorizationDetails(false);chatGptAppFlow.clear();};
  const selectTargets=(next:string[])=>{selectionRef.current=next;setSelection(next);};
  const clearCandidate=()=>{candidateRef.current=null;setCandidate(null);selectTargets([]);setBatchPage(0);};
@@ -149,12 +185,12 @@ export function ChatGptConnector({snapshot,saving,shareRevision,publishRich,appl
  const retryStatus=async()=>{if(!start())return;try{await currentAssociation()}finally{finish()}};
  const updateScope=async(next:RichScope)=>{
   if(!direct||!configLoaded||!start())return;
-  try{setConfig(parseShareConfiguration(await direct.setSharingScope(JSON.stringify(next),service)));}
+  try{const updated=parseShareConfiguration(await direct.setSharingScope(JSON.stringify(next),service));setConfig(updated);if(!updated.background)void configureBackgroundWork(false);}
   catch{setMessage('Impossible d’enregistrer ce réglage. Réessaye.');}
   finally{finish();}
  };
  const stopAutomatic=async()=>{
-  if(!direct||!start())return;try{await direct.stopAutomaticSharing(service);setConfig(parseShareConfiguration(await direct.sharingConfiguration(service)));setMessage('Actualisation automatique arrêtée. Les données déjà publiées restent accessibles jusqu’au retrait du partage.');}catch{setMessage('Impossible de confirmer l’arrêt. Réessaye.');}finally{finish();}
+  if(!direct||!start())return;try{await direct.stopAutomaticSharing(service);void configureBackgroundWork(false);setConfig(parseShareConfiguration(await direct.sharingConfiguration(service)));setMessage('Actualisation automatique arrêtée. Les données déjà publiées restent accessibles jusqu’au retrait du partage.');}catch{setMessage('Impossible de confirmer l’arrêt. Réessaye.');}finally{finish();}
  };
  const prepareEnrollment=async(regenerate=false)=>{
   if(!direct||!start())return;
@@ -288,7 +324,7 @@ export function ChatGptConnector({snapshot,saving,shareRevision,publishRich,appl
  };
  const reviewRich=async()=>{
   if(locked||masked||stale||association!=='active'||inFlight.current||!configLoaded||!ownerReady||!start(true,true))return;
-  setPanel(null);
+  setPanel(null);setBackgroundReview(false);
   try{const publication=await enrichedPublication();if(guard.current.masked||guard.current.saving||snapshotRef.current!==snapshot){setMessage('Les données ont changé. Vérifie le nouvel aperçu.');return;}
    const nextScope=explicitShareScope(scope),projection=richSnapshot(snapshot,nextScope,new Date(),true,publication),p=projection.payload,coverage=p.enrichissement?.historique;
    const accountNames=familyEnabled(nextScope,'comptes')?p.comptes.map(a=>a.nom).filter((name):name is string=>typeof name==='string'&&name.length>0):[];
@@ -299,19 +335,27 @@ export function ChatGptConnector({snapshot,saving,shareRevision,publishRich,appl
   if(!richReview||reviewRef.current!==richReview)return;
   if(richReview.day!==parisBudgetDay()){clearRichReview();setMessage('Nouvelle journée : actualise Alfred et vérifie le nouvel aperçu.');return;}
   if(!start(true,true))return;
-  const review=richReview;clearRichReview();
+  const review=richReview,background=automatic&&backgroundReview;clearRichReview();
   try{if(!sameScope(explicitShareScope(scope),review.scope))throw Error('Le périmètre a changé. Vérifie le nouvel aperçu.');
    // Only the explicit publish action upgrades a legacy scope. Simply opening
    // the review, or foreground auto sharing, never changes an approved grant.
    if(!sameScope(scope,review.scope)){if(!direct)throw Error('Connexion indisponible.');const next=parseShareConfiguration(await direct.setSharingScope(JSON.stringify(review.scope),service));if(!sameScope(next.scope,review.scope))throw Error('Périmètre non enregistré.');setConfig(next);}
-   const expires=await publishRich(review.scope,service,review.accountIdentity,automatic);setMessage((automatic?'Actualisation automatique autorisée. ':'')+'Données partagées actualisées. Elles restent consultables jusqu’à leur remplacement, révocation ou expiration de l’association'+(Number.isFinite(expires)&&expires>Date.now()?' le '+new Date(expires).toLocaleDateString('fr-FR',{timeZone:'Europe/Paris'}):'')+'.');}
+   const expires=await publishRich(review.scope,service,review.accountIdentity,automatic,background);
+   const scheduled=await configureBackgroundWork(background);
+   if(background&&!scheduled){
+    let stopped=false;try{stopped=!!direct&&await direct.stopBackgroundSharing(service)===true;}catch{}
+    await configureBackgroundWork(false);
+    if(!stopped)throw Error('Instantané publié, mais arrêt de l’autorisation en arrière-plan non confirmé. Vérifie les paramètres du partage.');
+    setMessage('Instantané publié et actualisation au premier plan autorisée. L’activation en arrière-plan a échoué. Réessaye depuis l’aperçu.');return;
+   }
+   setMessage((automatic?(background?'Actualisation automatique autorisée, même en arrière-plan. ':'Actualisation automatique autorisée. '):'')+'Données partagées actualisées. Elles restent consultables jusqu’à leur remplacement, révocation ou expiration de l’association'+(Number.isFinite(expires)&&expires>Date.now()?' le '+new Date(expires).toLocaleDateString('fr-FR',{timeZone:'Europe/Paris'}):'')+'.');}
   catch(e){setMessage(e instanceof Error?e.message:'Publication impossible.')}
   finally{await currentAssociation();finish()}
  };
  const readCommands=async()=>{
   if(!direct||!guard.current.ownerReady&&guard.current.association!=='expirée'||!(guard.current.association==='active'||guard.current.association==='expirée'&&guard.current.pendingReceipts)||!start(true))return;
   try{const raw=await direct.readCommand(service);if(!raw){setMessage('Aucune demande en attente.');return;}
-   const pending=JSON.parse(raw) as {scope:RichScope;command:RequestedCommand;batchCapable:boolean;enriched?:unknown;reminders?:unknown;analysisVersion?:unknown};
+   const pending=JSON.parse(raw) as {scope:RichScope;command:RequestedCommand;batchCapable:boolean;enriched?:unknown;reminders?:unknown;analysisVersion?:unknown;scheduleCapable?:unknown};
    const publication=readPublicationContext(pending);
    if(typeof pending.batchCapable!=='boolean')throw Error('Demande incompatible.');
    if(isBatch(pending.command)){
@@ -342,6 +386,7 @@ export function ChatGptConnector({snapshot,saving,shareRevision,publishRich,appl
   if(!direct||!start())return;setPanel(null);chatGptAppFlow.clear();
   try{
    const outcome=JSON.parse(await direct.disconnectMcp(service)) as RetiredAudit&{accessRevoked:boolean;localRetained:boolean};
+   if(outcome.accessRevoked)void configureBackgroundWork(false);
    if(outcome.accessRevoked!==true||typeof outcome.relayRevoked!=='boolean'||typeof outcome.localRetained!=='boolean')throw Error('Réponse de révocation invalide.');
    await currentAssociation();setMessage(!outcome.relayRevoked?'Accès ChatGPT révoqué. Retrait du relais non confirmé ; réessaye.':outcome.localRetained?'Accès et relais révoqués. Vérifie le résultat local conservé avant de terminer le retrait.':'Accès ChatGPT et partage révoqués.');
   }
@@ -361,7 +406,7 @@ export function ChatGptConnector({snapshot,saving,shareRevision,publishRich,appl
   {association==='active'&&message==='ChatGPT connecté.'&&<Text accessibilityLabel="Connexion confirmée" style={{alignSelf:'center',textAlign:'center',color:'#34d399',fontSize:34,fontWeight:'700',backgroundColor:'#222238',borderRadius:32,width:64,height:64,textAlignVertical:'center'}}>✓</Text>}
   {legacyJournal&&<Text accessibilityRole="alert">Une ancienne association est conservée localement pour vérification de son journal. Elle ne peut plus être utilisée pour partager ou traiter une demande.</Text>}
   {association==='active'?<>
-   <Text>{config.automatic?'Actualisation automatique activée lorsque Alfred est ouvert, après une lecture locale réussie.':'La publication nécessite ton accord.'} Toute modification attend ta validation sur cet appareil.</Text>
+   <Text>{masked?'Actualisation suspendue tant que les montants sont masqués.':config.automatic?(config.background?'Actualisation automatique activée, même en arrière-plan.':'Actualisation automatique activée lorsque Alfred est ouvert, après une lecture locale réussie.'):'La publication nécessite ton accord.'} Toute modification attend ta validation sur cet appareil.</Text>
    {!!config.lastPublished&&<Text>Dernier partage confirmé : {new Date(config.lastPublished).toLocaleString('fr-FR',{timeZone:'Europe/Paris'})}</Text>}
    {pendingReceipts&&<Text>Actualisation suspendue : des accusés restent à vérifier.</Text>}
    {config.status==='pending'&&<Text>Actualisation suspendue : une demande ChatGPT attend ta décision.</Text>}
@@ -431,6 +476,7 @@ export function ChatGptConnector({snapshot,saving,shareRevision,publishRich,appl
   <Text>Les totaux autorisés restent calculés à partir du budget local. Aucun accès bancaire, transfert ou paiement.</Text>
   <Text>Destination : {serviceLabel}. La publication volontaire remplace le dernier instantané et ses demandes en attente. Elles resteront consultables après minuit avec leur date et ancienneté, jusqu’à leur remplacement, révocation ou expiration de l’association.</Text>
   <Text>Si tu actives l’actualisation automatique, Alfred republiera ce périmètre lorsque l’app est ouverte après une lecture locale réussie. Un nouveau compte ou un changement du partage exige une nouvelle validation. Une publication identique peut être confirmée à nouveau après 30 minutes. Une demande en attente suspend l’actualisation.</Text>
+   <Toggle label="Même en arrière-plan" selected={backgroundReview} disabled={locked||masked||!ownerReady||!backgroundWorkAvailable} subtitle="Android peut actualiser le partage sans ouvrir Alfred, au plus toutes les 30 minutes. Aucun accès bancaire supplémentaire." run={()=>setBackgroundReview(v=>!v)}/>
    <Button label="Publier et activer l’actualisation automatique" disabled={locked||masked||!ownerReady||association!=='active'} onPress={()=>{void sendRich(true)}}/>
   <Button label={config.automatic?'Publier uniquement (arrêter l’automatique)':'Publier sur ChatGPT'} disabled={locked||masked||!ownerReady||association!=='active'} onPress={()=>{void sendRich(false)}}/>
  </BottomSheet>}

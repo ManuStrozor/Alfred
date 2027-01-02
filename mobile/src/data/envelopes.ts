@@ -1,9 +1,10 @@
-import {budgetPrefs} from './dailyBudget.ts';
+import {budgetPrefs,type PaydaySchedule} from './dailyBudget.ts';
 import {createBudgetProjection} from './bankPending.ts';
 import type { BudgetFrequency, Pocket, Transaction } from '../domain/types.ts';
 import {validSymbol,validColor} from '../design/pocketAppearance.ts';
 import {configureCommitment,nextCommitmentDue,historicalPocket,validateCommitment,protectSettledCommitment,explicitRetroactiveDue} from './commitments.ts';
-import {protectedFuture,annualCredits,fundNewAnnual} from './provisions.ts';
+import {protectedFuture,annualCredits} from './provisions.ts';
+import {envelopeDraft,withDueOpenings,pocketImpact,type EnvelopeAdjustment,type PocketImpact} from './envelopeDraft.ts';
 import { validRule } from '../domain/calendar.ts';
 import { normalizeMerchant, pocketMatches } from '../domain/pockets.ts';
 import { assertCents } from '../domain/money.ts';
@@ -22,12 +23,15 @@ export function suggestions(name:string):string[] {
 export { envelopeFigures } from './monthly.ts';
 import { envelopeFigures } from './monthly.ts';
 export type EnvelopeForm={id:string;name:string;budget:number;frequency:BudgetFrequency;words:string[];calendarRule?:string;icon?:string;color?:string;commitment?:Pocket["commitment"]|null};
-export async function saveEnvelope(r:AlfredRepository,accountId:string,form:EnvelopeForm,day:string,isNew:boolean,preferencesJson?:string) {
+function validateEnvelopeForm(form:EnvelopeForm){
   if(!form.name.trim()||!form.id||assertCents(form.budget)<0||!Object.hasOwn(rhythm,form.frequency))throw Error('Vérifie le nom, le budget et la fréquence.');
   if(form.calendarRule!==undefined&&!validRule(form.calendarRule,form.frequency))throw Error('Choisis un jour de renouvellement valide.');
   if(form.icon!==undefined&&!validSymbol(form.icon)||form.color!==undefined&&!validColor(form.color))throw Error('Apparence de la pochette invalide.');
-  await r.refreshCalendar(day);
-  const d=await r.loadAll(),schedule=budgetPrefs(await r.getPreferencesJson()).paydaySchedule,project=createBudgetProjection(d,day,{schedule}),view=reservationView(d,accountId,day,schedule,project),old=view.pockets.find(p=>p.id===form.id);
+}
+/** Common form interpretation for the persisted mutation and the local preview. */
+export function prepareEnvelope(d:AlfredData,accountId:string,form:EnvelopeForm,day:string,isNew:boolean,schedule?:PaydaySchedule){
+  validateEnvelopeForm(form);
+  const project=createBudgetProjection(d,day,{schedule}),view=reservationView(d,accountId,day,schedule,project),old=view.pockets.find(p=>p.id===form.id);
   if(!isNew&&!old)throw Error('Pochette introuvable sur ce compte.');
   if(form.frequency==='goal'||old?.budgetFrequency==='goal')throw Error('Utilise le formulaire objectif.');
   if(form.commitment)validateCommitment(form.commitment);
@@ -47,15 +51,23 @@ export async function saveEnvelope(r:AlfredRepository,accountId:string,form:Enve
   if(!p.commitment)delete p.commitment;
   if(isNew && old) {
     if(old.name===p.name && old.schedule?.rule===p.schedule?.rule && (p.commitment?old.budgetCents===p.budgetCents:envelopeFigures(d,old,day,project).funded===form.budget) && old.budgetFrequency===form.frequency && old.icon===p.icon && old.color===p.color &&
-       JSON.stringify(old.merchantPatterns??[])===JSON.stringify(p.merchantPatterns)&&JSON.stringify(old.commitment)===JSON.stringify(p.commitment)) return;
+       JSON.stringify(old.merchantPatterns??[])===JSON.stringify(p.merchantPatterns)&&JSON.stringify(old.commitment)===JSON.stringify(p.commitment)) return null;
     throw Error('Cette pochette existe déjà.');
   }
   const {funded,spent}=old?envelopeFigures(d,old,day,project):{funded:0,spent:0}, delta=commitment||restored&&old?.commitment?.legacy?.budgetFrequency!==undefined||form.frequency==='yearly'&&p.schedule?0:assertCents(form.budget-(restored?0:funded));
-  const adjustment=delta?{id:newId('allocation'),pocketId:p.id,amountCents:delta,date:day,source:'manual' as const,note:'Budget de la pochette'}:undefined;
-  const event=isNew?fundNewAnnual(d,p,day):null;
-  const draft={...d,renewals:event?d.renewals?.map(e=>e.accountId===event.accountId&&e.month===event.month?event:e):d.renewals,pockets:[...d.pockets.filter(x=>x.id!==p.id),p],allocations:adjustment?[...d.allocations,adjustment]:d.allocations};
-  assertCents(form.budget-spent);euroPortfolio(draft,day,schedule);
-  await r.saveEnvelope(p,isNew,adjustment,day,preferencesJson);
+  const adjustment:EnvelopeAdjustment|undefined=delta?{pocketId:p.id,amountCents:delta,date:day,source:'manual',note:'Budget de la pochette'}:undefined;
+  const draft=envelopeDraft(d,p,isNew,adjustment,day);
+  assertCents(form.budget-spent);const portfolio=euroPortfolio(draft,day,schedule);
+  return {pocket:p,adjustment,draft,impact:{before:view.unallocatedCents,after:portfolio.rows.find(r=>r.account.id===accountId)?.view.unallocatedCents}};
+}
+export function previewEnvelopeImpact(data:AlfredData,accountId:string,form:EnvelopeForm|null,day:string,isNew:boolean,schedule?:PaydaySchedule):PocketImpact|null{
+  if(form===null)return null;
+  try{const before=withDueOpenings(data,day),plan=prepareEnvelope(before,accountId,form,day,isNew,schedule);return pocketImpact(before,plan?.draft??before,accountId,day,schedule,plan?.impact);}catch{return null;}
+}
+export async function saveEnvelope(r:AlfredRepository,accountId:string,form:EnvelopeForm,day:string,isNew:boolean,preferencesJson?:string) {
+  validateEnvelopeForm(form);await r.refreshCalendar(day);
+  const d=await r.loadAll(),schedule=budgetPrefs(await r.getPreferencesJson()).paydaySchedule,plan=prepareEnvelope(d,accountId,form,day,isNew,schedule);
+  if(plan)await r.saveEnvelope(plan.pocket,isNew,plan.adjustment?{id:newId('allocation'),...plan.adjustment}:undefined,day,preferencesJson);
 }
 export type Choice=string|null|'auto';
 export function resolveEnvelope(pockets:Pocket[],accountId:string,label:string,category:string,choice:Choice,date?:string){

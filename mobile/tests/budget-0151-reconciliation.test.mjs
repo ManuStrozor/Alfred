@@ -165,7 +165,9 @@ test('current sync historical fallback suspends unavailable PDNG without changin
 
 test('both current-reading fallback branches pass explicit current mode; custom route remains isolated',()=>{
  const panel=readFileSync(new URL('../LiveBankPanel.tsx',import.meta.url),'utf8'),screen=readFileSync(new URL('../JalonDeux.tsx',import.meta.url),'utf8');
- const current=panel.slice(panel.indexOf('const fetchCurrent='),panel.indexOf('const syncAll='));
+ const shared=readFileSync(new URL('../src/data/bankSync.ts',import.meta.url),'utf8');
+ const current=shared.slice(shared.indexOf('async function fetchCurrent('),shared.indexOf('export async function synchronizeBankConnections('));
+ assert.match(panel,/synchronizeBankConnections\(bs,p,/);
  const custom=panel.slice(panel.indexOf('const fetchCustom='));
  assert.match(current,/commitHistory\(result,'current-fallback'\)/);
  assert.match(current,/commitHistory\(history,'current-fallback'\)/);

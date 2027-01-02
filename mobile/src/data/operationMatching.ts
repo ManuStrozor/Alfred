@@ -35,6 +35,12 @@ export function matcherFrom(d:AlfredData,t:Transaction,ruleId:string,from:string
  if(!validMatcher(r))throw Error('Ce libellé est trop générique pour une règle automatique.');
  return r;
 }
+/** Rule picker only: an existing exact condition (even disabled) should be
+ * edited, not duplicated. Matching fallback for unproven mandates is not proof. */
+export function hasExactOperationRule(d:AlfredData,t:Transaction,rules:OperationMatcher[]){
+ const mandate=mandateEvidence(d,t),label=normalizedMerchant(t.label);
+ return rules.some(r=>r.accountId===t.accountId&&(r.criterion==='mandate'?mandate===r.value:label===r.value));
+}
 export function matchingCandidates(d:AlfredData,t:Transaction,rules:OperationMatcher[],historical=false){
  if(!isMatchable(d,t,historical))return [];
  const mandate=mandateEvidence(d,t),label=normalizedMerchant(t.label);

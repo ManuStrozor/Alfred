@@ -113,8 +113,8 @@ final class PocketReminderScheduler {
   String body=days==0?"Arrive à échéance aujourd’hui.":days==1?"Arrive à échéance demain.":"Arrive à échéance dans "+days+" jours.";
   Intent open=new Intent(c,MainActivity.class).setAction(Intent.ACTION_VIEW).setData(Uri.parse("alfred-prive://reminder/pocket/"+token)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP);
   PendingIntent content=PendingIntent.getActivity(c,0,open,PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
-  Notification publicVersion=builder(c).setSmallIcon(R.drawable.alfred_reminder_bell).setContentTitle("Alfred").setContentText("Une échéance de pochette approche.").setVisibility(Notification.VISIBILITY_PUBLIC).build();
-  Notification n=builder(c).setSmallIcon(R.drawable.alfred_reminder_bell).setContentTitle(e.getString("name")).setContentText(body).setCategory(Notification.CATEGORY_REMINDER).setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(publicVersion).setContentIntent(content).setOnlyAlertOnce(true).setAutoCancel(true).build();
+  Notification publicVersion=builder(c).setSmallIcon(R.drawable.alfred_reminder_icon).setContentTitle("Alfred").setContentText("Une échéance de pochette approche.").setVisibility(Notification.VISIBILITY_PUBLIC).build();
+  Notification n=builder(c).setSmallIcon(R.drawable.alfred_reminder_icon).setContentTitle(e.getString("name")).setContentText(body).setCategory(Notification.CATEGORY_REMINDER).setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(publicVersion).setContentIntent(content).setOnlyAlertOnce(true).setAutoCancel(true).build();
   notifications(c).notify(TAG_PREFIX+token,NOTIFICATION_ID,n);
  }
  static synchronized void deliver(Context c){

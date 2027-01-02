@@ -1,5 +1,6 @@
 import type {LiveRepository} from './liveBank.ts';
 import {budgetPrefs} from './dailyBudget.ts';
+import {withLocalExecutionLease} from './localExecutionLease.ts';
 import {assertCivilDate} from '../domain/dates.ts';
 /** The automatic calendar refresh deliberately has no RPC or bank-import surface.
  * The existing calendar refresh creates only due local pocket openings,
@@ -22,7 +23,7 @@ const localLanes=new WeakMap<object,Promise<unknown>>();
 export class LocalBudgetLifecycle<R extends Parameters<typeof refreshLocalBudget>[0]>{
  private repo:R;private now:()=>string;private publish:(s:LocalSnapshot)=>void;
  constructor(repo:R,now:()=>string,publish:(s:LocalSnapshot)=>void){this.repo=repo;this.now=now;this.publish=publish;}
- private enqueue<T>(f:()=>Promise<T>):Promise<T>{const prior=localLanes.get(this.repo)??Promise.resolve(),run=prior.then(f,f);localLanes.set(this.repo,run.catch(()=>{}));return run;}
+ private enqueue<T>(f:()=>Promise<T>):Promise<T>{const prior=localLanes.get(this.repo)??Promise.resolve(),guarded=()=>withLocalExecutionLease(f),run=prior.then(guarded,guarded);localLanes.set(this.repo,run.catch(()=>{}));return run;}
  private async read(){
   let snapshot=await refreshLocalBudget(this.repo,this.now());
   // If midnight occurs inside SQLite reads, publish only a consistent current-day snapshot.
@@ -31,6 +32,8 @@ export class LocalBudgetLifecycle<R extends Parameters<typeof refreshLocalBudget
   return snapshot;
  }
  refresh(){return this.enqueue(()=>this.read());}
+ /** Publish a fresh UI snapshot and keep the same lease across the action. */
+ refreshAndAccess<T>(action:(fresh:LocalSnapshot,repo:R)=>Promise<T>){return this.enqueue(async()=>action(await this.read(),this.repo));}
  /** Local bookkeeping (cooldown, prior watermark) shares the same SQLite lane,
   * but does not publish or trigger a bank request. */
  access<T>(action:(repo:R)=>Promise<T>){return this.enqueue(()=>action(this.repo));}
