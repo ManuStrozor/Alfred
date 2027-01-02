@@ -20,11 +20,6 @@ Maintenir une intégration responsable, tests synthétiques et contre-vérificat
 
 - Parcours visuel validé : démarrage dans Alfred, transfert HTTPS vérifié vers le téléphone, validation explicite, finalisation OAuth dans le navigateur d’origine, retour et vérification réelle. Code manuel en secours ; aucune architecture multi-utilisateur ni nouveau service. Retour 0.16.9 : rendre la finalisation robuste après retour au premier plan, bouton explicite si le navigateur bloque le retour automatique. Déploiements Site et signature Android séparément autorisés ; autres Workers inchangés.
 
-## Lot partage sélectif de l’instantané — Go reçu (0.16.14)
-
-- Inventaire de 11 familles du contrat réel : comptes et soldes, budget/rythme, pochettes/échéances, opérations, déplacements internes, dépenses/revenus prévus, prévisionnel, cycles/répartition, règles automatiques, salaire, rappels. Un interrupteur par famille, compteurs calculés sur la projection effectivement transmissible après limites, et aperçu du périmètre avant publication. Garder les réglages indépendants de période, libellés et épargne. Aperçu et Go de développement validés par le propriétaire.
-- Exclure les champs désactivés et leurs enrichissements/références descriptives dès la sérialisation Android ; références anonymes techniques minimales si indispensables à une famille activée. Aucune valeur absente représentée comme zéro ; le MCP et la passerelle doivent distinguer non partagé de vide, refuser les propositions hors périmètre, respecter les consentements existants. Une nouvelle sélection ne change le partage distant qu’après remplacement confirmé ; éviter la republication automatique avec un périmètre ancien. Migration et compatibilité des publications, tests de confidentialité et de régression réussis localement ; compilation, validation MCP et signature à venir. Ne rien déployer ni signer sans Go distinct.
-
 ## Pistes non validées
 
 - Pistes d'audit non validées : filtre « Non classées », aperçu d'impact d'une pochette, meilleure présentation du classement automatique. La limitation de données Trade Republic est documentée par Enable Banking ; ne pas inventer d'opération ou de libellé et ne pas changer son import sans nouvelle preuve.
