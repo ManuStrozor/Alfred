@@ -1,8 +1,8 @@
 {
-  "version": "0.16.8",
-  "version_code": 94,
-  "tag": "apk-alfred-0.16.8-115",
-  "source": "4762ec3e30066d6bc480da5400f4db39a0eb55b4",
-  "sha256": "b386a2235c6e298d2b03cd39c6526dddb2623ad318c882f9ce77d669f4cc7ba8",
+  "version": "0.16.9",
+  "version_code": 95,
+  "tag": "apk-alfred-0.16.9-116",
+  "source": "a406f8894c0aee1b32e75b63b6d1e1771c89fd75",
+  "sha256": "87c3c8730a9de5573e1585caf85b1f5fb7e34b672d36a3d9e41a7100194721f0",
   "certificate_sha256": "3b32a7dbefe23a9b643cf9f5f57dda8cd1d1841b5e9aeb1664fd1b96b60175f2"
 }
