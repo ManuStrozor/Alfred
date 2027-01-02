@@ -1,6 +1,6 @@
-import { decryptEnvelope, encryptProposal, parisDay } from '../chatgpt-relay/site-v5/worker/index.js';
-import { richRead, validateProposal, validateMaskedAliasProposal, validateBatchProposal, proposalToolName } from '../chatgpt-relay/site-v5/worker/rich.js';
-import {relayRequest} from '../chatgpt-relay/worker.mjs';
+import { decryptEnvelope, encryptProposal, parisDay } from './relay/contracts/worker/index.js';
+import { richRead, validateProposal, validateMaskedAliasProposal, validateBatchProposal, proposalToolName } from './relay/contracts/worker/rich.js';
+import {relayRequest} from './relay/worker.mjs';
 
 const te = new TextEncoder();
 const day = 86400000;

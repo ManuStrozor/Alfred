@@ -1,26 +1,16 @@
 # Archives — références historiques (non canoniques)
 
-Les anciennes décisions, spécifications, tests, deltas et parcours restent traçables. Un fichier historique n'est pas une spécification de l'APK courante. Utiliser [l'index actif](../index.md) et [l'état vérifié](etat-actuel.md) en premier. Les liens figés ci-dessous conservent leur révision originale, même lors de prochaines évolutions.
+Le dépôt Git conserve les anciennes générations, versions, décisions et recettes. Aucun fichier historique n'est une spécification de l'application actuelle. Suivre [l'index actif](../index.md), [l'état vérifié](etat-actuel.md) et la [feuille de route](roadmap.md).
 
-| Archive | Périmètre |
+| Archive figée | Périmètre |
 |---|---|
-| [État vérifié et recette de la 0.16.0 avant retrait historique](https://github.com/ManuStrozor/Alfred/blob/966fb5366136b576bf44227fb8ed88bb453b1c44/docs/etat-actuel.md) | Déploiements, essais, résolution OAuth, APK signée, preuves et versions antérieures 0.15.x. Les anciens services ne sont plus actifs. |
-| [Contrat de transition 0.16.0](https://github.com/ManuStrozor/Alfred/blob/966fb5366136b576bf44227fb8ed88bb453b1c44/docs/chatgpt.md) | Anciennes compatibilités et double connexion, désormais retirées côté service. |
-| [État vérifié après livraison 0.15.6](https://github.com/ManuStrozor/Alfred/blob/60de14b783e0f00e87d5525164c4fdf88a0be0c0/docs/etat-actuel.md) | Preuves de livraison 0.15.6, avant candidature 0.15.7 |
-| [État vérifié après livraison 0.15.5](https://github.com/ManuStrozor/Alfred/blob/bb49f3fdbcf38824cb88da8d327cd0660b64aec1/docs/etat-actuel.md) | Preuves de livraison et validation sur téléphone, avant candidature 0.15.6 |
-| [État vérifié après livraison 0.15.4](https://github.com/ManuStrozor/Alfred/blob/f32cd5ab47d2727f99d1e0e27e4d1a797f24d770/docs/etat-actuel.md) | Preuves de livraison 0.15.4, avant candidature 0.15.5 |
-| [Registre des décisions avant consolidation](https://github.com/ManuStrozor/Alfred/blob/30a5d73b270161052cfd1005aed63c43596f7704/docs/decisions.md) | Repères 0.4.x à 0.13.x, anciens statuts et décisions remplacées |
-| [Procédures et recettes de jalons](https://github.com/ManuStrozor/Alfred/blob/30a5d73b270161052cfd1005aed63c43596f7704/docs/livraison.md) | Anciennes releases, références à retrouver à leur SHA ; workflows retirés |
-| [Ancien connecteur v1 / export manuel](https://github.com/ManuStrozor/Alfred/blob/30a5d73b270161052cfd1005aed63c43596f7704/docs/chatgpt.md) | 0.14.2–0.14.3, compatibilité antérieure |
-| [Note de release v2](https://github.com/ManuStrozor/Alfred/blob/30a5d73b270161052cfd1005aed63c43596f7704/docs/chatgpt-0150.md) | Candidature, correctifs, procédure avant mise en production |
-| [Interface et deltas par version](https://github.com/ManuStrozor/Alfred/blob/30a5d73b270161052cfd1005aed63c43596f7704/docs/interface.md) | Anciennes cartes, gestes et personnalisation, deltas 0.12–0.14 |
-| [Cartographie des parcours 0.12.4](parcours/index.md) | Audit d'origine, deltas ultérieurs historiques |
-| [Étude d'interface / personnalisation](parcours/personnalisation.md) | Profils avancés abandonnés ; widgets Donut désormais livrés |
-| [Étude initiale IA](parcours/connecteur-ia.md) | Architecture prospective avant implémentation du connecteur |
-| [Audit 0.13.16](audit-01316.md) | Nettoyage des prototypes sans destruction de données |
-| [GAS](../README.md) et [consignes GAS](../CLAUDE.md) | Ancienne Web App ; aucune dépendance d'exécution de l'APK actuelle |
-| [Répertoire des anciens jalons](https://github.com/ManuStrozor/Alfred/tree/30a5d73b270161052cfd1005aed63c43596f7704/mobile) | Fiches versionnées avant la consolidation ; consulter par besoin, pas automatiquement |
+| [Génération Google Apps Script](https://github.com/ManuStrozor/Alfred/tree/8490b4ace227f2c2f541309854e3405539543b5a/gas) · [README](https://github.com/ManuStrozor/Alfred/blob/8490b4ace227f2c2f541309854e3405539543b5a/README.md) · [consignes](https://github.com/ManuStrozor/Alfred/blob/8490b4ace227f2c2f541309854e3405539543b5a/CLAUDE.md) | Ancienne Web App, sources et instructions obsolètes |
+| [Tests et configuration de la génération Web](https://github.com/ManuStrozor/Alfred/tree/8490b4ace227f2c2f541309854e3405539543b5a/__tests__) · [Conditions](https://github.com/ManuStrozor/Alfred/blob/8490b4ace227f2c2f541309854e3405539543b5a/CONDS.html) · [Politique de confidentialité](https://github.com/ManuStrozor/Alfred/blob/8490b4ace227f2c2f541309854e3405539543b5a/RGPD.html) | Archives de l’ancienne génération, non applicables à l’APK actuelle |
+| [Jalons Android et ancien README](https://github.com/ManuStrozor/Alfred/tree/8490b4ace227f2c2f541309854e3405539543b5a/mobile) · [feuille des jalons](https://github.com/ManuStrozor/Alfred/tree/8490b4ace227f2c2f541309854e3405539543b5a/.agents/skills/alfred-android/references) | Scénarios de validation, prototypes, retours 0.2.x–0.9.x |
+| [Cartographie des parcours 0.12.4 et deltas](https://github.com/ManuStrozor/Alfred/tree/8490b4ace227f2c2f541309854e3405539543b5a/docs/parcours) | Audit historique et propositions d’interface/IA |
+| [Audit 0.13.16](https://github.com/ManuStrozor/Alfred/blob/8490b4ace227f2c2f541309854e3405539543b5a/docs/audit-01316.md) | Assainissement des prototypes sans destruction de données |
+| [Contrat de transition 0.16.0](https://github.com/ManuStrozor/Alfred/blob/966fb5366136b576bf44227fb8ed88bb453b1c44/docs/chatgpt.md) | Anciennes compatibilités et double connexion retirées |
+| [Migrations et anciennes recettes bancaires](https://github.com/ManuStrozor/Alfred/tree/8490b4ace227f2c2f541309854e3405539543b5a/bank-worker/migration) · [fusion du relais MCP](https://github.com/ManuStrozor/Alfred/blob/8490b4ace227f2c2f541309854e3405539543b5a/chatgpt-mcp/RELAY-MERGE.md) · [ancien répertoire du relais](https://github.com/ManuStrozor/Alfred/tree/8490b4ace227f2c2f541309854e3405539543b5a/chatgpt-relay) | Opérations déjà terminées ; ne pas les rejouer en production |
+| [Anciennes décisions](https://github.com/ManuStrozor/Alfred/blob/30a5d73b270161052cfd1005aed63c43596f7704/docs/decisions.md) · [note de release v2](https://github.com/ManuStrozor/Alfred/blob/30a5d73b270161052cfd1005aed63c43596f7704/docs/chatgpt-0150.md) | Décisions remplacées et historique du connecteur |
 
-Les README locaux sous `mobile/`, `bank-worker/` et `chatgpt-relay/` ainsi que les références de migration dans `.agents/skills/alfred-android/references/` peuvent conserver des instructions ou statuts de leur époque. Ils ne sont pas la source de statut de déploiement. Pour éviter une compilation APK sans modification binaire, la consolidation documentaire du 31/12/2026 est limitée aux chemins hors déclencheurs de build ; mettre à jour ces documents historiques seulement lorsqu'un prochain changement de code légitime la compilation ou lorsque les filtres CI seront modifiés avec accord.
-
-En cas d'incohérence, vérifier le code au SHA concerné, puis la fiche **active** du domaine. Les sources et notes remplacées sont préservées dans Git ; ne pas recopier des passages historiques en documentation active sans validation.
+L'historique de livraison reste dans [GitHub Releases](https://github.com/ManuStrozor/Alfred/releases), [Actions](https://github.com/ManuStrozor/Alfred/actions) et [commits](https://github.com/ManuStrozor/Alfred/commits/main/). En cas de doute, consulter le SHA et l'état de production ; ne pas recopier une recette archivée dans la documentation active sans validation.

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
 import {createPair, callTool, revokePair, purgeData} from '../core.mjs';
-import relay, {EncryptedRelay} from '../../chatgpt-relay/worker.mjs';
+import relay, {EncryptedRelay} from '../relay/worker.mjs';
 
 test('key isolation, stale reads, replay, revocation when relay unavailable, purge',async()=>{
  const raw=new DatabaseSync(':memory:');

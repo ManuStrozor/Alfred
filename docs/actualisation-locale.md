@@ -1,6 +1,6 @@
 # Actualisation locale — matrice des mutations
 
-> **0.13.16** : les anciennes copies de test ne participent plus à `refreshLocalBudget`. Le snapshot comprend les données, préférences et jour, et n’effectue aucune lecture des copies historiques. Table et tests de migration conservés. [Audit](audit-01316.md).
+> **0.13.16** : les anciennes copies de test ne participent plus à `refreshLocalBudget`. Le snapshot comprend les données, préférences et jour, et n’effectue aucune lecture des copies historiques. Table et tests de migration conservés. [Audit](https://github.com/ManuStrozor/Alfred/blob/8490b4ace227f2c2f541309854e3405539543b5a/docs/audit-01316.md).
 
 
 **Sources** : [localRefresh.ts](../mobile/src/data/localRefresh.ts), [JalonDeux.tsx](../mobile/JalonDeux.tsx) (entrée Android `jalon2.js`), [LiveBankPanel.tsx](../mobile/LiveBankPanel.tsx). Les écritures et les lectures locales bancaires partagent une même file ordonnée `LocalBudgetLifecycle`. Chaque mutation publiée recharge les échéances, données et préférences, dans un **seul instantané** (jour civil Paris, données, préférences). Les dérivés lisent ce même état ; aucun écran ne conserve un solde calculé à la main. Le calcul du portefeuille de l'accueil est mémorisé par instantané ; le portefeuille mensuel réutilise le portefeuille déjà calculé.
@@ -40,4 +40,4 @@ Les préférences rythme et compte principal utilisent la même mutation locale,
 
 
 ### Demandes ChatGPT
-Les actions locales confirmées sont exécutées dans la même file et recalculées ; l'accusé de réception ne publie pas directement l'instantané distant. Pour le candidat 0.16.0, un accusé confirmé peut déclencher une actualisation séparée au premier plan si le propriétaire l'a autorisée explicitement ; le Site historique reste manuel. Voir [contrat](chatgpt.md). Les règles de reprise SQLite sont dans [Données](donnees.md#reprise-sqlite).
+Les actions locales confirmées sont exécutées dans la même file et recalculées ; l'accusé de réception ne publie pas directement l'instantané distant. Un accusé confirmé peut déclencher une actualisation séparée au premier plan si le propriétaire l'a autorisée explicitement. Voir [contrat](chatgpt.md). Les règles de reprise SQLite sont dans [Données](donnees.md#reprise-sqlite).

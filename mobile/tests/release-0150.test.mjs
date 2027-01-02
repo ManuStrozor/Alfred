@@ -6,8 +6,8 @@ import {saveEnvelope} from '../src/data/envelopes.ts';
 import {budgetPrefs} from '../src/data/dailyBudget.ts';
 import {parisBudgetDay} from '../src/data/localRefresh.ts';
 import {richSnapshot,defaultRichScope,previewChange,displayText} from '../src/data/chatGptRich.ts';
-import {validateRich} from '../../chatgpt-relay/site-v5/worker/rich.js';
-import {validateSnapshot,parisDay} from '../../chatgpt-relay/site-v5/worker/index.js';
+import {validateRich} from '../../chatgpt-mcp/relay/contracts/worker/rich.js';
+import {validateSnapshot,parisDay} from '../../chatgpt-mcp/relay/contracts/worker/index.js';
 import {nextPendingSnapshot} from '../src/data/bankPending.ts';
 const now=new Date(),day=parisBudgetDay(now),prefs=budgetPrefs(null);
 async function fixture(){const r=new MemoryAlfredRepository(),a=await createTestAccount(r,'Alpha FR7612345678901234567890123',100000,day),b=await createTestAccount(r,'Beta',24000,day);await saveEnvelope(r,a,{id:'p-test',name:'Pochette privée',budget:20000,frequency:'monthly',words:['secret-pattern']},day,true);await recordExpense(r,a,'p-test',5000,'Marchand privé ref 123456789',day,'debit-private');return {r,a,b,data:await r.loadAll()};}

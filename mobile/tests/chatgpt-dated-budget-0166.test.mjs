@@ -10,8 +10,8 @@ import {emptyData} from '../src/data/repositories.ts';
 import {parisBudgetDay,refreshLocalBudget} from '../src/data/localRefresh.ts';
 import {createBudgetProjection,nextPendingSnapshot} from '../src/data/bankPending.ts';
 import {accountDistributions,homeMetrics,forecastPresentation} from '../src/design/presentationProjection.ts';
-import {validateRich,richRead} from '../../chatgpt-relay/site-v5/worker/rich.js';
-import {parisDay,validateSnapshot} from '../../chatgpt-relay/site-v5/worker/index.js';
+import {validateRich,richRead} from '../../chatgpt-mcp/relay/contracts/worker/rich.js';
+import {parisDay,validateSnapshot} from '../../chatgpt-mcp/relay/contracts/worker/index.js';
 
 const now=new Date('2027-01-01T23:16:00.000Z'),day='2027-01-02';
 const main='eb:synthetic-A',unknown='eb:synthetic-B';
