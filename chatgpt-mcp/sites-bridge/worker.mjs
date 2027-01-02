@@ -43,10 +43,10 @@ function appStartPage(){
  const nonce=random();
  return page('<p>Connecte ChatGPT à Alfred. Tu confirmeras les permissions sur ton téléphone.</p><form id="alfred-start" method="post" action="/alfred/start"><input type="hidden" name="app" value="1"><button>Connecter ChatGPT</button></form><p><a href="/">Autre méthode</a></p><script nonce="'+nonce+'">document.getElementById("alfred-start").requestSubmit();</script>',200,false,true,nonce);
 }
-function appConnectedPage(clear=false,auto=true){
- const nonce=auto?random():null,link='<p><a id="alfred-return" href="'+APP_RETURN+'">Revenir à Alfred</a></p>';
+function appConnectedPage(clear=false,afterCallback=true){
+ const link='<p><a id="alfred-return" href="'+APP_RETURN+'">Revenir à Alfred</a></p>';
  const renew='<form method="post" action="/alfred/forget"><input type="hidden" name="app" value="1"><button>Modifier les autorisations</button></form><p>Tu devras confirmer de nouveau sur le téléphone. Cela ne supprime aucune donnée locale.</p>';
- return page('<p>ChatGPT connecté.</p>'+link+(auto?'<script nonce="'+nonce+'">window.location.assign(document.getElementById("alfred-return").href);</script>':renew),200,clear,!auto,nonce);
+ return page('<p>ChatGPT connecté.</p>'+link+(afterCallback?'':renew),200,clear,!afterCallback);
 }
 function appRetryPage(clear=false){return page('<p>Impossible de vérifier la connexion. Réessaie depuis Alfred.</p><p><a href="/?app=1">Réessayer</a></p>',503,clear);}
 const failure=()=>page('<p>Autorisation refusée, expirée ou service indisponible. Recommence depuis la passerelle.</p><p><a href="/">Retour à Alfred</a></p>',403,true);

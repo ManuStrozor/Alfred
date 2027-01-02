@@ -1,5 +1,5 @@
 import React,{useEffect,useMemo,useRef,useState} from 'react';
-import {Linking,NativeModules,Platform} from 'react-native';
+import {AppState,Linking,NativeModules,Platform} from 'react-native';
 import {CHATGPT_CONNECT_URL,CHATGPT_CALLBACK,CHATGPT_CLIENT,chatGptContinueUrl,chatGptAppFlow,type ChatGptAppLink} from '../data/chatGptAppLinks';
 import {parisBudgetDay,type LocalSnapshot} from '../data/localRefresh';
 import {richSnapshot,sharingAccountIdentity,previewChange,previewBatch,isBatch,legacyPublication,validSharedReminderState,type RichPublicationDetails,type RichScope,type RequestedChange,type RequestedBatch,type RequestedCommand} from '../data/chatGptRich';
@@ -70,6 +70,8 @@ export function ChatGptConnector({snapshot,saving,shareRevision,publishRich,appl
  const [richReview,setRichReview]=useState<Review|null>(null),[candidate,setCandidate]=useState<Candidate|null>(null),[selection,setSelection]=useState<string[]>([]),[batchPage,setBatchPage]=useState(0);
  const [association,setAssociation]=useState<Association>('lecture'),[code,setCode]=useState(''),[panel,setPanel]=useState<Panel|null>(null),[directBusy,setDirectBusy]=useState(false),[message,setMessage]=useState('');
  const [authorizationDetails,setAuthorizationDetails]=useState(false);
+ const [foregroundRevision,setForegroundRevision]=useState(0);
+ const handledForeground=useRef(0),screenMounted=useRef(true);
  const automaticReview=useRef<Extract<ChatGptAppLink,{kind:'authorize'}>|null>(null);
  const [pendingReceipts,setPendingReceipts]=useState(false),[legacyJournal,setLegacyJournal]=useState(false);
  const inFlight=useRef(false),statusEpoch=useRef(0),reviewRef=useRef<Review|null>(null),ownerReviewRef=useRef<OwnerReview|null>(null),candidateRef=useRef<typeof candidate>(null),selectionRef=useRef<string[]>([]);
@@ -100,6 +102,13 @@ export function ChatGptConnector({snapshot,saving,shareRevision,publishRich,appl
   }catch{if(epoch===statusEpoch.current){setAssociation('indisponible');setConfigLoaded(false);}}
  };
  useEffect(()=>{if(!inFlight.current)void currentAssociation(association==='lecture')},[shareRevision]);
+ useEffect(()=>{
+  screenMounted.current=true;
+  const sub=AppState.addEventListener('change',state=>{if(state==='active')setForegroundRevision(n=>n+1);});
+  // A return via Android Back or re-opening the screen can omit the URL event.
+  if(AppState.currentState==='active'&&chatGptAppFlow.pending())setForegroundRevision(n=>n+1);
+  return ()=>{screenMounted.current=false;sub.remove();};
+ },[]);
  const clearRichReview=()=>{reviewRef.current=null;setRichReview(null);};
  const clearOwnerReview=()=>{ownerReviewRef.current=null;setOwnerReview(null);automaticReview.current=null;setAuthorizationDetails(false);chatGptAppFlow.clear();};
  const selectTargets=(next:string[])=>{selectionRef.current=next;setSelection(next);};
@@ -144,7 +153,7 @@ export function ChatGptConnector({snapshot,saving,shareRevision,publishRich,appl
  };
  const beginChatGpt=async()=>{
   if(!direct||!owner?.registered||!start())return;
-  chatGptAppFlow.begin();
+  chatGptAppFlow.begin(owner.authorized===false&&owner.association==='absente'&&association==='absente');
   try{await Linking.openURL(CHATGPT_CONNECT_URL);}
   catch{chatGptAppFlow.clear();setMessage('Impossible d’ouvrir ChatGPT. Utilise Autre méthode.');}
   finally{finish();}
@@ -176,28 +185,69 @@ export function ChatGptConnector({snapshot,saving,shareRevision,publishRich,appl
   }catch{chatGptAppFlow.clear();setMessage('Autorisation impossible. Recommence ou utilise Autre méthode.');}
   finally{finish();}
  };
- const completeAppLink=async()=>{
+ const completeAppLink=async(returnLink:boolean)=>{
   if(!direct||!start())return;
-  const localCompletion=chatGptAppFlow.completed();
   try{
+   if(returnLink&&!chatGptAppFlow.noteReturn()){
+    const verified=await currentAssociation();
+    // A duplicate return may race with an already confirmed association.
+    // Preserve that result, but never start a second pairing or claim new access.
+    if(verified?.owner?.registered&&verified.owner.authorized&&verified.owner.association==='active'&&verified.local==='active'&&(message==='ChatGPT connecté.'||message==='Alfred est associé. Aucun partage effectué.'))setMessage(message);
+    else setMessage('Connexion non confirmée. Vérifie la connexion ou utilise Autre méthode.');
+    return;
+   }
+   let pending=chatGptAppFlow.pending();
+   if(!pending)return;
    let verified=await currentAssociation();
-   if(localCompletion==='approved'&&verified?.owner?.registered&&verified.owner.authorized&&verified.owner.association==='absente'&&verified.local==='absente'){
+   // Only retry a read, not a pairing mutation. A native/browser return can
+   // precede the owner-state refresh. No polling in background, after leaving
+   // the screen, or after an expired/refused local flow.
+   if(!verified?.owner?.registered||!verified.owner.authorized){
+    if(screenMounted.current&&AppState.currentState==='active'&&chatGptAppFlow.pending()){
+     await new Promise<void>(resolve=>setTimeout(resolve,750));
+     if(screenMounted.current&&AppState.currentState==='active'&&chatGptAppFlow.pending())verified=await currentAssociation();
+    }
+   }
+   pending=chatGptAppFlow.pending();
+   if(!screenMounted.current||AppState.currentState!=='active'||!pending)return;
+   if(!verified?.owner?.registered||!verified.owner.authorized){setMessage('Connexion non confirmée. Reviens après la validation ou vérifie la connexion.');return;}
+   // A foreground event alone cannot establish that the Site exchanged its
+   // OAuth grant. It may recover a first association only after a new local
+   // approval and newly confirmed native authorization. The verified Site
+   // return remains the nominal path and the only claim of ChatGPT success.
+   if(pending.phase==='approved'&&(pending.returned||pending.resumePair)&&verified.owner.association==='absente'&&verified.local==='absente'){
+    if(chatGptAppFlow.completed()!=='approved')return;
     if(!await direct.pairOwner(service))throw Error();
     verified=await currentAssociation();
+    if(verified?.owner?.registered&&verified.owner.authorized&&verified.owner.association==='active'&&verified.local==='active')setMessage(pending.returned?'ChatGPT connecté.':'Alfred est associé. Aucun partage effectué.');
+    else setMessage('Association non confirmée. Vérifie la connexion.');
+   }else if(pending.returned&&verified.owner.association==='active'&&verified.local==='active'){
+    if(chatGptAppFlow.completed())setMessage('ChatGPT connecté.');
+   }else{
+    // Do not mistake an existing grant for completion of a new authorization.
+    setMessage('Connexion non confirmée. Vérifie la connexion ou utilise Autre méthode.');
    }
-   if(localCompletion&&verified?.owner?.registered&&verified.owner.authorized&&verified.owner.association==='active'&&verified.local==='active')setMessage('ChatGPT connecté.');
-   else setMessage('Connexion non confirmée. Vérifie la connexion ou utilise Autre méthode.');
-  }catch{setMessage('Connexion non confirmée. Réessaye depuis Alfred.');}
+  }catch{chatGptAppFlow.clear();await currentAssociation();setMessage('Connexion non confirmée. Réessaye depuis Alfred.');}
   finally{finish();}
  };
+ // Retain a legitimate return signal even while foreground verification is in
+ // flight; the actual native operation still waits for the normal guard.
+ useEffect(()=>{if(appLink?.kind==='connected')chatGptAppFlow.noteReturn();},[appLink]);
  useEffect(()=>{
-  if(!appLink||locked||inFlight.current||ownerReview||richReview||candidate||panel)return;
-  consumeAppLink?.(appLink);
-  if(appLink.kind==='authorize'){
-   if(!owner?.registered||!chatGptAppFlow.claim()){setMessage('Demande non initiée dans Alfred. Recommence la connexion ou utilise Autre méthode.');return;}
-   void inspect(appLink);
-  }else void completeAppLink();
- },[appLink,locked,owner,ownerReview,richReview,candidate,panel]);
+  if(locked||inFlight.current||ownerReview||richReview||candidate||panel||AppState.currentState!=='active')return;
+  if(appLink){
+   consumeAppLink?.(appLink);
+   handledForeground.current=foregroundRevision;
+   if(appLink.kind==='authorize'){
+    if(!owner?.registered||!chatGptAppFlow.claim()){setMessage('Demande non initiée dans Alfred. Recommence la connexion ou utilise Autre méthode.');return;}
+    void inspect(appLink);
+   }else void completeAppLink(true);
+   return;
+  }
+  if(handledForeground.current===foregroundRevision)return;
+  handledForeground.current=foregroundRevision;
+  if(chatGptAppFlow.pending())void completeAppLink(false);
+ },[appLink,locked,owner,ownerReview,richReview,candidate,panel,foregroundRevision]);
  const ownerPair=async()=>{
   if(!direct||!owner?.authorized||owner.association!=='absente'||association!=='absente'||!start())return;
   try{await direct.pairOwner(service);await currentAssociation();setMessage('Alfred est associé. Aucun partage effectué.');}
