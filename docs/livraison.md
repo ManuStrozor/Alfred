@@ -1,6 +1,6 @@
 # Qualité, compilation, signature et déploiement
 
-Branche Android cumulative : `android/alfred-build`. Ne pas pousser main ni modifier workflow de déploiement GAS pour Android. Préserver application/package, version sémantique et versionCode croissant. Le code et les tests sont l'autorité ; [état actuel](etat-actuel.md) rassemble les preuves exactes des dernières versions et [archives](historique.md) les anciennes recettes.
+Branche d’intégration unique : `main`. Les workflows historiques de déploiement GAS sont retirés du circuit actif. Préserver application/package, version sémantique et versionCode croissant. Le code et les tests sont l'autorité ; [état actuel](etat-actuel.md) rassemble les preuves exactes des dernières versions et [archives](historique.md) les anciennes recettes.
 
 ## Critères avant livraison
 
@@ -42,7 +42,7 @@ Source d'autorité pour la liste exacte : [mobile/package.json](../mobile/packag
 
 ## Signature et livraison (aucune approbation par agent)
 
-1. Attendre CI verte sur le commit final, vérifier tag, package/versionCode, SHA non signé. Demande dédiée sur branche `android/alfred-release-signing` au workflow protégé (distinct du build). Cette branche a sa propre configuration de signature, vérifier la demande exacte avant toute action.
+1. Attendre CI verte sur le commit final, vérifier tag, package/versionCode, SHA non signé. Demande dédiée sur branche `alfred-signing` au workflow protégé (distinct du build). Cette branche a sa propre configuration de signature, vérifier la demande exacte avant toute action.
 2. Propriétaire approuve via GitHub Actions → Review deployments → environnement `alfred-release-signing` → Approve and deploy. Ne jamais approuver à sa place ou exporter le secret. Pour dépannage historique voir [SIGNER-ANDROID.md](../bank-worker/migration/SIGNER-ANDROID.md), qui n'est pas le flux CI courant.
 3. Vérifier jobs sign/release verts, tag = source finale, apksigner (certificat historique), manifeste, SHA256 exact d'APK publiée, URL directe APK ; pas ZIP. Fournir lien APK après publication vérifiée ; installation de mise à jour sans effacer base. Essai sur téléphone par le propriétaire ; distinguer ce qu'il a réellement vérifié.
 4. Si doc seule, fichiers hors chemins build Android : pas de bump, pas de build ni de signature nécessaire. Ne pas re-signer une source ancienne/intermédiaire.
@@ -51,7 +51,7 @@ Source d'autorité pour la liste exacte : [mobile/package.json](../mobile/packag
 
 **Nommage définitif et sobriété des services :** préparer les changements sur les services finaux, avec leurs noms, descriptions et URL propres. Tester localement ou en CI sur données fictives et le code destiné à la production, sans créer de Workers, Sites ou plugins temporaires de test. Corriger le candidat jusqu’à validation, puis déployer le service définitif avec l’accord distinct du propriétaire. Ne pas tester destructivement en production ni remplacer une connexion active par un service non vérifié. Toute migration d’URL doit préserver la disponibilité et les autorisations ; retirer l’ancien service seulement après validation et autorisation. Pas de suffixe `test` dans un nom public définitif.
 
-Une compilation Android ne déploie ni le Worker bancaire ni le relais ChatGPT/Site. Demander accord explicite pour version et code exacts. Contrôler hash source, compatibilité protocole, liaison/stockage et secrets existants (noms seulement), absence de donnée bancaire dans réponse publique, version active. Si retour App Links modifié, vérifier association package/certificat publique ; aucun essai avec consentement ou appel réel. Ne pas revenir à Worker antérieur 0.8 en présence de connexions supplémentaires. Voir [Banques](banques.md) et [Connexion ChatGPT](chatgpt.md#déploiements-et-maintenance). 
+Une compilation Android ne déploie ni Alfred Bank ni Alfred MCP/Site. Les branches `alfred-bank` et `alfred-mcp` sont les seules branches reliées à Cloudflare ; y pousser uniquement après le Go de déploiement distinct. Demander accord explicite pour version et code exacts. Contrôler hash source, compatibilité protocole, liaison/stockage et secrets existants (noms seulement), absence de donnée bancaire dans réponse publique, version active. Si retour App Links modifié, vérifier association package/certificat publique ; aucun essai avec consentement ou appel réel. Ne pas revenir à Worker antérieur 0.8 en présence de connexions supplémentaires. Voir [Banques](banques.md) et [Connexion ChatGPT](chatgpt.md#déploiements-et-maintenance). 
 
 ## Reprise après interruption
 

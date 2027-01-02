@@ -1,6 +1,6 @@
 # Alfred — mémoire du projet
 
-**Entrée unique pour les personnes et les agents.** Lire en premier [l’état actuel vérifié](docs/etat-actuel.md), puis uniquement la fiche métier pertinente et ses sources/tests. Android autonome est la génération active (branche `android/alfred-build`) ; Google Apps Script (GAS) est seulement l’héritage historique, notamment pour la migration ponctuelle et l’inspiration graphique.
+**Entrée unique pour les personnes et les agents.** Lire en premier [l’état actuel vérifié](docs/etat-actuel.md), puis uniquement la fiche métier pertinente et ses sources/tests. Android autonome est la génération active (branche `main`) ; Google Apps Script (GAS) est seulement l’héritage historique, notamment pour la migration ponctuelle et l’inspiration graphique.
 
 | Sujet | Source documentaire de référence |
 |---|---|

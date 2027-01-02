@@ -19,10 +19,7 @@ on:
       - '.github/workflows/alfred-mcp-ci.yml'
   push:
     branches:
-      - 'work/alfred-0160-*'
-      - 'work/alfred-0161-*'
-      - 'work/alfred-0162-*'
-      - 'android/alfred-build'
+      - 'main'
     paths:
       - 'chatgpt-mcp/**'
       - 'chatgpt-relay/**'

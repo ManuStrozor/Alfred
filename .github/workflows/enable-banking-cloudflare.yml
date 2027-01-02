@@ -1,7 +1,7 @@
 name: Alfred Cloudflare — build privé non signé
 on:
   push:
-    branches: [android/alfred-build]
+    branches: [main]
     paths: ['mobile/**','bank-worker/**','chatgpt-relay/**','.github/workflows/enable-banking-cloudflare.yml']
 permissions: {contents: read}
 concurrency: {group: alfred-cf-bank-build-stable, cancel-in-progress: false}
@@ -160,7 +160,7 @@ jobs:
       - name: Restaurer les dépendances et le cache de compilation Gradle
         uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
         with:
-          cache-read-only: ${{ github.event_name != 'push' || github.ref != 'refs/heads/android/alfred-build' }}
+          cache-read-only: ${{ github.event_name != 'push' || github.ref != 'refs/heads/main' }}
           cache-cleanup: on-success
           build-scan-publish: false
           dependency-graph: disabled
@@ -211,7 +211,7 @@ jobs:
       # The build runs with read-only repository permissions. Only upload the
       # verified artefact for a normal release; the next job owns write access.
       - name: Transmettre le binaire vérifié
-        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/android/alfred-build' && !contains(github.event.head_commit.message, '[ci-benchmark]') }}
+        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && !contains(github.event.head_commit.message, '[ci-benchmark]') }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: alfred-unsigned
@@ -222,7 +222,7 @@ jobs:
           retention-days: 1
   release:
     needs: build
-    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/android/alfred-build' && !contains(github.event.head_commit.message, '[ci-benchmark]') }}
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && !contains(github.event.head_commit.message, '[ci-benchmark]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions: {contents: write}

@@ -7,7 +7,7 @@ Dernière vérification : **2 janvier 2027**. Cette fiche décrit la production 
 - **Android 0.16.7** (code 93) : [APK signée](https://github.com/ManuStrozor/Alfred/releases/tag/apk-alfred-signed-0.16.7-74), installée et validée par le propriétaire. Provenance, certificat et intégrité vérifiés.
 - **Alfred Bank** : service bancaire AIS en lecture seule ; renommage en place et déploiement GitHub–Cloudflare réussis. Stockage bancaire conservé ; synchronisation réelle des deux comptes confirmée sur Android.
 - **Alfred MCP** : stockage chiffré intégré au service ; ancien relais retiré. Passerelle privée conservée, autorisation de lecture confirmée. Propositions non accordées. Nouvel instantané enrichi lu après la synchronisation bancaire.
-- **Livraison Workers** : dépôt unique, branches de production dédiées pour chaque Worker et builds d’aperçu désactivés. Tout push de production requiert le Go explicite du propriétaire.
+- **Livraison Workers** : dépôt unique, branches `alfred-bank` et `alfred-mcp` dédiées pour chaque Worker et builds d’aperçu désactivés. Tout push de production requiert le Go explicite du propriétaire.
 
 ## Vérifié et à confirmer
 
@@ -18,4 +18,4 @@ Dernière vérification : **2 janvier 2027**. Cette fiche décrit la production 
 
 ## Historique
 
-Les versions, compilations et signatures passées restent dans [GitHub Releases](https://github.com/ManuStrozor/Alfred/releases), [Actions](https://github.com/ManuStrozor/Alfred/actions) et [l’historique Git](https://github.com/ManuStrozor/Alfred/commits/android/alfred-build/). Après chaque livraison, remplacer l’état courant sans ajouter de chronique.
+Les versions, compilations et signatures passées restent dans [GitHub Releases](https://github.com/ManuStrozor/Alfred/releases), [Actions](https://github.com/ManuStrozor/Alfred/actions) et [l’historique Git](https://github.com/ManuStrozor/Alfred/commits/main/). Après chaque livraison, remplacer l’état courant sans ajouter de chronique.
