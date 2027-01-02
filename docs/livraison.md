@@ -49,6 +49,8 @@ Source d'autorité pour la liste exacte : [mobile/package.json](../mobile/packag
 
 ## Services de production distincts
 
+**Nommage définitif et sobriété des services :** préparer les changements sur les services finaux, avec leurs noms, descriptions et URL propres. Tester localement ou en CI sur données fictives et le code destiné à la production, sans créer de Workers, Sites ou plugins temporaires de test. Corriger le candidat jusqu’à validation, puis déployer le service définitif avec l’accord distinct du propriétaire. Ne pas tester destructivement en production ni remplacer une connexion active par un service non vérifié. Toute migration d’URL doit préserver la disponibilité et les autorisations ; retirer l’ancien service seulement après validation et autorisation. Pas de suffixe `test` dans un nom public définitif.
+
 Une compilation Android ne déploie ni le Worker bancaire ni le relais ChatGPT/Site. Demander accord explicite pour version et code exacts. Contrôler hash source, compatibilité protocole, liaison/stockage et secrets existants (noms seulement), absence de donnée bancaire dans réponse publique, version active. Si retour App Links modifié, vérifier association package/certificat publique ; aucun essai avec consentement ou appel réel. Ne pas revenir à Worker antérieur 0.8 en présence de connexions supplémentaires. Voir [Banques](banques.md) et [Connexion ChatGPT](chatgpt.md#déploiements-et-maintenance). 
 
 ## Reprise après interruption
