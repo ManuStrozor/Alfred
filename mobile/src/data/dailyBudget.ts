@@ -23,10 +23,11 @@ export const rhythmDays=(unit:BudgetRhythm|undefined)=>unit==='week'?7:1;
 /** Rate for display only; never used in balance, weather or goal arithmetic. */
 export const rhythmRate=(daily:number,unit:BudgetRhythm|undefined)=>Math.floor(daily*rhythmDays(unit));
 import {validUiProfile,readableUiProfile,stableUi,type UiProfile} from '../design/uiProfile.ts';
-export type BudgetPrefs=Partial<MatchingPrefs>&{uiProfile?:UiProfile;mainAccountId?:string;budgetRhythm?:BudgetRhythm;accountRhythms?:Record<string,BudgetRhythm>;weatherThresholds?:WeatherThresholds;accountComfortThresholds?:Record<string,ComfortThresholds>;dailyGoalEuros:number;forecastHorizonMonths:number;lightTheme?:boolean;hideAmounts?:boolean;hideNavLabels?:boolean;transLimit?:number;pocketRules?:Record<string,BudgetRule>;operationRules?:Record<string,BudgetRule>;hiddenAccountIds?:string[];duplicateSavingsIds?:string[];paydaySchedule?:PaydaySchedule};
+export type BudgetPrefs=Partial<MatchingPrefs>&{uiProfile?:UiProfile;mainAccountId?:string;budgetRhythm?:BudgetRhythm;accountRhythms?:Record<string,BudgetRhythm>;accountRhythmPockets?:Record<string,string>;weatherThresholds?:WeatherThresholds;accountComfortThresholds?:Record<string,ComfortThresholds>;dailyGoalEuros:number;forecastHorizonMonths:number;lightTheme?:boolean;hideAmounts?:boolean;hideNavLabels?:boolean;transLimit?:number;pocketRules?:Record<string,BudgetRule>;operationRules?:Record<string,BudgetRule>;hiddenAccountIds?:string[];duplicateSavingsIds?:string[];paydaySchedule?:PaydaySchedule};
 export function validPaydaySchedule(s:unknown):s is PaydaySchedule {
  const v=s as PaydaySchedule|null;return !!v&&typeof v.accountId==="string"&&!!v.accountId&&Number.isInteger(v.dayOfMonth)&&v.dayOfMonth>=1&&v.dayOfMonth<=31&&(v.linkedCreditId===undefined||typeof v.linkedCreditId==="string");
 }
+const rhythmId=(id:unknown):id is string=>typeof id==='string'&&id.length>0&&id.length<200;
 const defaults:BudgetPrefs={dailyGoalEuros:0,forecastHorizonMonths:3};
 function parsePrefs(json:string|null):Record<string,unknown>{
  try{const x=json?JSON.parse(json):{};return x&&typeof x==='object'&&!Array.isArray(x)?x:{};}catch{return {};}
@@ -37,6 +38,7 @@ export function budgetPrefs(json:string|null):BudgetPrefs{
  if(typeof x.forecastHorizonMonths==='number'&&Number.isInteger(x.forecastHorizonMonths)&&x.forecastHorizonMonths>=1&&x.forecastHorizonMonths<=24)v.forecastHorizonMonths=x.forecastHorizonMonths;
  if(x.budgetRhythm==='day'||x.budgetRhythm==='week')v.budgetRhythm=x.budgetRhythm;
  if(x.accountRhythms&&typeof x.accountRhythms==='object'&&!Array.isArray(x.accountRhythms))v.accountRhythms=Object.fromEntries(Object.entries(x.accountRhythms).filter(([id,r])=>id.length>0&&id.length<200&&(r==='day'||r==='week'))) as Record<string,BudgetRhythm>;
+ if(x.accountRhythmPockets&&typeof x.accountRhythmPockets==='object'&&!Array.isArray(x.accountRhythmPockets))v.accountRhythmPockets=Object.fromEntries(Object.entries(x.accountRhythmPockets).filter(([id,p])=>rhythmId(id)&&rhythmId(p))) as Record<string,string>;
  if(validWeatherThresholds(x.weatherThresholds))v.weatherThresholds=x.weatherThresholds;
  if(x.accountComfortThresholds&&typeof x.accountComfortThresholds==='object'&&!Array.isArray(x.accountComfortThresholds))v.accountComfortThresholds=Object.fromEntries(Object.entries(x.accountComfortThresholds).filter(([id,t])=>id.length>0&&id.length<200&&validComfortThresholds(t))) as Record<string,ComfortThresholds>;
  if(typeof x.mainAccountId==='string'&&x.mainAccountId.length>0&&x.mainAccountId.length<200)v.mainAccountId=x.mainAccountId;
@@ -56,6 +58,7 @@ export async function saveBudgetPrefs(r:AlfredRepository,patch:Partial<BudgetPre
  if(patch.uiProfile!==undefined&&!validUiProfile(patch.uiProfile))throw Error('Profil de présentation invalide.');
  if(patch.budgetRhythm!==undefined&&patch.budgetRhythm!=='day'&&patch.budgetRhythm!=='week')throw Error('Rythme budgétaire invalide.');
  if(patch.accountRhythms!==undefined&&(!patch.accountRhythms||Array.isArray(patch.accountRhythms)||Object.entries(patch.accountRhythms).some(([id,r])=>!id||id.length>=200||r!=='day'&&r!=='week')))throw Error('Rythme par compte invalide.');
+ if(patch.accountRhythmPockets!==undefined&&(!patch.accountRhythmPockets||typeof patch.accountRhythmPockets!=='object'||Array.isArray(patch.accountRhythmPockets)||Object.entries(patch.accountRhythmPockets).some(([id,p])=>!rhythmId(id)||!rhythmId(p))))throw Error('Pochette de rythme invalide.');
  if(patch.accountComfortThresholds!==undefined&&(!patch.accountComfortThresholds||typeof patch.accountComfortThresholds!=='object'||Array.isArray(patch.accountComfortThresholds)||Object.entries(patch.accountComfortThresholds).some(([id,t])=>!id||id.length>=200||!validComfortThresholds(t))))throw Error('Paliers de confort invalides.');
  if(patch.weatherThresholds!==undefined&&!validWeatherThresholds(patch.weatherThresholds))throw Error('Les paliers doivent être strictement croissants entre 0 et 1000 %.'); 
  if(patch.mainAccountId!==undefined&&(typeof patch.mainAccountId!=='string'||!patch.mainAccountId||patch.mainAccountId.length>=200||!(await r.loadAll()).accounts.some(a=>a.id===patch.mainAccountId&&!a.archivedAt&&a.currency==='EUR'&&a.type==='checking')))throw Error('Compte principal invalide.');
@@ -441,6 +444,18 @@ export async function saveAccountRhythm(r:AlfredRepository,id:string,unit:Budget
  if(!id||id.length>=200||unit!=='day'&&unit!=='week'||!(await r.loadAll()).accounts.some(a=>a.id===id&&!a.archivedAt&&a.currency==='EUR'&&!a.excludedFromBudget&&a.type!=='regulated_savings'&&a.type!=='bank_savings'))throw Error('Compte ou rythme invalide.');
  const prefs=budgetPrefs(await r.getPreferencesJson());
  await saveBudgetPrefs(r,{accountRhythms:{...prefs.accountRhythms,[id]:unit}});
+}
+
+/** A presentation-only setting. Unit and source change atomically from a
+ * single fresh preference revision; the local budget ledger is untouched. */
+export async function saveAccountRhythmSource(r:AlfredRepository,id:string,pocketId:string|null,unit:BudgetRhythm){
+ const d=await r.loadAll(),active=d.accounts.filter(a=>!a.archivedAt),account=active.find(a=>a.id===id);
+ if(!rhythmId(id)||!account||account.currency!=='EUR'||account.excludedFromBudget||account.type==='bank_savings'||account.type==='regulated_savings'||unit!=='day'&&unit!=='week')throw Error('Compte ou rythme invalide.');
+ const primary=active.find(a=>a.type==='checking'&&a.pinned)??active.find(a=>a.type==='checking')??active[0];
+ if(pocketId!==null&&(!rhythmId(pocketId)||!d.pockets.some(p=>!p.archivedAt&&p.id===pocketId&&(p.accountId??primary?.id)===id)))throw Error('Pochette de ce compte introuvable.');
+ const prefs=budgetPrefs(await r.getPreferencesJson()),sources={...prefs.accountRhythmPockets,...(pocketId!==null?{[id]:pocketId}:{})};
+ if(pocketId===null)delete sources[id];
+ await saveBudgetPrefs(r,{accountRhythmPockets:sources,accountRhythms:{...prefs.accountRhythms,[id]:unit}});
 }
 
 /** Each eligible account has its own comfort expectation. Older relative

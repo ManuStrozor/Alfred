@@ -19,7 +19,7 @@ function useReduceRingMotion(requested?:boolean){
  },[]);
  return !!requested||!!presentation.reduceMotion||system!==false;
 }
-export function ChartRing({slices,total,label,amount,caption,background,onSlice,onBack,transitionKey,reduceMotion}:{slices:{id:string;amount:number;color:string}[];total:number;label:string;amount:number;caption:string;background:string;onSlice:(id:string)=>void;onBack?:()=>void;transitionKey?:string;reduceMotion?:boolean}){
+export function ChartRing({slices,total,label,amount,caption,background,onSlice,onBack,onCenter,transitionKey,reduceMotion}:{slices:{id:string;amount:number;color:string}[];total:number;label:string;amount:number;caption:string;background:string;onSlice:(id:string)=>void;onBack?:()=>void;onCenter?:()=>void;transitionKey?:string;reduceMotion?:boolean}){
  const segments=useMemo(()=>ringSegments(slices,total,87,9,5),[slices,total]),[size,setSize]=useState(0),reduced=useReduceRingMotion(reduceMotion);
  const target=useMemo(()=>staticRing(segments,{label,amount,caption,back:!!onBack}),[segments,label,amount,caption,!!onBack]),signature=useMemo(()=>JSON.stringify([segments.map(x=>[x.id,x.span,x.color]),label,amount,caption,!!onBack,background]),[segments,label,amount,caption,!!onBack,background]);
  const desired=useRef(target);desired.current=target;
@@ -49,9 +49,9 @@ export function ChartRing({slices,total,label,amount,caption,background,onSlice,
  <Svg width="100%" height="100%" viewBox="0 0 200 200" pointerEvents="none">
  {frame.trackOpacity>0&&<Circle cx={100} cy={100} r={87} stroke={background} strokeWidth={9} opacity={frame.trackOpacity} fill="none"/>}
  {frame.arcs.map((x,i)=><Circle key={i} cx={100} cy={100} r={87} stroke={x.color} strokeWidth={x.width} strokeLinecap="round" fill="none" strokeDasharray={x.full?undefined:[x.length,x.circumference-x.length]} strokeDashoffset={x.full?undefined:x.offset} transform="rotate(-90 100 100)"/>)}
- </Svg><Pressable accessible={false} style={{position:'absolute',top:0,bottom:0,left:0,right:0}} onPress={e=>{const hit=ringHit(segments,e.nativeEvent.locationX,e.nativeEvent.locationY,size);if(hit==='centre')onBack?.();else if(hit&&!gate.current)onSlice(hit);}}/>
+ </Svg><Pressable accessible={false} style={{position:'absolute',top:0,bottom:0,left:0,right:0}} onPress={e=>{const hit=ringHit(segments,e.nativeEvent.locationX,e.nativeEvent.locationY,size);if(hit==='centre'){if(onBack)onBack();else if(!gate.current)onCenter?.();}else if(hit&&!gate.current)onSlice(hit);}}/>
  <View pointerEvents="none" accessibilityElementsHidden={frame.running} importantForAccessibility={frame.running?'no-hide-descendants':'auto'} style={{position:'absolute',left:'16%',right:'16%',top:0,bottom:0,alignItems:'center',justifyContent:'center',gap:6,opacity:frame.opacity}}><Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={.55} style={s.ringLabel}>{c.label}</Text><Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={.42} style={[s.heroAmount,{fontSize:42,textAlign:'center'},c.amount<0&&{color:'#f87171'}]}>{formatEUR(c.amount)}</Text><Text style={[s.muted,{textAlign:'center'}]}>{c.caption}</Text>{c.back&&<Text style={s.muted}>← Retour</Text>}</View>
- {!!onBack&&<Pressable accessibilityRole="button" accessibilityLabel="Revenir au niveau précédent" style={{position:'absolute',top:'34%',bottom:'34%',left:'34%',right:'34%'}} onPress={onBack}/>}
+ {(!!onBack||!!onCenter&&!frame.running)&&<Pressable accessibilityRole="button" accessibilityLabel={onBack?'Revenir au niveau précédent':'Détail du reste disponible · '+formatEUR(amount)} style={{position:'absolute',top:'34%',bottom:'34%',left:'34%',right:'34%'}} onPress={onBack??onCenter}/>}
  </View></View>;
 }
 /** Fade the real legend groups, with no interpolated amounts or live touch

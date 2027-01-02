@@ -12,6 +12,7 @@ import {migrateBankPair} from './src/data/bankPairMigration';
 import {type LiveRepository,type Statement,type HistoricalStatement,type HistoricalImportMode,type BankAccountKind} from './src/data/liveBank';
 import {Text,TextInput,View,Pressable} from './src/design/nativeTheme';
 import {logoURL,mergeBrands,type BankBrands} from './src/design/bankBrands';
+import {availableCatalogBanks,bankGridLayout,BANK_GRID_GAP} from './src/design/bankCatalog';
 import {Card,Button,ListRow,EmptyState,SearchField} from './src/design/components';
 type Acct={key:string;label:string;currency:string;accountKind?:BankAccountKind};
 type Bank={name:string;logo?:string|null};
@@ -19,10 +20,20 @@ type Connection={institution:string;logo?:string|null;status:'active'|'expired';
 type Pending={institution:string;ready:boolean;returnId?:string;unknown?:boolean};
 const parisToday=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Paris'}).format(new Date());
 const button=(name:string,run:()=>void,disabled=false,selected?:boolean)=><Button key={name} label={name} accessibilityLabel={name==='+'?'Ajouter une banque':name==='↻'?'Synchroniser toutes les banques':name} onPress={run} disabled={disabled} selected={selected} secondary={name!=='Déconnecter'} destructive={name==='Déconnecter'}/>;
-function Logo({name,value}:{name:string;value?:string|null}){
+function Logo({name,value,size=36,identify=false}:{name:string;value?:string|null;size?:number;identify?:boolean}){
  const url=logoURL(value),[failed,setFailed]=useState(false);
  useEffect(()=>setFailed(false),[url]);
- return <View style={{width:36,height:36,borderRadius:9,backgroundColor:url&&!failed?'#ffffff':'#363655',alignItems:'center',justifyContent:'center',overflow:'hidden'}}>{url&&!failed?<Image accessibilityIgnoresInvertColors source={{uri:url}} style={{width:31,height:31}} resizeMode="contain" onError={()=>setFailed(true)}/>:<Text style={{fontWeight:'700',color:'#c7d2fe'}}>{name.slice(0,2).toUpperCase()}</Text>}</View>;
+ const image=!!url&&!failed;
+ return <View accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{width:size,minHeight:size,...(!identify||image?{height:size}:{}),borderRadius:9,backgroundColor:image?'#ffffff':'#363655',alignItems:'center',justifyContent:'center',overflow:'hidden'}}>{image&&url?<Image accessible={false} accessibilityIgnoresInvertColors source={{uri:url}} style={{width:Math.max(1,size-5),height:Math.max(1,size-5)}} resizeMode="contain" onError={()=>setFailed(true)}/>:<Text style={{fontWeight:'700',...(identify?{fontSize:12,textAlign:'center',paddingHorizontal:4,paddingVertical:5}:{color:'#c7d2fe'})}}>{identify?name:name.slice(0,2).toUpperCase()}</Text>}</View>;
+}
+/** Catalogue shares the usual sheet's scrolling/keyboard and selection logic.
+ * Each logo is one accessible button; only missing/failed logos show a name
+ * inside the tile, never a permanent caption or external logo lookup. */
+function BankCatalogGrid({banks,disabled,onSelect}:{banks:readonly Bank[];disabled:boolean;onSelect:(name:string)=>void}){
+ const {width,fontScale}=useWindowDimensions(),[measured,setMeasured]=useState(0);
+ const sheetWidth=Math.max(1,width-42),layout=bankGridLayout(measured?Math.min(measured,sheetWidth):sheetWidth,fontScale);
+ if(!banks.length)return <EmptyState>Aucune banque correspondante.</EmptyState>;
+ return <View onLayout={e=>setMeasured(e.nativeEvent.layout.width)} style={{alignSelf:'stretch',flexDirection:'row',flexWrap:'wrap',gap:BANK_GRID_GAP}}>{banks.map(bank=><Pressable accessibilityRole="button" accessibilityLabel={bank.name} accessibilityState={{disabled}} key={bank.name} disabled={disabled} onPress={()=>onSelect(bank.name)} style={{width:layout.tileWidth,minHeight:layout.tileHeight,padding:8,borderRadius:12,backgroundColor:'#20202f',alignItems:'center',justifyContent:'center',opacity:disabled?.45:1}}><Logo name={bank.name} value={bank.logo} size={layout.logoSize} identify/></Pressable>)}</View>;
 }
 export type LocalAccess=<T>(fn:(r:LiveRepository)=>Promise<T>)=>Promise<T>;
 export type {BankRefreshResult} from './src/data/bankSyncResult';
@@ -37,8 +48,8 @@ export function LiveBankPanel({localAccess,commit,commitHistory,locked,visible=t
  const [banks,setBanks]=useState<Bank[]>([]),[query,search]=useState(''),[catalog,setCatalog]=useState(false),[connections,connect]=useState<Connection[]>([]),[pending,setPending]=useState<Pending|null>(null),[selected,setSelected]=useState(''),[selectedAccount,setSelectedAccount]=useState(''),[days,setDays]=useState<30|60|90>(90),[custom,setCustom]=useState(false),[fromDate,setFromDate]=useState(()=>historyStart(parisToday(),90)),[toDate,setToDate]=useState(parisToday);
  const closePair=()=>{setPairEditor(false);setUrl('');secret('')};
  const closeBank=()=>{setSelected('');setSelectedAccount('');setCustom(false)};
- useEffect(()=>{if(!visible){closePair();closeBank();setCatalog(false)}},[visible]);
- const note=(message:string,modal=true,title='Banques connectées')=>{if(message&&modal)showAlfredMessage(title,message);};
+ useEffect(()=>{if(!visible){closePair();closeBank();setCatalog(false);search('')}},[visible]);
+ const note=(message:string,modal=true,title='Connexions bancaires')=>{if(message&&modal)showAlfredMessage(title,message);};
  useEffect(()=>{savedPair().then(async x=>{if(x){brandsRef.current=await savedBankBrands();onBrands?.(brandsRef.current);localReturn.current=await savedBankReturn(x.origin);}pairing(x);}).catch(()=>note('Impossible de lire le coffre du téléphone.')).finally(()=>setLoaded(true));},[]);
  const run=(fn:()=>Promise<unknown>)=>{if(latch.current||locked)return;latch.current=true;wait(true);onBankActivity?.(true);note('');void fn().catch(e=>{const message=e?.message||'Connexion indisponible.';note(message,true,'Erreur bancaire');onSyncError?.(message);}).finally(()=>{latch.current=false;wait(false);onBankActivity?.(false);});};
  const expires=(b:Connection)=>b.status!=='active'||b.until<=expiryTick;
@@ -131,17 +142,17 @@ export function LiveBankPanel({localAccess,commit,commitHistory,locked,visible=t
   const r=await request(pair,'begin',{bank:name,appReturn:supportsBankReturn(pair.origin)});
   if(typeof r.url!=='string'||!/^https:\/\/(?:auth|tilisy)\.enablebanking\.com\/ais\/[^\s\\#]+$/.test(r.url))throw Error('Adresse du fournisseur inattendue.');
   if(typeof r.returnId==='string'){await saveBankReturn({origin:pair.origin,institution:name,returnId:r.returnId});localReturn.current={origin:pair.origin,institution:name,returnId:r.returnId};}else{await clearBankReturn();localReturn.current=null;}
-  setPending({institution:name,ready:false,returnId:r.returnId});setCatalog(false);await Linking.openURL(r.url);note('Termine l’autorisation auprès de '+name+'.');
+  setPending({institution:name,ready:false,returnId:r.returnId});setCatalog(false);search('');await Linking.openURL(r.url);note('Termine l’autorisation auprès de '+name+'.');
  };
  const revoke=(b:Connection,renew:boolean)=>showAlfredMessage(renew?'Renouveler '+b.institution+' ?':'Déconnecter '+b.institution+' ?',renew?'Cette banque seule sera déconnectée avant la nouvelle autorisation. Les données et les autres banques restent intactes.':'Les opérations importées et les autres banques sont conservées.',[{text:'Annuler',style:'cancel'},{text:renew?'Renouveler':'Déconnecter',style:'destructive',onPress:()=>run(async()=>{if(!pair)return;readState(await request(pair,'revoke',{institution:b.institution}));setSelected('');if(renew)await begin(b.institution);else note('Banque déconnectée.');})}]);
  const disabled=busy||locked,{width,fontScale}=useWindowDimensions();
  const compact=width/fontScale<245;
- return <Card title="Banques connectées">
+ return <Card title="Connexions bancaires">
  
  {!loaded?<Text>Chargement…</Text>:!pair?<><Text>Appairage privé · lecture seule</Text>{button('Configurer l’appairage',()=>setPairEditor(true),disabled)}{pairEditor&&<BottomSheet title="Appairer ce téléphone" close={closePair} dismissible={!disabled}><Text>Appairage privé pour la lecture bancaire uniquement.</Text><TextInput value={url} editable={!busy} autoCapitalize="none" autoCorrect={false} onChangeText={v=>setUrl(v.trim())} placeholder="https://alfred.nom.workers.dev"/><TextInput value={token} editable={!busy} autoCapitalize="none" autoCorrect={false} autoComplete="off" secureTextEntry onChangeText={v=>secret(v.trim())} placeholder="Clé privée d’appairage"/>{button('Appairer ce téléphone',()=>run(async()=>{const p={origin:new URL(url).origin,token};await refresh(p);await savePair(p);pairing(p);closePair();}),!originOK(url)||!/^[-\w]{43}$/.test(token)||disabled)}</BottomSheet>}</>:<>
  {connections.length===0&&!pending&&<EmptyState>Aucune banque connectée.</EmptyState>}
  {pending&&<View style={{gap:6}}><Text>Connexion · {pending.institution}</Text>{pending.unknown?<><Text accessibilityRole="alert">Résultat du consentement incertain. Vérifie auprès de ta banque qu’aucune autorisation ne reste active, ou révoque-la, avant de recommencer. Alfred ne relancera pas cet échange.</Text>{button('J’ai vérifié auprès de la banque',()=>showAlfredMessage('Autorisation bancaire vérifiée ?', 'Confirme uniquement après avoir vérifié ou révoqué le consentement auprès de la banque. Cela efface le marqueur d’incertitude, sans révoquer un consentement distant.',[{text:'Annuler',style:'cancel'},{text:'Je confirme',onPress:()=>run(async()=>{readState(await request(pair,'cancel',{institution:pending.institution,acknowledgeUnknown:true}));await clearBankReturn();localReturn.current=null;note('Vérification enregistrée. Tu peux reprendre la connexion.');})}]),disabled)}</>:<>{act('Terminer la connexion',()=>finishPending(pair))}{!pending.ready&&button('Annuler la connexion',()=>showAlfredMessage('Annuler la connexion ?',pending.institution,[{text:'Conserver',style:'cancel'},{text:'Annuler la connexion',style:'destructive',onPress:()=>run(async()=>{readState(await request(pair,'cancel',{institution:pending.institution}));await clearBankReturn();localReturn.current=null;note('Connexion annulée.');})}]),disabled)}</>}</View>}
- {visible&&catalog&&!pending&&<BottomSheet title="Ajouter une banque" close={()=>{setCatalog(false);search('')}} dismissible={!disabled}><SearchField label="Rechercher une banque" value={query} set={search}/>{banks.filter(b=>!connections.some(c=>c.institution===b.name)&&b.name.toLocaleLowerCase().includes(query.toLocaleLowerCase())).slice(0,20).map(b=><Pressable accessibilityRole="button" key={b.name} disabled={disabled} onPress={()=>run(()=>begin(b.name))} style={{flexDirection:'row',alignItems:'center',gap:10,minHeight:48}}><Logo name={b.name} value={b.logo}/><Text style={{flex:1}}>{b.name}</Text><Text>+</Text></Pressable>)}</BottomSheet>}
+ {visible&&catalog&&!pending&&<BottomSheet title="Ajouter une banque" close={()=>{setCatalog(false);search('')}} dismissible={!disabled}><SearchField label="Rechercher une banque" value={query} set={search}/><BankCatalogGrid banks={availableCatalogBanks(banks,connections,query)} disabled={disabled} onSelect={name=>run(()=>begin(name))}/></BottomSheet>}
  {connections.map(b=><View key={b.institution} style={{gap:7}}><ListRow accessibilityRole="button" accessibilityState={{expanded:selected===b.institution}} onPress={()=>{setSelected(selected===b.institution?'':b.institution);setSelectedAccount('');setCustom(false);}} ><Logo name={b.institution} value={b.logo||banks.find(x=>x.name===b.institution)?.logo}/><View style={{flex:1}}><Text style={{fontWeight:'700'}}>{b.institution}</Text><Text style={{fontSize:12,color:'#a5b4fc'}}>{expires(b)?'Autorisation à renouveler':b.accounts.length+' compte(s) · '+remainingDays(b)+' j'+(remainingDays(b)<=7?' · Renouvellement bientôt':'')}</Text></View><Text>{selected===b.institution?'▴':'▾'}</Text></ListRow>
  {visible&&selected===b.institution&&<BottomSheet title={b.institution} close={closeBank} dismissible={!disabled}>
  {!expires(b)&&act('Synchroniser cette banque',()=>syncAll([b]))}
@@ -153,7 +164,7 @@ export function LiveBankPanel({localAccess,commit,commitHistory,locked,visible=t
   <View style={{flex:1,minWidth:0}}><Button label="Ajouter" accessibilityLabel="Ajouter une banque" onPress={()=>run(async()=>{if(!banks.length)await listBanks(pair);setCatalog(!catalog);})} disabled={disabled||!!pending} secondary/></View>
   <View style={{flex:1,minWidth:0}}><Button label="Synchroniser" accessibilityLabel="Synchroniser toutes les banques" onPress={()=>run(()=>synchronizeManually(pair))} disabled={disabled||!!pending} secondary/></View>
  </View>
- {button('Oublier l’appairage',()=>showAlfredMessage('Oublier l’appairage ?','Seule la clé d’appairage de ce téléphone sera oubliée. Les autorisations bancaires ne sont pas révoquées et les comptes, opérations et budgets déjà enregistrés restent sur le téléphone.',[{text:'Annuler',style:'cancel'},{text:'Oublier',style:'destructive',onPress:()=>run(async()=>{await brandWrites.current;await forget();brandsRef.current={};onBrands?.({});brandRead.current=false;localReturn.current=null;pairing(null);connect([]);setPending(null);setBanks([]);setCatalog(false);})}]),disabled)}
+ {button('Oublier l’appairage',()=>showAlfredMessage('Oublier l’appairage ?','Seule la clé d’appairage de ce téléphone sera oubliée. Les autorisations bancaires ne sont pas révoquées et les comptes, opérations et budgets déjà enregistrés restent sur le téléphone.',[{text:'Annuler',style:'cancel'},{text:'Oublier',style:'destructive',onPress:()=>run(async()=>{await brandWrites.current;await forget();brandsRef.current={};onBrands?.({});brandRead.current=false;localReturn.current=null;pairing(null);connect([]);setPending(null);setBanks([]);setCatalog(false);search('');})}]),disabled)}
  </>}
  {busy&&<Text>En cours…</Text>}</Card>;
 }

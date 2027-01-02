@@ -9,6 +9,10 @@ Dernière vérification : **2 janvier 2027**. Cette fiche décrit la production 
 - **Alfred MCP** : stockage chiffré intégré au service ; ancien relais retiré. MCP et passerelle privée mis à jour pour le parcours 0.16.8, sans nouveau service. Build Cloudflare réussi, liens Android vérifiés en HTTP 200, publication Site réussie ; correctif du premier bouton déployé, passerelle 0.16.9 publiée avec retour explicite. L’ancienne connexion doit être renouvelée ; validation sur téléphone en attente. Les droits de proposition dépendent du consentement sur le téléphone.
 - **Livraison Workers** : dépôt unique, branches `alfred-bank` et `alfred-mcp` dédiées pour chaque Worker et builds d’aperçu désactivés. Tout push de production requiert le Go explicite du propriétaire. La branche `main` est l'intégration commune ; `alfred-signing` est dédiée au workflow de signature sous approbation protégée.
 
+## Candidat Android 0.16.10
+
+Code 96 : aperçus et périmètre validés par le propriétaire ; simplification des comptes, du menu, des vérifications et du catalogue bancaire, calendrier net et accès aux prévisions, détail du reste disponible et choix du rythme compte/pochette. Typage et 580 tests Android locaux réussis ; compilation officielle et signature restent à confirmer. Les deux Workers et la passerelle ne changent pas. Aucun essai physique Android effectué.
+
 ## Vérifié et à confirmer
 
 - 556 tests Android, 16 MCP/Site, TypeScript et recette Workerd intégrée verts pour la 0.16.9 ; compilation et signature GitHub réussies. Les contrôles bancaires et relais/Java de la compilation sont verts.

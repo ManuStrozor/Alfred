@@ -37,7 +37,8 @@ test('active Android entry exposes label/count settings and never creates an emp
  assert.match(settings,/edit==='recent'.*selected=\{draft.recent===n\}.*set\(\{recent:n\}\)/);
  assert.match(s,/const navigation=tabs;/);assert.match(readFileSync(new URL('../src/design/NavigationTabs.tsx',import.meta.url),'utf8'),/!hideLabels&&<Text/);
  assert.match(s,/txs.slice\(0,prefs.transLimit\?\?5\)/);
- assert.match(s,/hasBankReviewWarning\(data.bankReferenceGaps,scope\)&&<Card><Text accessibilityRole="alert"/);
+ assert.match(s,/section==='operations'&&shared&&<AccountCard title="Relevé".*<BankReviewNotice data=\{shared.data\} scope=\{id\}/);
+ assert.match(s,/!!\(pending.length\|\|gap\)&&<ListRow accessibilityRole="button"/);
  assert.doesNotMatch(s,/section==='operations'&&data&&<View style=\{s.card\}/);
  assert.match(s,/section==='operations'&&shared&&<AccountCard/);
 });

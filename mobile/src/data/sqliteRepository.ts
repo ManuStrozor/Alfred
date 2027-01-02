@@ -1,3 +1,4 @@
+import {withoutRhythmSource} from './rhythmScopePreference.ts';
 
 import type {
   Account, Pocket, PocketAllocation, RecurringForecast, SavingsRule,
@@ -417,6 +418,7 @@ export class SqliteAlfredRepository implements AlfredRepository {
         if((await this.db.getAllAsync('SELECT 1 FROM bank_account_links WHERE account_id=? LIMIT 1',[id])).length)throw Error('Un lien bancaire utilise ce compte.');
         await run('DELETE FROM envelope_periods WHERE account_id=?');await run('DELETE FROM salary_setup WHERE account_id=?');await run('DELETE FROM savings_rules WHERE account_id=?');await run('DELETE FROM accounts WHERE id=?');
       }
+      if(kind==='pocket'||kind==='account'){const next=withoutRhythmSource(await this.getPreferencesJson(),kind,id);if(next!==undefined)await this.setPreferencesJson(next);}
     });
   }
   protected async insertPeriod(e:MonthlyRenewal) {

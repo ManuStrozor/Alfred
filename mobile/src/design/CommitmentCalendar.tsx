@@ -1,10 +1,10 @@
 import React,{useMemo,useState} from 'react';
-import {Card,List,ListRow,EmptyState} from './components';
+import {Button,Card,List,ListRow,EmptyState} from './components';
 import {View,Text,Pressable,usePresentation} from './nativeTheme';
 import {Icon} from './PocketIcons';
 import {pocketColor,pocketSymbol} from './pocketAppearance';
 import {PAGINATION_DOT,PAGINATION_STEP} from './carouselGeometry';
-import {calendarEntries,calendarGrid,defaultCalendarDate,calendarTotals,duesByDate,validCalendarMonth,type CalendarAccount,type CalendarDue} from './commitmentCalendar';
+import {calendarEntries,calendarGrid,defaultCalendarDate,calendarNetTotal,duesByDate,validCalendarMonth,type CalendarAccount,type CalendarDue} from './commitmentCalendar';
 import type {AlfredData} from '../data/repositories';
 import type {BudgetProjection} from '../data/bankPending';
 import {monthText,months} from './dateSelectors';
@@ -18,14 +18,15 @@ const arrow={width:44,minHeight:44,alignItems:'center' as const,justifyContent:'
 function humanDate(date:string){return weekNames[new Date(date+'T00:00:00Z').getUTCDay()]+' '+Number(date.slice(8))+' '+months[Number(date.slice(5,7))-1]!.toLowerCase()+' '+date.slice(0,4);}
 /** Month pagination is independent of account pagination. Twelve stationary
  * markers identify the month of the displayed year; arrows cross years. */
-export function CommitmentCalendar({rows,forecastRows,data,projection,day,month,onMonth,onEdit,saving=false}:{rows:readonly CalendarAccount[];forecastRows:readonly CalendarAccount[];data:AlfredData;projection?:BudgetProjection;day:string;month:string;onMonth:(month:string)=>void;onEdit:(due:CalendarDue)=>void;saving?:boolean}){
+export function CommitmentCalendar({rows,forecastRows,data,projection,day,month,onMonth,onEdit,onPlans,saving=false}:{rows:readonly CalendarAccount[];forecastRows:readonly CalendarAccount[];data:AlfredData;projection?:BudgetProjection;day:string;month:string;onMonth:(month:string)=>void;onEdit:(due:CalendarDue)=>void;onPlans:()=>void;saving?:boolean}){
  const {light}=usePresentation(),dues=useMemo(()=>calendarEntries(rows,forecastRows,data,month,day,projection),[rows,forecastRows,data,month,day,projection]),grid=useMemo(()=>calendarGrid(month),[month]),byDate=useMemo(()=>duesByDate(dues),[dues]);
  const color=(d:CalendarDue)=>d.kind==='pocket'?pocketColor(d.pocket):d.plan.kind==='income'?(light?'#047857':'#34d399'):(light?'#b91c1c':'#f87171');
  const [selection,setSelection]=useState<{month:string;date:string}|null>(null);
- const selected=selection?.month===month?selection.date:defaultCalendarDate(month,day,dues),items=byDate.get(selected)??[],totals=calendarTotals(items);
+ const selected=selection?.month===month?selection.date:defaultCalendarDate(month,day,dues),items=byDate.get(selected)??[],net=calendarNetTotal(items);
  const prev=addMonths(month,-1),next=addMonths(month,1),monthIndex=Number(month.slice(5))-1;
  const pickMonth=(nextMonth:string)=>{if(validCalendarMonth(nextMonth)){setSelection(null);onMonth(nextMonth);}};
  return <Card title="Échéances">
+  <Button label="Gérer les revenus et dépenses prévus" secondary disabled={saving} onPress={onPlans}/>
   <View style={{gap:4}}><View style={{flexDirection:'row',alignItems:'center',justifyContent:'space-between'}}>
    <Pressable accessibilityRole="button" accessibilityLabel="Mois précédent" disabled={!validCalendarMonth(prev)} accessibilityState={{disabled:!validCalendarMonth(prev)}} style={arrow} onPress={()=>pickMonth(prev)}><Text style={{fontSize:30,color:'#b0b0c2',opacity:validCalendarMonth(prev)?1:.25}}>‹</Text></Pressable>
    <Text accessibilityRole="header" style={{flex:1,textAlign:'center',fontSize:19,fontWeight:'700'}}>{monthText(month)}</Text>
@@ -42,17 +43,17 @@ export function CommitmentCalendar({rows,forecastRows,data,projection,day,month,
    </Pressable>;
   })}</View>)}</View>
   <View style={{flexDirection:'row',alignItems:'center',gap:8,marginTop:6,flexWrap:'wrap'}}><Text accessibilityRole="header" style={{flex:1,fontWeight:'700',textTransform:'capitalize'}}>{humanDate(selected)}</Text>
-   {totals.hasIncome?<View style={{alignItems:'flex-end'}}><Text style={{fontWeight:'700',color:'#34d399'}}>Entrées : {formatEUR(totals.income)}</Text>{totals.hasExpense&&<Text style={{fontWeight:'700'}}>Sorties : {formatEUR(totals.expense)}</Text>}</View>:<Text style={{fontWeight:'700',fontSize:18,fontVariant:['tabular-nums']}}>{totals.hasForecast?'Sorties : ':''}{formatEUR(totals.expense)}</Text>}
+   <Text style={{fontWeight:'700',fontSize:18,fontVariant:['tabular-nums']}}>{formatEUR(net)}</Text>
   </View>
   <List>{items.length?items.map(d=>{
    const name=d.kind==='pocket'?d.pocket.name:d.plan.label;
    const descriptor=d.kind==='pocket'?frequencies[d.frequency]:(d.plan.kind==='income'?'Revenu':'Dépense')+' · '+(d.settled?'Rapprochée':d.date<day?'En retard':'Prévue');
-   const amount=d.kind==='forecast'&&d.plan.kind==='income'?'+'+formatEUR(d.amountCents):formatEUR(d.amountCents);
+   const amount=formatEUR(Math.abs(d.amountCents));
    const icon=d.kind==='pocket'?pocketSymbol(d.pocket):d.plan.kind==='income'?'coins':'receipt';
    return <ListRow key={d.id} disabled={saving} accessibilityLabel={(d.kind==='forecast'&&d.settled?'Consulter ':'Modifier ')+name+' · '+d.accountName+' · '+descriptor+' · '+amount} onPress={()=>onEdit(d)}>
     <View accessible={false} style={{width:42,height:42,borderRadius:10,alignItems:'center',justifyContent:'center',backgroundColor:'#222238',borderColor:color(d),borderWidth:1}}><Icon name={icon} color={color(d)}/></View>
     <View style={{flex:1,minWidth:0}}><Text style={{fontWeight:'700'}}>{name}</Text><Text style={{color:'#b0b0c2',fontSize:12}}>{d.accountName} · {descriptor}</Text></View>
-    <Text style={[{fontWeight:'700'},d.kind==='forecast'&&{color:color(d)}]}>{amount}</Text><Text style={{color:'#b0b0c2'}}>›</Text>
+    <Text style={{fontWeight:'700'}}>{amount}</Text><Text style={{color:'#b0b0c2'}}>›</Text>
    </ListRow>;
   }):<EmptyState>Aucune échéance ce jour.</EmptyState>}</List>
   <Text style={{fontSize:12,color:'#b0b0c2'}}>Dates et tarifs configurés ; rapprochements indiqués pour les prévisions.</Text>

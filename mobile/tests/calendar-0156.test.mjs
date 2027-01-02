@@ -57,10 +57,12 @@ function seam(path,bindings){
 }
 test('Real calendar card: date selected, two dots, fixed month controls, day picks and exact pocket edit callback; privacy uses common wrappers',()=>{
  const native={View:'View',Text:'Text',Pressable:'Pressable',usePresentation:()=>({light:false})};
- const h=seam(read('src/design/CommitmentCalendar.tsx'),{'./components':{Card:'Card',List:'List',ListRow:'ListRow',EmptyState:'EmptyState'},'./nativeTheme':native,'./PocketIcons':{Icon:'Icon'},'./pocketAppearance':palette,'./carouselGeometry':pagination,'./commitmentCalendar':calendar,'./dateSelectors':dateLabels,'../domain/dates':dates,'../domain/money':money,'../domain/calendar':civilCalendar});
- const edits=[],props={rows,forecastRows:rows,data:emptyData(),day:'2026-12-31',month:'2027-01',onMonth:v=>{props.month=v},onEdit:d=>edits.push(d),saving:false};
+ const h=seam(read('src/design/CommitmentCalendar.tsx'),{'./components':{Button:'Button',Card:'Card',List:'List',ListRow:'ListRow',EmptyState:'EmptyState'},'./nativeTheme':native,'./PocketIcons':{Icon:'Icon'},'./pocketAppearance':palette,'./carouselGeometry':pagination,'./commitmentCalendar':calendar,'./dateSelectors':dateLabels,'../domain/dates':dates,'../domain/money':money,'../domain/calendar':civilCalendar});
+ const edits=[],opened=[],props={rows,forecastRows:rows,data:emptyData(),day:'2026-12-31',month:'2027-01',onMonth:v=>{props.month=v},onEdit:d=>edits.push(d),onPlans:()=>opened.push('plans'),saving:false};
  const render=()=>h.render(h.mod.CommitmentCalendar,props),findButton=label=>h.all('Pressable').find(n=>n.props.accessibilityLabel===label);
- render();assert.equal(h.all('Card')[0].props.title,'Échéances');assert.ok(h.text('65,89 €'));assert.equal(h.all('ListRow').length,2);
+ render();assert.equal(h.all('Card')[0].props.title,'Échéances');assert.ok(h.text('−65,89 €'));assert.equal(h.all('ListRow').length,2);
+ const cta=h.all('Button')[0];assert.equal(cta.props.label,'Gérer les revenus et dépenses prévus');assert.equal(h.all('Card')[0].children[0].type,'Button');cta.props.onPress();assert.deepEqual(opened,['plans']);assert.equal(cta.props.disabled,false);
+ props.saving=true;render();assert.equal(h.all('Button')[0].props.disabled,true);props.saving=false;render();
  const selected=h.all('Pressable').find(n=>n.props.accessibilityState?.selected);assert.match(selected.props.accessibilityLabel,/11 janvier 2027 · 2 échéances/);
  const markers=h.all('View').filter(n=>n.props.style?.width===5);assert.deepEqual(markers.map(n=>n.props.style.backgroundColor),['#22d3ee','#818cf8']);
  assert.equal(h.all('View').filter(n=>n.props.style?.width===pagination.PAGINATION_DOT).length,12);
@@ -68,7 +70,7 @@ test('Real calendar card: date selected, two dots, fixed month controls, day pic
  h.all('ListRow')[1].props.onPress();assert.equal(edits[0].pocket.id,'internet');assert.equal(edits[0].accountId,'b');
  const empty=h.all('Pressable').find(n=>n.props.accessibilityLabel==='mardi 12 janvier 2027');empty.props.onPress();render();assert.equal(h.all('ListRow').length,0);assert.ok(h.text('0,00 €'));
  findButton('Mois suivant').props.onPress();render();assert.equal(props.month,'2027-02');assert.equal(h.all('View').filter(n=>n.props.style?.width===pagination.PAGINATION_DOT).length,12);
- findButton('Mois précédent').props.onPress();render();assert.equal(props.month,'2027-01');assert.ok(h.text('65,89 €'));
+ findButton('Mois précédent').props.onPress();render();assert.equal(props.month,'2027-01');assert.ok(h.text('−65,89 €'));
  const label=h.all('ListRow')[0].props.accessibilityLabel,masked=maskMoneyText(label);assert.match(masked,/Assurance auto · Compte A · Mensuel/);assert.doesNotMatch(masked,/35,89/);assert.match(read('src/design/CommitmentCalendar.tsx'),/from '\.\/nativeTheme'/);
 });
 
@@ -79,6 +81,9 @@ test('Analysis wires calendar and existing pocket editor with per-account data a
  assert.match(section,/<PocketEditor key=\{row.account.id\+':'\+pocket.id\}/);
  assert.match(section,/row=rows.find\(r=>r.account.id===editor\?\.accountId\)/);
  assert.match(j,/<AnalysisCycles[^>]*rows=\{checkingRows\}/);
+ assert.match(j,/<AnalysisCycles[^\n]*onPlans=\{\(\)=>navigate\('plans',estimateScope\)\}/);
+ assert.doesNotMatch(j,/<Outlook[^\n]*onPlans=/);
+ assert.match(section,/<CommitmentCalendar[^>]*onPlans=\{onPlans\}/);
  assert.match(j,/<AccountCard title="Prévisionnel[^>]*rows=\{budgetRows\} selected=\{estimateScope\} sync=\{pageSync\}/);
 });
 
@@ -90,10 +95,10 @@ test('Actual AnalysisCycles controller synchronizes available months, retains re
  const bindings={React,useMemo:React.useMemo,useState:React.useState,useEffect:React.useEffect,cyclePages:()=>cycles,monthKeyOf:dates.monthKeyOf,CycleSummary:'CycleSummary',CommitmentCalendar:'CommitmentCalendar',PocketEditor:'PocketEditor',FlowEditor:'FlowEditor',FlowOccurrence:'FlowOccurrence',LegacyPlanSheet:'LegacyPlanSheet',BottomSheet:'BottomSheet',Text:'Text',s:{},generateOccurrences,linkedForecastTransactions};
  const code=ts.transpileModule(actual,{compilerOptions:{jsx:ts.JsxEmit.React,module:ts.ModuleKind.CommonJS}}).outputText;
  const component=new Function(...Object.keys(bindings),code+'\nreturn AnalysisCycles;')(...Object.values(bindings));
- const props={data:emptyData(),day:'2026-12-31',prefs:{},projection:{},portfolio:{rows},rows,save:()=>{throw Error('opening calendar never writes')},saving:false};
+ const opened=[],props={data:emptyData(),day:'2026-12-31',prefs:{},projection:{},portfolio:{rows},rows,save:()=>{throw Error('opening calendar never writes')},saving:false,onPlans:()=>opened.push('plans')};
  const flatten=n=>Array.isArray(n)?n.flatMap(flatten):n&&typeof n==='object'?[n,...flatten(n.children)]:[];
  const render=()=>{i=0;tree=flatten(component(props));},find=type=>tree.find(n=>n.type===type);
- render();assert.equal(find('CommitmentCalendar').props.month,'2027-01');assert.equal(find('CycleSummary').props.selected,'2027-01');
+ render();assert.equal(find('CommitmentCalendar').props.month,'2027-01');assert.equal(find('CycleSummary').props.selected,'2027-01');find('CommitmentCalendar').props.onPlans();assert.deepEqual(opened,['plans']);
  find('CommitmentCalendar').props.onMonth('2026-12');render();assert.equal(find('CycleSummary').props.selected,'2026-12');
  find('CommitmentCalendar').props.onMonth('2027-02');render();assert.equal(find('CycleSummary').props.selected,'2026-12');
  cycles.pages.push({id:'2027-02'});render();assert.equal(find('CycleSummary').props.selected,'2027-02'); // newly known cycle after refresh
@@ -118,12 +123,33 @@ test('Calendar merges explicit dated income and expense across accounts, recurre
  const data=forecastData(),before=structuredClone(data),jan=calendar.calendarEntries(rows,rows,data,'2027-01','2026-12-31');
  assert.deepEqual(jan.map(d=>[d.kind,d.date,d.accountId,d.amountCents]),[['pocket','2027-01-11','a',3589],['pocket','2027-01-11','b',3000],['forecast','2027-01-11','b',5000],['forecast','2027-01-11','a',-1600],['forecast','2027-01-12','b',-800]]);
  assert.equal(new Set(jan.map(d=>d.id)).size,jan.length);
- assert.deepEqual(calendar.calendarTotals(jan.filter(d=>d.date==='2027-01-11')),{income:5000,expense:8189,hasForecast:true,hasIncome:true,hasExpense:true});
+ assert.equal(calendar.calendarNetTotal(jan.filter(d=>d.date==='2027-01-11')),-3189);
  assert.equal(calendar.calendarForecastDues(rows,data,'2027-02','2026-12-31').filter(d=>d.plan.id===expense.id).length,0);
  assert.equal(calendar.calendarForecastDues(rows,data,'2027-03','2026-12-31').find(d=>d.plan.id===expense.id).amountCents,-1600);
  assert.equal(calendar.calendarForecastDues(rows,data,'2027-05','2026-12-31').filter(d=>d.plan.id===expense.id).length,0); // May inactive
  assert.equal(calendar.calendarForecastDues(rows,data,'2028-02','2026-12-31').find(d=>d.plan.id===annual.id).date,'2028-02-29');
  assert.deepEqual(data,before);
+});
+
+test('Selected day net adds income, deducts pocket and expense tariffs, and formats negative/positive/zero consistently',()=>{
+ const entries=calendar.calendarEntries(rows,rows,forecastData(),'2027-01','2026-12-31').filter(d=>d.date==='2027-01-11');
+ const credit=entries.find(d=>d.kind==='forecast'&&d.plan.kind==='income');
+ const debit=entries.find(d=>d.kind==='forecast'&&d.plan.kind==='expense');
+ const pockets=entries.filter(d=>d.kind==='pocket');
+ assert.equal(calendar.calendarNetTotal(pockets),-6589);
+ assert.equal(calendar.calendarNetTotal([credit,debit]),3400);
+ assert.equal(calendar.calendarNetTotal([credit,{...debit,amountCents:-5000}]),0);
+ assert.equal(calendar.calendarNetTotal([debit]),-1600);
+ assert.equal(calendar.calendarNetTotal([credit]),5000);
+ assert.equal(calendar.calendarNetTotal([]),0);
+ const native={View:'View',Text:'Text',Pressable:'Pressable',usePresentation:()=>({light:false})};
+ const h=seam(read('src/design/CommitmentCalendar.tsx'),{'./components':{Button:'Button',Card:'Card',List:'List',ListRow:'ListRow',EmptyState:'EmptyState'},'./nativeTheme':native,'./PocketIcons':{Icon:'Icon'},'./pocketAppearance':palette,'./carouselGeometry':pagination,'./commitmentCalendar':calendar,'./dateSelectors':dateLabels,'../domain/dates':dates,'../domain/money':money,'../domain/calendar':civilCalendar});
+ const render=(incomeCents,expected)=>{
+  const data={...forecastData(),recurring:[expense,{...income,amountCents:incomeCents}]};
+  h.render(h.mod.CommitmentCalendar,{rows,forecastRows:rows,data,day:'2027-01-11',month:'2027-01',onMonth(){},onEdit(){},onPlans(){}});
+  assert.deepEqual(h.all('Text').filter(n=>n.props.style?.fontSize===18).map(n=>n.children.join('')),[expected]);
+ };
+ render(5000,'−31,89 €');render(8189,'0,00 €');render(10000,'18,11 €');
 });
 
 test('A dated occurrence linked to a real transaction appears once on its configured date; ignored historic-only or unmatched transactions do not mark it settled',()=>{
@@ -137,12 +163,14 @@ test('A dated occurrence linked to a real transaction appears once on its config
  assert.equal(calendar.calendarEntries(rows,rows,data,'2027-01','2027-01-20').some(d=>d.date==='2027-01-13'),false);
 });
 
-test('Mixed calendar card: four colored markers including two forecasts, independent inflow/outflow labels, amounts and exact account/occurrence edit callbacks',()=>{
+test('Mixed calendar card: four colored markers including two forecasts, one signed net daily total, amounts and exact account/occurrence edit callbacks',()=>{
  const native={View:'View',Text:'Text',Pressable:'Pressable',usePresentation:()=>({light:false})};
- const h=seam(read('src/design/CommitmentCalendar.tsx'),{'./components':{Card:'Card',List:'List',ListRow:'ListRow',EmptyState:'EmptyState'},'./nativeTheme':native,'./PocketIcons':{Icon:'Icon'},'./pocketAppearance':palette,'./carouselGeometry':pagination,'./commitmentCalendar':calendar,'./dateSelectors':dateLabels,'../domain/dates':dates,'../domain/money':money,'../domain/calendar':civilCalendar});
- const edits=[],props={rows,forecastRows:rows,data:forecastData(),day:'2026-12-31',month:'2027-01',onMonth:v=>{props.month=v},onEdit:d=>edits.push(d),saving:false};
+ const h=seam(read('src/design/CommitmentCalendar.tsx'),{'./components':{Button:'Button',Card:'Card',List:'List',ListRow:'ListRow',EmptyState:'EmptyState'},'./nativeTheme':native,'./PocketIcons':{Icon:'Icon'},'./pocketAppearance':palette,'./carouselGeometry':pagination,'./commitmentCalendar':calendar,'./dateSelectors':dateLabels,'../domain/dates':dates,'../domain/money':money,'../domain/calendar':civilCalendar});
+ const edits=[],props={rows,forecastRows:rows,data:forecastData(),day:'2026-12-31',month:'2027-01',onMonth:v=>{props.month=v},onEdit:d=>edits.push(d),onPlans(){},saving:false};
  h.render(h.mod.CommitmentCalendar,props);
- assert.ok(h.text('Entrées : 50,00 €'));assert.ok(h.text('Sorties : 81,89 €'));assert.equal(h.all('ListRow').length,4);
+ assert.ok(h.text('−31,89 €'));assert.equal(h.text('Entrées :'),false);assert.equal(h.text('Sorties :'),false);assert.equal(h.all('ListRow').length,4);
+ assert.equal(h.all('Text').filter(n=>n.props.style?.fontSize===18).map(n=>n.children.join('')).join(''),'−31,89 €');
+ assert.ok(h.text('50,00 €'));assert.ok(h.text('16,00 €'));assert.equal(h.text('+50,00 €'),false);assert.equal(h.text('−16,00 €'),false);
  assert.match(h.all('Pressable').find(n=>n.props.accessibilityState?.selected).props.accessibilityLabel,/11 janvier 2027 · 4 échéances/);
  const markers=h.all('View').filter(n=>n.props.style?.width===5);assert.ok(markers.some(n=>n.props.style.backgroundColor==='#34d399'));assert.ok(markers.some(n=>n.props.style.backgroundColor==='#f87171'));
  const row=h.all('ListRow').find(n=>n.props.accessibilityLabel.includes('Prime'));row.props.onPress();assert.equal(edits[0].accountId,'b');assert.equal(edits[0].occurrence.id,'flow-income@2027-01-11');
@@ -157,7 +185,7 @@ test('Actual AnalysisCycles route opens selected forecast editor, protects linke
  const bindings={React,useMemo:React.useMemo,useState:React.useState,useEffect:React.useEffect,cyclePages:()=>cycles,monthKeyOf:dates.monthKeyOf,CycleSummary:'CycleSummary',CommitmentCalendar:'CommitmentCalendar',PocketEditor:'PocketEditor',FlowEditor:'FlowEditor',FlowOccurrence:'FlowOccurrence',LegacyPlanSheet:'LegacyPlanSheet',BottomSheet:'BottomSheet',Text:'Text',s:{},generateOccurrences,linkedForecastTransactions};
  const code=ts.transpileModule(actual,{compilerOptions:{jsx:ts.JsxEmit.React,module:ts.ModuleKind.CommonJS}}).outputText;
  const component=new Function(...Object.keys(bindings),code+'\nreturn AnalysisCycles;')(...Object.values(bindings));
- const data=forecastData(),props={data,day:'2027-01-20',prefs:{},projection:{},portfolio:{rows},rows,save:()=>{throw Error('opening calendar never writes')},saving:false};
+ const data=forecastData(),props={data,day:'2027-01-20',prefs:{},projection:{},portfolio:{rows},rows,save:()=>{throw Error('opening calendar never writes')},saving:false,onPlans(){}};
  const flatten=n=>Array.isArray(n)?n.flatMap(flatten):n&&typeof n==='object'?[n,...flatten(n.children)]:[];
  const render=()=>{i=0;tree=flatten(component(props));},find=type=>tree.find(n=>n.type===type);
  render();

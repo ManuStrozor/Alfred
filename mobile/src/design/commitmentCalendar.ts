@@ -87,13 +87,9 @@ export function defaultCalendarDate(month:string,day:string,dues:readonly Calend
 }
 export const dueTotal=(dues:readonly PocketDue[])=>dues.reduce((sum,d)=>assertCents(sum+d.amountCents),0);
 
-/** Explicit signed inflows/outflows, never netted. Pockets retain their
- * positive due amount; forecast occurrences use their own signed amount. */
-export function calendarTotals(dues:readonly CalendarDue[]){
- let income=0,expense=0,hasForecast=false,hasIncome=false,hasExpense=false;
- for(const d of dues){
-  if(d.kind==='forecast'){hasForecast=true;if(d.plan.kind==='income'){hasIncome=true;income=assertCents(income+d.amountCents);continue;}}
-  hasExpense=true;expense=assertCents(expense+Math.abs(d.amountCents));
- }
- return {income,expense,hasForecast,hasIncome,hasExpense};
+/** Net configured flows, for the selected day's header only. A pocket due
+ * has a positive stored tariff but represents an outflow. Forecast income
+ * adds to the total; all other calendar dues subtract from it. */
+export function calendarNetTotal(dues:readonly CalendarDue[]){
+ return dues.reduce((net,d)=>assertCents(net+(d.kind==='forecast'&&d.plan.kind==='income'?d.amountCents:-Math.abs(d.amountCents))),0);
 }

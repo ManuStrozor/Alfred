@@ -54,8 +54,8 @@ test('rule and pocket creation share SQLite transaction; failed preference write
 test('active entry retains bank panel mounted, alerts, scoped links, visible menu and privacy charts',()=>{
  const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8'),j=read('JalonDeux.tsx');
  assert.match(read('jalon2.js'),/JalonDeux/);
- for(const expected of ["navigate('operations',id)","navigate('identity',scope)","navigate('matching',scope)","navigate('movements',scope)","onReturn={()=>navigate('connections')}","display:section==='connections'?'flex':'none'","const navigation=tabs;","prefs.hideAmounts?maskMoneyText(lastError):lastError","<Progress amount={x.cents}","<DisplaySettings","pocketRulePreferences(await r.getPreferencesJson()"])assert.ok(j.includes(expected),expected);
+ for(const expected of ["navigate('operations',id)","<BankReviewNotice data={shared.data} scope={id}","<AccountCard title=\"Classement automatique\"", "<AccountCard title=\"Déplacements internes\"", "onReturn={()=>navigate('accounts')}","display:section==='accounts'?'flex':'none'","const navigation=tabs;","prefs.hideAmounts?maskMoneyText(lastError):lastError","<Progress amount={x.cents}","<DisplaySettings","pocketRulePreferences(await r.getPreferencesJson()"])assert.ok(j.includes(expected),expected);
  assert.doesNotMatch(j,/<PersonalizePanel|Personnaliser|\['home','Budget','wallet'\]/);
  assert.equal(maskMoneyText('Erreur : 123,45 EUR / −123,45 €'),'Erreur : ••• € / ••• €');
- assert.match(j,/Compte de paie/);assert.match(j,/homeMetrics\(data,day,budgetIds,prefs,projection\)/);assert.match(read('src/design/presentationProjection.ts'),/accountDailyBudget\(data,id,day/);assert.match(j,/row.account.name\+\(indicative/);assert.doesNotMatch(j,/>Météo · \{row.account.name\}</);assert.match(j,/Consulter la dernière erreur/);
+ assert.match(j,/Compte de paie/);assert.match(j,/homeMetrics\(data,day,budgetIds,prefs,projection\)/);assert.match(read('src/design/presentationProjection.ts'),/accountDailyBudget\(data,id,day/);assert.match(j,/row.account.name\+\(scope.name/);assert.doesNotMatch(j,/>Météo · \{row.account.name\}</);assert.match(j,/Consulter la dernière erreur/);
 });
