@@ -16,11 +16,13 @@ Maintenir une intégration responsable, tests synthétiques et contre-vérificat
 - Transferts prévisionnels récurrents entre comptes : retirés du lot sur décision du propriétaire. Ne pas développer sans nouvelle demande.
 - Widget dans une pile Samsung : incident résolu en retirant puis réajoutant l’instance affectée. Aucun diagnostic ou correctif supplémentaire sauf récidive.
 
-## Simplification de l’architecture ChatGPT (décision de principe, non Go)
+## Simplification de l’architecture (Go développement du 02/01/2027)
 
 Fusionner le Worker relais `alfred-mcp-relay` dans le Worker `alfred-mcp` pour n’avoir qu’un service MCP Cloudflare : réception des publications chiffrées, stockage persistant du dernier instantané et des propositions/reçus, contrôle d’accès OAuth et déchiffrement uniquement à la lecture autorisée. Garder les circuits bancaires et ChatGPT séparés ; conserver le Site privé comme passerelle de compatibilité pour l’offre Plus/Android. Cette fusion élimine une frontière d’isolation du stockage mais conserve le chiffrement au repos, les scopes, l’autorisation/refus sur Android et la révocation. Prévoir migration et compatibilité de l’app installée, vérifier connexions et intégrité des propositions/reçus avant retrait de l’ancien service ; aucune suppression ni bascule avant validation explicite. La topologie actuelle à trois Workers reste en production jusqu’à un Go distinct et une migration validée.
 
 **Nommage cible :** `alfred-bank` pour le Worker bancaire (actuellement `alfred`), `alfred-mcp` inchangé ; supprimer `alfred-mcp-relay` uniquement après validation de la fusion. Le renommage bancaire est une migration distincte de l'URL/API, du callback Enable Banking, de l’association Android et de l'état persistant BankOwner : tester la continuité des sessions/imports, ne pas recréer les autorisations sans nécessité ni retirer l'ancien endpoint tant que les clients existants en dépendent.
+
+En parallèle, vérifier et enrichir au besoin les instantanés afin de permettre des analyses approfondies : couvrir les entrées réellement nécessaires, la fraîcheur, les valeurs inconnues et les limites de l'historique, sans élargir le partage consenti ni exporter de références sensibles. Le correctif reporté de date du budget/rythme entre dans cet audit. Les nouveaux outils d'échéanciers restent distincts et non autorisés dans ce chantier, sauf Go ultérieur. Aucun travail visuel du prochain lot n'est lancé sans aperçu validé.
 
 ## Prochain lot — demandes recueillies, aucun Go de développement
 
