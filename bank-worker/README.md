@@ -1,41 +1,36 @@
-# Alfred : activer ton compte, sans Google
-Android contacte ton propre Worker Cloudflare. Pas de compte Google, de Google Apps Script, de feuille de calcul, de session historique ni de clé bancaire dans l’APK. Le service existant de Booster Picker reste intact. Rien n’est automatiquement déployé. Ce parcours vise un seul propriétaire, banques personnelles françaises et comptes en euros.
+# Alfred Bank
 
-**Tu n’as plus le fichier .pem ?** Commence par [vérifier si l’ancien Alfred a conservé la clé](CLE.md). Ne transmets rien en conversation. Il n’est pas nécessaire de recréer un compte.
+Service Cloudflare personnel `alfred-bank`, indépendant d’Alfred MCP et d’Android. La banque est interrogée **uniquement en lecture (AIS)** via Enable Banking ; les relevés et le budget restent sur le téléphone. Voir le [contrat bancaire actuel](../docs/banques.md), la [sécurité](../docs/securite.md) et l’[état vérifié](../docs/etat-actuel.md).
 
-**Installation Alfred existante :** suivre exclusivement le [renommage sans réinitialisation](migration/RENOMMAGE-ALFRED-BANK.md), pas l'activation initiale ci-dessous.
+## Maintenance du service existant
 
-## 1. Activer le service indépendant (première installation uniquement)
-Sur ton ordinateur, sous ton contrôle :
-- Dans ton espace Cloudflare existant, utilise un **nouveau Worker Alfred** (nom par défaut `alfred-bank`, dans ton sous-domaine `workers.dev`), indépendant de tes sites. Garde Workers Free : Durable Objects SQLite y est pris en charge dans les limites du forfait ; aucune nécessité de souscrire pour cet essai. Aucun déploiement via CI automatique. Si une offre payante est demandée, ne la valide pas.
-- Depuis `bank-worker/`, dispose de Wrangler v4 connecté à ton compte. Le script local [activer.py](activer.py) demande l’ID public de ton application Enable Banking, puis propose FICHIER si tu as le PEM ou MIGRATION pour préparer le Worker sans la clé bancaire, sans les journaliser. Il génère une clé de chiffrement, une clé d’appairage privée et n’envoie à Cloudflare que l’empreinte de cette dernière. Après ta **confirmation explicite** seulement, il publie ton Worker et inscrit les secrets ; avant les secrets, même l’API refuse toute lecture. Exécution : `python3 activer.py`. Il affiche la clé d’appairage **uniquement dans ton terminal** à la fin : range-la dans ton gestionnaire de mots de passe et ne la communique pas dans un chat. Pas de clé dans Git, arguments de commande, journaux ou APK. Ce script de **première installation** refuse si un Worker du même nom est déjà présent : pas de remplacement, pas de réinitialisation de la clé de chiffrement.
-- Dans le Control Panel de ton **application Enable Banking existante** (production AIS), ajoute l’URL précise `https://alfred-bank.TON-SOUS-DOMAINE.workers.dev/callback` sans retirer l’ancienne. Pour une application restreinte, lie ton compte personnel si nécessaire. Certains paramètres sont non éditables selon l’application : si l’ajout est refusé, ne recrée rien sans le décider. Si tu n’as pas de sauvegarde de la clé d’application, aucune extraction automatique ni clé demandée dans le chat : clarifier sa migration/réémission privée avant le test. Ne réutilise pas une clé de test de démonstration.
+- Déploiement natif GitHub → Cloudflare depuis la branche `alfred-bank`, racine `bank-worker/`, uniquement après l’accord explicite de Manu. Voir [livraison](../docs/livraison.md). La branche `main` sert à intégrer et tester, pas à publier ce Worker.
+- Préserver le Worker existant, le Durable Object SQLite `BankOwner`, sa liaison `OWNER`, la migration `v1` et les secrets `OWNER_TOKEN_HASH`, `STATE_KEY`, `EB_PRIVATE_KEY`. Conserver les réglages `PUBLIC_ORIGIN` et `EB_APP_ID` propres au service. Ne pas réinitialiser `STATE_KEY` : les sessions chiffrées et l'identité stable de comptes/opérations en dépendent. Ne jamais afficher, exporter ou journaliser les valeurs de secrets ni les URL de retour de consentement.
+- Conserver `fetch_redirect_error` tant que la date de compatibilité est `2026-03-01` : le Worker refuse les redirections fournisseur sans transmettre l’autorisation. Observabilité et URL d’aperçu restent désactivées.
+- Vérifier le retour `/app/return`, l’association Android `/.well-known/assetlinks.json`, et le refus HTTP 401 de l’API sans autorisation. La synchronisation réelle reste un contrôle volontaire sur le téléphone du propriétaire. Ne pas utiliser de données réelles dans les tests.
 
-## 2. Signer et installer la version Android privée
-L’APK arm64 est volontairement fournie **non signée**. Ne désinstalle pas l’ancienne application et ne renseigne aucune donnée bancaire dans une APK de démo. Le nom affiché est **Alfred**. L’identifiant technique reste `fr.manu.alfred.banque` (l’ancien APK 0.2.0 utilise déjà `fr.manu.alfred` et garde ses données). Ce paquet s’installe à côté, sans effacer ni importer automatiquement ton ancien budget. Signe le binaire avec une clé de release durable qui reste chez toi, après comparaison du SHA-256 publié. Si tu n’as pas encore de clé Android, crée-la dans Android Studio (Generate Signed Bundle or APK → Create new).
+## Première installation seulement
+
+Ne pas relancer cette procédure sur le Worker actif. Le script [activer.py](activer.py) requiert un terminal privé, Wrangler v4 connecté au compte du propriétaire et l’identifiant public de l’application Enable Banking de production AIS. Il refuse si un Worker `alfred` ou `alfred-bank` existe déjà ou si son absence n’est pas confirmée. Il ne déploie qu’après confirmation explicite, puis crée les secrets ; la clé d’appairage privée apparaît uniquement dans le terminal. La conserver hors Git et hors conversation, dans le coffre du propriétaire.
+
+Le mode `FICHIER` utilise un fichier PEM PKCS#8 privé ; le mode `MIGRATION` prépare une première installation sans secret bancaire, à provisionner manuellement depuis une copie privée et autorisée. Aucune connexion bancaire n’est alors possible avant la présence du secret `EB_PRIVATE_KEY`. Ne jamais générer de nouveau secret sur un service actif pour contourner une difficulté de migration.
+
+Dans le [Control Panel Enable Banking](https://enablebanking.com/cp/applications), l’application existante doit autoriser précisément le callback HTTPS du Worker (`https://alfred-bank.TON-SOUS-DOMAINE.workers.dev/callback`). Si les réglages sont verrouillés, ne rien recréer sans décision du propriétaire. Une application restreinte peut nécessiter de lier individuellement les comptes bancaires. Installer uniquement l’APK signée vérifiée en conservant le package et le certificat ; l’appairage puis le consentement AIS s’effectuent dans Alfred et le navigateur officiel de la banque, sans transmettre les identifiants bancaires à Alfred ou à un assistant.
+
+## Récupération et confidentialité
+
+- Téléphone perdu : révoquer les sessions chez les banques, puis remplacer `OWNER_TOKEN_HASH` dans les secrets du Worker et appairer le nouveau téléphone. Ne pas réinitialiser `STATE_KEY` tant que des sessions doivent être révoquées. Oublier l’appairage local n’équivaut pas à révoquer une autorisation bancaire ni à effacer le budget.
+- Clé Enable Banking introuvable : vérifier les sauvegardes privées existantes, ne pas tenter d'extraction depuis le Worker et ne jamais transmettre de clé dans un chat. Si aucune copie autorisée ne subsiste, demander au support Enable Banking les possibilités et conséquences d’un remplacement de certificat public avant toute modification. La clé Android de signature est distincte.
+- Ancien Alfred : les guides et tests de migration ponctuelle Google Apps Script, la recette du renommage et la sonde de test historique sont [conservés dans Git](https://github.com/ManuStrozor/Alfred/tree/8490b4ace227f2c2f541309854e3405539543b5a/bank-worker). La [recette historique de la sonde de test](https://github.com/ManuStrozor/Alfred/tree/8490b4ace227f2c2f541309854e3405539543b5a/sandbox/enable-banking) n’est pas à rejouer en production. Le résultat du renommage est déjà validé ; ne pas relancer cette migration.
+
+## Régressions locales
+
+Depuis la racine du dépôt :
+
 ```sh
-apksigner sign --ks /chemin/prive/alfred-release.jks --ks-key-alias alfred --out Alfred.apk Alfred-0.4.2-unsigned.apk
-apksigner verify --verbose --print-certs Alfred.apk
+python3 bank-worker/tests/activation_test.py
+node --test bank-worker/tests/*.test.mjs
+(cd bank-worker && npx --yes --package workerd@1.20261223.1 workerd test tests/workerd-compat.capnp)
 ```
-Ne partage jamais le keystore ou son mot de passe. Aucun client OAuth Google/empreinte à enregistrer, ni service Google Play obligatoire pour la banque.
 
-## 3. Premier essai réel, par toi
-1. Ouvre **Ma banque · lecture seule**, saisis ton URL Worker et la clé d’appairage (stockée par SecureStore avec Android Keystore).
-2. **Choisir ma banque** → choisis ton établissement → autorise uniquement la consultation dans le navigateur officiel. N’entre pas tes codes bancaires dans Alfred.
-3. Le navigateur confirme le retour : reviens dans Alfred, **Actualiser les comptes**, puis **Lire et importer**. Seul ton téléphone appairé peut finaliser le retour et lire le relevé. Compare toi-même un solde comptabilisé et une opération connue. Ne partage pas de relevé.
-4. Appuie à nouveau : zéro nouvelle opération, même solde. Les règles des pochettes s’appliquent aux nouveaux débits. Aucune opération de paiement ou de virement bancaire. **Révoquer la lecture bancaire** ferme la session de ce mobile chez le fournisseur ; les anciennes lignes du budget restent. En cas d’échec, révoque directement chez ta banque.
-
-## Données, limites et maintenance
-API privée par jeton hautement aléatoire sur HTTPS. Seul le retour de consentement reçoit des requêtes anonymes ; il vérifie un état aléatoire à usage unique, expire en dix minutes, n’appelle pas la banque et ne rend aucune donnée bancaire. Sessions chiffrées AES-GCM ; clé RSA et clé de chiffrement dans les secrets Cloudflare ; pas de stockage des soldes ni des opérations dans le Worker. Pas de traces de requêtes dans la configuration livrée : n’active pas de journalisation des URL de callback, ni de tail pendant un consentement. Les écritures dans les systèmes bancaires sont exclues par le code ; le service ne conserve pas d’ancien consentement Google. Le code sollicite le maximum annoncé par la banque (marge de 60 s, repli 24 h si absent/invalide), conserve la date effective la plus courte et marque un consentement expiré si Enable Banking signale explicitement `EXPIRED_SESSION`/`CLOSED_SESSION`. La durée peut atteindre 180 j, sans garantie ; les anciens consentements doivent être renouvelés pour en bénéficier. Période initiale : 30 jours, seconde lecture avec recouvrement ; EUR, références stables, solde comptabilisé. Si ces conditions manquent, il refuse plutôt qu’inventer un solde. Les données bancaires du budget local ne sont pas chiffrées séparément de la protection du téléphone : utiliser le verrouillage Android.
-Téléphone perdu : révoque la liaison chez ta banque, remplace `OWNER_TOKEN_HASH` dans les secrets du Worker et appaire de nouveau ton propre téléphone. N’écrase pas `STATE_KEY` tant qu’une session reste à révoquer. `Oublier l’appairage` efface la clé locale, pas le consentement chez la banque.
-
-[Enable Banking : API](https://enablebanking.com/docs/api/reference/) · [Comptes liés](https://enablebanking.com/docs/api/linked-accounts/) · [Durable Objects](https://developers.cloudflare.com/durable-objects/) · [Secrets Workers](https://developers.cloudflare.com/workers/configuration/secrets/) · [SecureStore](https://docs.expo.dev/versions/v54.0.0/sdk/securestore/).
-
-## 0.8.0 — Connexions indépendantes
-Le protocole opt-in `protocol:2` renvoie `connections` (maximum douze banques, dix-huit comptes EUR chacune) et un consentement en préparation. Chaque lecture et révocation cible explicitement `institution` et, pour la lecture, `key`. La clé chiffrée historique `session` est conservée ; les autres connexions sont chiffrées séparément dans `extra_sessions`. Un APK ancien ne peut ni lire ni révoquer ces autres connexions. Si la connexion historique est supprimée, un ancien APK ne peut pas créer une nouvelle connexion tant que les autres existent. Ne pas réinstaller une ancienne version du Worker pour administrer les nouvelles connexions : elle ne voit pas ces connexions, qui restent chiffrées en stockage.
-Le renouvellement révoque d'abord la banque sélectionnée uniquement après confirmation explicite ; les données importées et les autres consentements restent intacts. Un seul parcours de consentement est autorisé à la fois, avec expiration, état aléatoire et retour à usage unique. Ne jamais journaliser les réponses ou secrets.
-Pour une application de production à accès restreint, chaque compte doit être lié à l'application dans [Enable Banking](https://enablebanking.com/cp/applications). Les comptes non liés peuvent ne pas être retournés même si le consentement est réussi. Aucun paiement, aucune modification bancaire. Les logos proviennent du catalogue ASPSP, uniquement des chemins publics HTTPS `enablebanking.com/brands/FR/…/` documentés, sans requête, identifiants ni paramètres ; l'APK affiche des initiales si indisponibles.
-
-## Déploiement Cloudflare depuis GitHub
-
-Le Worker existant `alfred-bank` est relié au dépôt Alfred, branche `production/alfred-bank`, dossier `bank-worker`. Les builds d’aperçu sont désactivés. Un push sur cette branche déclenche le déploiement de production : il nécessite le Go explicite du propriétaire. La commande de déploiement conserve les variables et secrets existants et fixe `PUBLIC_ORIGIN` à `https://alfred-bank.manustrozor.workers.dev`. Le retour Enable Banking correspondant est `/callback`.
+Les tests de l’adaptateur et de la sonde Enable Banking utilisent un fournisseur fictif avec transport injecté et retour HTTP loopback. Aucune banque réelle, aucun jeton de production ni création de ressource distante. La suite Workerd vérifie aussi le refus d'une redirection vers un autre hôte. Aucun déploiement n’est effectué par ces commandes.

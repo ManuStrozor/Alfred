@@ -2,11 +2,11 @@ import { OAuthProvider, OAuthError, AuthorizationError, authorizationErrorRedire
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import { ListToolsRequestSchema, CallToolRequestSchema } from '@modelcontextprotocol/sdk/types.js';
-import { tools } from '../chatgpt-relay/site-v5/worker/index.js';
-import { batchTool, proposalToolName, MAX_MCP_BODY, BatchProposalError } from '../chatgpt-relay/site-v5/worker/rich.js';
+import { tools } from './relay/contracts/worker/index.js';
+import { batchTool, proposalToolName, MAX_MCP_BODY, BatchProposalError } from './relay/contracts/worker/rich.js';
 import { bodyJSON, json, callTool, purgeData, keyOK } from './core.mjs';
-import {relayRequest} from '../chatgpt-relay/worker.mjs';
-export {EncryptedRelay} from '../chatgpt-relay/worker.mjs';
+import {relayRequest} from './relay/worker.mjs';
+export {EncryptedRelay} from './relay/worker.mjs';
 import { READ, PROPOSE, ORIGIN, RESOURCE, activeOwner, ownerPropsValid, activeRedirectClient, validRedirectUri, validAuthRequest, createPhoneAuthorization, browserAuthorization, consumePhoneAuthorization, markAuthorized, deviceConfigOK, deviceRequest, withinRateLimit, purgeDeviceAuth } from './device-auth.mjs';
 const activeTools=[...tools,batchTool];
 

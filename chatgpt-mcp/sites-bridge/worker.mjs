@@ -1,5 +1,5 @@
-import { tools } from '../../chatgpt-relay/site-v5/worker/index.js';
-import { batchTool, proposalToolName, MAX_MCP_BODY } from '../../chatgpt-relay/site-v5/worker/rich.js';
+import { tools } from '../relay/contracts/worker/index.js';
+import { batchTool, proposalToolName, MAX_MCP_BODY } from '../relay/contracts/worker/rich.js';
 
 // Definitive origin on the existing private Site project. Reject the old host
 // after the slug cutover; accepting it would let a future slug owner act as

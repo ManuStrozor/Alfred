@@ -1,6 +1,6 @@
 # Données — stockage, migrations, intégrité
 
-> Les préférences d'affichage du `uiProfile` se limitent à thème, masquage, libellés, nombre de récentes, mouvements réduits et ombres optionnelles ; les anciens choix de mise en page sont ignorés et ne sont plus réécrits. Données bancaires, table des copies anciennes, comptes manuels existants, clés inconnues et migrations conservés. [Audit](audit-01316.md).
+> Les préférences d'affichage du `uiProfile` se limitent à thème, masquage, libellés, nombre de récentes, mouvements réduits et ombres optionnelles ; les anciens choix de mise en page sont ignorés et ne sont plus réécrits. Données bancaires, table des copies anciennes, comptes manuels existants, clés inconnues et migrations conservés. [Audit](https://github.com/ManuStrozor/Alfred/blob/8490b4ace227f2c2f541309854e3405539543b5a/docs/audit-01316.md).
 
 
 **Sources canoniques :** [schema.ts](../mobile/src/data/schema.ts), [repositories.ts](../mobile/src/data/repositories.ts), [sqliteRepository.ts](../mobile/src/data/sqliteRepository.ts), [liveBank.ts](../mobile/src/data/liveBank.ts).

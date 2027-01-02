@@ -16,7 +16,7 @@ def main():
     if not re.fullmatch(r'https://alfred-bank\.[a-z0-9-]+\.workers\.dev',url): sys.exit('Adresse workers.dev invalide.')
     app=input('ID public de ton application Enable Banking : ').strip()
     if not re.fullmatch(r'[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}',app): sys.exit('ID invalide.')
-    mode=input('Clé Enable Banking : FICHIER local ou MIGRATION privée depuis ton ancien Alfred ? ').strip().upper()
+    mode=input('Clé Enable Banking : FICHIER local ou MIGRATION manuelle sécurisée ? ').strip().upper()
     private=None
     if mode=='FICHIER':
         path=input('Chemin local vers ta clé PKCS#8 (ne colle pas la clé) : ').strip()
@@ -29,7 +29,7 @@ def main():
     # A previous installation under either name is a migration, never a first install.
     for name in ('alfred','alfred-bank'):
         existing=subprocess.run([cli,'versions','list','--name',name,'--json'],capture_output=True,text=True)
-        if existing.returncode==0: sys.exit('Worker '+name+' déjà utilisé. Aucun changement. Voir migration/RENOMMAGE-ALFRED-BANK.md.')
+        if existing.returncode==0: sys.exit('Worker '+name+' déjà utilisé. Aucun changement. Voir README.md.')
         # Never assume that DNS, authorization, quotas or account errors mean “not found”.
         if not re.search(r'\b10007\b',existing.stdout+existing.stderr): sys.exit('Absence du Worker non confirmée (10007 requis). Aucun changement. Vérifie le compte et le nom dans Cloudflare.')
     print('Créer le nouveau Worker alfred-bank + un Durable Object dans ton compte Cloudflare, sans toucher à tes services existants ?')
@@ -46,7 +46,7 @@ def main():
         with urlopen(req,timeout=10) as r: ok=json.load(r).get('status')=='none'
     except Exception: ok=False
     print('Contrôle privé sans appel bancaire : '+('OK' if ok else 'non confirmé, vérifie le Worker et ses variables.'))
-    if private is None: print('Il reste à installer le secret EB_PRIVATE_KEY sur ton Worker alfred-bank : voir CLE.md. Pas de connexion bancaire avant cette étape.')
+    if private is None: print('Il reste à installer le secret EB_PRIVATE_KEY sur ton Worker alfred-bank : voir README.md. Pas de connexion bancaire avant cette étape.')
     print('URL de retour à ajouter à ton application Enable Banking : '+url+'/callback')
 
 if __name__=='__main__': main()
