@@ -22,7 +22,7 @@ Maintenir une intégration responsable, tests synthétiques et contre-vérificat
 
 ## Lot Android 0.16.16 — proposé (non Go)
 
-- Icônes : utiliser le symbole Blossom officiel OpenAI noir/blanc non modifié pour la seule entrée « Connexion ChatGPT » (identifie le service, sans implication de partenariat) et remplacer la cloche de la barre d'état Android par la silhouette monochrome du logo Alfred, fond transparent, teintée par le système. Aperçu révisé soumis à validation ; aucune modification du comportement des rappels ni des services.
+- Icônes du menu : symbole Blossom OpenAI (forme originale, teinte identique aux autres icônes du menu selon le choix du propriétaire pour son usage personnel ; vérifier la charte officielle avant distribution publique), compteur pour Rythme et confort, camembert pour Réglages du budget, relevé pour Opérations. Réutiliser la bibliothèque d'icônes et les dimensions communes. Barre d'état Android : remplacer la cloche par la silhouette monochrome du logo Alfred, fond transparent, teintée par le système. Aperçu harmonisé soumis à validation ; aucune modification du comportement des rappels ni des services.
 - Règles automatiques : lors du choix manuel d'un débit pour créer une règle, retirer les opérations effectivement couvertes par une règle déjà enregistrée (même compte et critère vérifié, y compris règle désactivée), sans supprimer ni reclasser les opérations, sans masquer les règles elles-mêmes. Ne pas assimiler un mandat simplement suspecté à une correspondance confirmée ; préserver les parcours de vérification. Pas de changement de rendu du sélecteur. Aucun développement avant validation et Go.
 
 ## Pistes non validées
