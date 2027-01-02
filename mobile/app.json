@@ -6,9 +6,14 @@
         "foregroundImage": "./assets/alfred-adaptive.png"
       },
       "package": "fr.manu.alfred.banque",
-      "versionCode": 101,
+      "versionCode": 102,
       "softwareKeyboardLayoutMode": "resize",
       "allowBackup": false,
+      "blockedPermissions": [
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+        "android.permission.SYSTEM_ALERT_WINDOW"
+      ],
       "edgeToEdgeEnabled": true,
       "intentFilters": [
         {
@@ -76,12 +81,14 @@
       "./plugins/withAlfredWidget.js",
       "./plugins/withAlfredDirect.js",
       "./plugins/withAlfredLauncherIcon.js",
-      "./plugins/withAlfredReminders.js"
+      "./plugins/withAlfredReminders.js",
+      "./plugins/withAlfredBankNotifications.js",
+      "./plugins/withAlfredBackground.js"
     ],
     "scheme": "alfred-prive",
     "slug": "alfred",
     "userInterfaceStyle": "light",
-    "version": "0.16.15",
+    "version": "0.16.16",
     "androidNavigationBar": {
       "backgroundColor": "#00000000",
       "barStyle": "light-content"

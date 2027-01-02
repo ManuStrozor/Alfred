@@ -1,3 +1,4 @@
+import {withLocalExecutionLease} from './localExecutionLease.ts';
 import {DatabaseBoot} from "./databaseBoot.ts";
 import { SqliteAlfredRepository, type SqliteDb } from './sqliteRepository.ts';
 import { assertCents } from '../domain/money.ts';
@@ -642,8 +643,8 @@ const liveBoot=new DatabaseBoot(async()=>{
  // Verify the live schema/read path before sharing a repository with the UI.
  await r.loadAll();await r.getPreferencesJson();return r;
 });
-export const openLiveRepository=()=>liveBoot.get();
+export const openLiveRepository=()=>withLocalExecutionLease(()=>liveBoot.get());
 /** Recovery only for an invalid native connection after the awaited call
  * has settled. No transaction/mutation is replayed here. */
-export const recoverLiveRepository=(repo:LiveRepository)=>liveBoot.recover(repo);
+export const recoverLiveRepository=(repo:LiveRepository)=>withLocalExecutionLease(()=>liveBoot.recover(repo));
 export const discardLiveRepository=(repo:LiveRepository)=>liveBoot.discardInvalid(repo);

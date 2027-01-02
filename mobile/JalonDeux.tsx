@@ -38,6 +38,7 @@ import {budgetMonthLabel} from './src/data/dailyBudget';
 import {isBatch,type RichScope,type RichPublicationDetails,type RequestedCommand} from './src/data/chatGptRich';
 import {LocalBudgetLifecycle,displayedMonth,parisBudgetDay,type LocalSnapshot} from './src/data/localRefresh';
 import {linkedPlanRule} from './src/data/plannedReservations';
+import {subscribeBackgroundBudgetChanges} from './src/data/backgroundExecution';
 import {budgetDistribution} from './src/data/budgetDistribution';
 import {availableBudgetFigures,reservationFigures,type FiguresInput} from './src/design/availableBudgetFigures';
 import {createBudgetProjection,pendingDisplay,pendingTransaction,effectivePending,operationData,pendingClassification,type PendingDisplay} from './src/data/bankPending';
@@ -50,7 +51,7 @@ import {extras,saveCashflow,setCashflowBudgetRule,eraseCashflow,stopCashflow,lin
 import {generateOccurrences} from './src/domain/forecast';
 import * as NavigationBar from 'expo-navigation-bar';
 import {accountDailyBudget,accountRhythm,saveAccountRhythmSource,accountComfortThresholds,saveAccountComfortThresholds,budgetRules,budgetPrefs,saveBudgetPrefs,saveSalaryConfiguration,pocketRulePreferences,confirmLinkedSalary,previewSalaryAssociation,paydayExpenseBoundary,eligibleSalaryCredit,estimatedPayday,rhythmRate,type BudgetRhythm,type BudgetPrefs,type PaydaySchedule,type BudgetRule} from './src/data/dailyBudget';
-import {groupedCategories,isMatchable,mandateEvidence,matcherFrom,matchingCandidates,matcherApplicable,validCategory,type OperationMatcher} from './src/data/operationMatching';
+import {groupedCategories,isMatchable,hasExactOperationRule,mandateEvidence,matcherFrom,matchingCandidates,matcherApplicable,validCategory,type OperationMatcher} from './src/data/operationMatching';
 import {DEFAULT_WEATHER_THRESHOLDS,type WeatherThresholds} from './src/domain/budget';
 import {estimatePurchase} from './src/data/expenseEstimate';
 import {sections,operationList,historyStart, type Section,type OperationMode} from './src/design/operationList';
@@ -473,7 +474,7 @@ function MatchingPage({data,rows,day,prefs,save,saving,scope,part,presentation,p
  const {current,reviewIds}=presentation;
  const suggestions=useMemo(()=>part==='suggestions'?presentation.suggestions.filter(x=>allowed.has(x.example.accountId)):[],[part,presentation,allowed]);
  useEffect(()=>{setSuggestionLimit(12)},[scope]);
- const debits=useMemo(()=>choose&&!example&&!editing?operationList(current.transactions.filter(t=>allowed.has(t.accountId)&&isMatchable(current,t,true)),null,'all',query).filter(t=>t.amountCents<0):[],[choose,example,editing,current,allowed,query]);
+ const debits=useMemo(()=>choose&&!example&&!editing?operationList(current.transactions.filter(t=>allowed.has(t.accountId)&&isMatchable(current,t,true)&&!hasExactOperationRule(current,t,rules)),null,'all',query).filter(t=>t.amountCents<0):[],[choose,example,editing,current,allowed,query,rules]);
  const currentRow=rows.find(r=>r.account.id===(editing?.accountId??example?.accountId));
  const close=()=>{setExample(null);setEditing(null);setChoose(false)};
  const persist=async(next:OperationMatcher[])=>save(r=>saveBudgetPrefs(r,{operationMatchers:next}),'Règles automatiques actualisées.');
@@ -1102,10 +1103,11 @@ function Screen() {
   useEffect(()=>{
     mountedScreen.current=true;void initialize();
     const sub=AppState.addEventListener('change',state=>{if(state==='active'){if(lifecycle.current)void refresh();else if(!busy.current)void initialize();}});
+    const unsubscribe=subscribeBackgroundBudgetChanges(()=>{shareCandidate.current=null;latestShareSnapshot.current=null;refreshNeeded.current=true;if(mountedScreen.current&&AppState.currentState==='active'&&!busy.current&&lifecycle.current)void refresh();});
     // A session left open across midnight is updated, even without background/foreground.
     // No endless retry timer against an invalid handle or failed cold open.
     const timer=setInterval(()=>{if(lifecycle.current&&AppState.currentState==='active'&&(refreshNeeded.current||lastCalendarDay.current!==today())&&!busy.current)void refresh();},15000);
-    return ()=>{mountedScreen.current=false;sub.remove();clearInterval(timer);};
+    return ()=>{mountedScreen.current=false;sub.remove();unsubscribe();clearInterval(timer);};
   },[]);
   const projection=useMemo(()=>data?createBudgetProjection(data,day,{excludeUnavailable:true,schedule:prefs.paydaySchedule}):null,[data,day,prefs.paydaySchedule]);
   const complete=!projection?.unavailableAccountIds.size;
@@ -1153,9 +1155,9 @@ function Screen() {
     }finally{endLocal();}
   };
   const save:Save=(fn,message)=>saveLocal(fn,message);
-  const publishRichAccount=async(scope:RichScope,service:DirectService,accounts:string,automatic:boolean)=>{
-   if(!lifecycle.current||busy.current||pullInFlight.current||autoFlight.current||bankWorking)throw Error('Actualisation en cours.');
-   beginLocal();closeFeedback();try{return await publishChatGptRich(await lifecycle.current.refresh(),scope,service,accounts,automatic);}catch(e){if(isNativeDatabaseFailure(e)){lastStorageIssue(e,'refresh');throw Error(OPEN_STORAGE_MESSAGE);}throw e;}finally{endLocal();}
+  const publishRichAccount=async(scope:RichScope,service:DirectService,accounts:string,automatic:boolean,background:boolean)=>{
+   const lane=lifecycle.current;if(!lane||busy.current||pullInFlight.current||autoFlight.current||bankWorking)throw Error('Actualisation en cours.');
+   beginLocal();closeFeedback();try{return await lane.refreshAndAccess(async fresh=>{if(lifecycle.current!==lane||fresh.day!==today())throw Error('Nouvelle journée : actualise Alfred puis réessaie.');return publishChatGptRich(fresh,scope,service,accounts,automatic,background);});}catch(e){if(isNativeDatabaseFailure(e)){lastStorageIssue(e,'refresh');throw Error(OPEN_STORAGE_MESSAGE);}throw e;}finally{endLocal();}
   };
   const applyRichChange=async(scope:RichScope,cmd:RequestedCommand,service:DirectService,batchCapable:boolean,selection:readonly string[]=[],publication?:RichPublicationDetails)=>saveLocal(async r=>{
    const fresh={data:await r.loadAll(),prefs:budgetPrefs(await r.getPreferencesJson()),day:parisBudgetDay()};
@@ -1194,7 +1196,7 @@ function Screen() {
       {section==='automatic-rules'&&data&&projection&&matching&&<><AccountCard title="Classement automatique" {...accountProps} renderPage={id=><AutomaticMatching key={id} data={data} rows={rows} day={day} prefs={prefs} save={save} saving={saving} scope={id} presentation={matching} projection={projection}/>}/><AccountCard title="Déplacements internes" {...accountProps} renderPage={id=><List>{rows.filter(r=>r.account.id===id).map(row=><BankRules key={row.account.id} row={row} data={data} day={day} save={save} saving={saving}/>)}</List>}/></>}
       {section==='operations'&&shared&&<AccountCard title="Relevé" {...accountProps} renderPage={id=><List key={id}><BankReviewNotice data={shared.data} scope={id} save={save} saving={saving} openAccounts={()=>navigate('accounts',id)}/><History key={id} {...shared} rows={rows} prefs={prefs} scope={id}/></List>}/>}
       {section==='estimate'&&data&&budgetRows.length>0&&<AccountCard title="Estimer une dépense" rows={budgetRows} selected={estimateScope} sync={pageSync} onPick={chooseScope} renderPage={id=><ExpenseEstimator data={data} rows={budgetRows} day={day} accountId={id} saving={saving} goal={prefs.dailyGoalEuros} schedule={prefs.paydaySchedule} unit={id?accountRhythm(prefs,id):prefs.budgetRhythm} thresholds={prefs.weatherThresholds} operationRules={prefs.operationRules} projection={projection??undefined}/>}/>}
-      {section==='menu'&&([['Mon budget',[['operations','Opérations','history'],['automatic-rules','Règles automatiques','sync']]],['Outils',[['estimate','Estimer','abacus']]],['Organisation',[['budget-settings','Réglages du budget','wallet'],['weather-settings','Rythme et confort','calendar'],['accounts','Comptes','bank'],['chatgpt-connection','Connexion ChatGPT','shield'],['settings','Paramètres','settings']]]] as [string,[NavSection,string,IconName][]][]).map(([title,items])=><Card key={title}><CardTitle>{title}</CardTitle>{items.map(([id,label,icon])=><ListRow key={id} accessibilityRole="button" onPress={()=>navigate(id)}><Icon name={icon}/><Text style={[s.label,{flex:1}]}>{label}</Text><Text>›</Text></ListRow>)}</Card>)}
+      {section==='menu'&&([['Mon budget',[['operations','Opérations','statement'],['automatic-rules','Règles automatiques','sync']]],['Outils',[['estimate','Estimer','abacus']]],['Organisation',[['budget-settings','Réglages du budget','budgetPie'],['weather-settings','Rythme et confort','navBudget'],['accounts','Comptes','bank'],['chatgpt-connection','Connexion ChatGPT','chatGpt'],['settings','Paramètres','settings']]]] as [string,[NavSection,string,IconName][]][]).map(([title,items])=><Card key={title}><CardTitle>{title}</CardTitle>{items.map(([id,label,icon])=><ListRow key={id} accessibilityRole="button" onPress={()=>navigate(id)}><Icon name={icon}/><Text style={[s.label,{flex:1}]}>{label}</Text><Text>›</Text></ListRow>)}</Card>)}
       {section==='chatgpt-connection'&&snapshot&&<ChatGptConnector snapshot={snapshot} saving={saving||pullRefreshing||bankWorking||autoSharing} shareRevision={shareRevision} publishRich={publishRichAccount} applyChange={applyRichChange} afterReceipt={triggerShare} appLink={chatGptLink?.link} consumeAppLink={link=>setChatGptLink(p=>p?.link===link?null:p)}/>}
       {section==='settings'&&<><DisplaySettings profile={profile} saving={saving} save={save}/><ReminderSettingsPanel snapshot={snapshot} saving={saving} configure={configureReminderSettings}/><Text style={[s.muted,{textAlign:'center'}]}>Alfred {Constants.nativeAppVersion??Constants.expoConfig?.version??''}</Text></>}
       {section==='plans'&&data&&<AccountCard title="Revenus et dépenses prévus" {...accountProps} renderPage={id=>{const filtered=rows.filter(r=>r.account.id===id);return <List><PlannedFlows key={id} data={data} rows={filtered} day={day} save={save} saving={saving} prefs={prefs}/><LegacyPlans data={data} rows={filtered} save={save} saving={saving}/></List>;}}/>}

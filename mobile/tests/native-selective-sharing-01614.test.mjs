@@ -21,7 +21,7 @@ test('Native explicit family scope suspends automatic sharing and validates each
  assert.match(edit,/!sameScope\(next,shareScope\(target\)\)[\s\S]*putString\(scopeKey\(target\),next.toString\(\)\)\.putBoolean\(autoKey\(target\),false\)/);
  assert.match(grant,/sameScope\(shareScope\(t\),data.optJSONObject\("auto_scope"\)\)/);
  assert.match(auto,/!sameScope\(data.optJSONObject\("auto_scope"\),snapshot.getJSONObject\("scope"\)\)\)\{\s*setSharingState\(target,"review",true\);promise.resolve\(false\);return;/);
- assert.ok(auto.indexOf('sameScope(data.optJSONObject("auto_scope")')<auto.indexOf('publishRichContent(data,document,proof,true)'));
+ assert.ok(auto.indexOf('sameScope(data.optJSONObject("auto_scope")')<auto.indexOf('publishRichContent(data,document,proof,true,backgroundRun,consentVersion)'));
  assert.match(manual,/requested=checkedScope\(new JSONObject\(document\).getJSONObject\("scope"\)\)/);
  assert.match(manual,/!sameScope\(requested,shareScope\(target\)\)/);
  assert.match(manual,/data.put\("auto_scope",requested\).put\("auto_accounts",localDigest\(accounts\)\)/);

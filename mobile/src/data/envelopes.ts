@@ -29,7 +29,7 @@ function validateEnvelopeForm(form:EnvelopeForm){
   if(form.icon!==undefined&&!validSymbol(form.icon)||form.color!==undefined&&!validColor(form.color))throw Error('Apparence de la pochette invalide.');
 }
 /** Common form interpretation for the persisted mutation and the local preview. */
-function prepareEnvelope(d:AlfredData,accountId:string,form:EnvelopeForm,day:string,isNew:boolean,schedule?:PaydaySchedule){
+export function prepareEnvelope(d:AlfredData,accountId:string,form:EnvelopeForm,day:string,isNew:boolean,schedule?:PaydaySchedule){
   validateEnvelopeForm(form);
   const project=createBudgetProjection(d,day,{schedule}),view=reservationView(d,accountId,day,schedule,project),old=view.pockets.find(p=>p.id===form.id);
   if(!isNew&&!old)throw Error('Pochette introuvable sur ce compte.');

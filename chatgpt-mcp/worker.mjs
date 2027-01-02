@@ -3,7 +3,7 @@ import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import { ListToolsRequestSchema, CallToolRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { tools } from './relay/contracts/worker/index.js';
-import { batchTool, proposalToolName, MAX_MCP_BODY, BatchProposalError } from './relay/contracts/worker/rich.js';
+import { batchTool, proposalToolName, MAX_MCP_BODY, BatchProposalError, ScheduleProposalError } from './relay/contracts/worker/rich.js';
 import { bodyJSON, json, callTool, purgeData, keyOK } from './core.mjs';
 import {relayRequest} from './relay/worker.mjs';
 export {EncryptedRelay} from './relay/worker.mjs';
@@ -149,13 +149,13 @@ const apiHandler={async fetch(req,env,ctx){
   if(Array.isArray(parsed))return json({message:'Lot MCP non pris en charge.'},400);
   if(parsed?.method==='tools/call'&&proposalToolName(parsed.params?.name)&&!auth.scope.includes(PROPOSE))return insufficientScope(auth,[READ,PROPOSE]);
  }
- const s=new Server({name:'alfred',version:'0.16.14'},{capabilities:{tools:{}}});
+ const s=new Server({name:'alfred',version:'0.16.16'},{capabilities:{tools:{}}});
  s.setRequestHandler(ListToolsRequestSchema,async()=>({tools:activeTools.map(t=>{const securitySchemes=[{type:'oauth2',scopes:proposalToolName(t.name)?[READ,PROPOSE]:[READ]}];return {...t,securitySchemes,_meta:{securitySchemes}};})}));
  s.setRequestHandler(CallToolRequestSchema,async request=>{
   if(!activeTools.some(x=>x.name===request.params.name))return {content:[{type:'text',text:'Outil non autorisé.'}],isError:true};
   if(proposalToolName(request.params.name)&&!auth.scope.includes(PROPOSE))return {content:[{type:'text',text:'Permission de proposition requise.'}],isError:true};
   try{const data=await callTool(env,current,request.params.name,request.params.arguments??{});if(!await ownerPropsValid(env,p)||!await activeRedirectClient(env,auth.clientId))throw Error('Autorisation révoquée.');return {content:[{type:'text',text:JSON.stringify(data)}],structuredContent:data,isError:false};}
-  catch(e){return {content:[{type:'text',text:e instanceof BatchProposalError?e.message:'Instantané absent, obsolète, association inactive ou paramètres invalides. Vérifie Alfred Android et republie si nécessaire.'}],isError:true};}
+  catch(e){return {content:[{type:'text',text:e instanceof BatchProposalError||e instanceof ScheduleProposalError?e.message:'Instantané absent, obsolète, association inactive ou paramètres invalides. Vérifie Alfred Android et republie si nécessaire.'}],isError:true};}
  });
  const transport=new WebStandardStreamableHTTPServerTransport({enableJsonResponse:true});
  await s.connect(transport);

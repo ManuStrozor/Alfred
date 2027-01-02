@@ -1,6 +1,6 @@
 # Rappels locaux des échéances (Android)
 
-Dans Menu → Paramètres → Notifications → Échéances des pochettes, activer les rappels et choisir 1, 3 (par défaut) ou 7 jours d'avance. L'autorisation Android de publier des notifications est demandée uniquement à l'activation. Aucun accès aux notifications bancaires n'est demandé. Un refus ne déclenche aucun rappel. Les réglages de notification restent distincts des préférences du budget et du partage ChatGPT.
+Dans Menu → Paramètres → Notifications → Échéances des pochettes, activer les rappels et choisir 1, 3 (par défaut) ou 7 jours d'avance. L'autorisation Android de publier des notifications est demandée uniquement à l'activation. Ce réglage de rappel ne demande aucun accès aux notifications bancaires : la synchronisation sur notification est une permission distincte, facultative (voir [banques](banques.md)). Un refus ne déclenche aucun rappel. Les réglages de notification restent distincts des préférences du budget et du partage ChatGPT.
 
 ## Contrat et limites
 
@@ -12,3 +12,6 @@ Dans Menu → Paramètres → Notifications → Échéances des pochettes, activ
 - La désactivation annule le réveil et uniquement les notifications de rappel Alfred. Une révocation des notifications Android suspend leur émission ; ouvrir Alfred après réautorisation rétablit la planification.
 
 Tests : `mobile/tests/pocket-reminders-0164.test.mjs` (projection, règles de confidentialité, cycle des réglages et contrats) ; `mobile/native/reminders/DueReminderClockTest.java` (jours civils, DST, déduplication d'identité). La génération native a été vérifiée localement ; le workflow de compilation contrôle également les sources et le manifeste. L'autorisation réelle, la réception différée sur appareil et le retour par appui restent à valider sur téléphone.
+
+### Icône de notification 0.16.16
+La petite icône système des rappels publics et privés reprend la silhouette de l’original Alfred, monochrome avec canal alpha, dans `native/reminders/drawable/alfred_reminder_icon.png`. Le système applique sa teinte ; aucun changement de texte, horaire, permission ou confidentialité des rappels.

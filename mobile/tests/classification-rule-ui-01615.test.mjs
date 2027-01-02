@@ -68,3 +68,15 @@ test('editing a rule and choosing an old history example never implicitly classi
  const old=tx('historique',{date:'2026-12-31'}),state={...data,transactions:[old,...data.transactions],bankHistoryOnlyIds:['historique']};
  const history=harness('MatcherEditor',{data:state,example:old});assert.ok(history.find('FormPanel','Nouvelle règle automatique'));assert.ok(!history.find('Toggle','Classer aussi cette opération'));await history.press('Button','Enregistrer la règle');assert.equal(history.calls[0][2],false);
 });
+test('rule creation excludes an exact condition on the same account even if disabled, but never a mere uncertain mandate match',async()=>{
+ const state={...data,transactions:[...data.transactions,tx('mandate-confirmed',{label:'Mandat confirmé'}),tx('mandate-unproven',{label:'Mandat confirmé'}),tx('mandate-different',{label:'Mandat confirmé'}),tx('mandate-other',{accountId:B,label:'Mandat confirmé'})],bankMetadata:{
+  'mandate-confirmed':{mandate_evidence:'M'.repeat(43)},'mandate-different':{mandate_evidence:'N'.repeat(43)},'mandate-other':{mandate_evidence:'M'.repeat(43)}
+ }};
+ const rules=[{...matching.matcherFrom(state,state.transactions[0],'label',day,null),enabled:false},matching.matcherFrom(state,state.transactions.find(t=>t.id==='mandate-confirmed'),'mandate',day,null)];
+ const entry=harness('MatchingPage',{data:state,rows,part:'rules',scope:null,prefs:{...prefs,operationMatchers:rules},presentation:{current:operationData(state,day),reviewIds:[],suggestions:[]}});
+ await entry.press('Button','Créer une règle automatique');
+ const flatten=n=>Array.isArray(n)?n.flatMap(flatten):(!n||typeof n!=='object'?[]:[n,...flatten(n.children)]);
+ const picks=flatten(entry.tree()).filter(n=>n.type==='ListRow'&&state.transactions.some(t=>t.id===n.props.key)).map(n=>n.props.key);
+ assert.deepEqual(new Set(picks),new Set(['foreign','wrong','mandate-unproven','mandate-different','mandate-other']));
+ assert.equal(entry.calls.length,0);
+});

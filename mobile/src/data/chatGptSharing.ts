@@ -8,16 +8,16 @@ import {SHARE_FAMILIES,familyEnabled,validRichScope,type ShareFamily} from './sh
 import type {RichProjection} from './chatGptRich.ts';
 
 export type ShareStatus='off'|'ready'|'pending'|'error'|'review';
-export type ShareConfiguration={scope:RichScope;automatic:boolean;lastPublished:number|null;publishedScope:RichScope|null;status:ShareStatus};
+export type ShareConfiguration={scope:RichScope;automatic:boolean;background:boolean;lastPublished:number|null;publishedScope:RichScope|null;status:ShareStatus};
 export function validScope(value:unknown):value is RichScope{
  return validRichScope(value);
 }
-export const initialShareConfiguration:ShareConfiguration={scope:defaultRichScope,automatic:false,lastPublished:null,publishedScope:null,status:'off'};
+export const initialShareConfiguration:ShareConfiguration={scope:defaultRichScope,automatic:false,background:false,lastPublished:null,publishedScope:null,status:'off'};
 export function parseShareConfiguration(json:unknown):ShareConfiguration{
  if(typeof json!=='string')throw Error('Paramètres du partage indisponibles.');
  const r=JSON.parse(json) as ShareConfiguration;
- if(!validScope(r.scope)||typeof r.automatic!=='boolean'||!['off','ready','pending','error','review'].includes(r.status)||r.lastPublished!==null&&(!Number.isSafeInteger(r.lastPublished)||r.lastPublished<=0)||r.publishedScope!==null&&!validScope(r.publishedScope))throw Error('Paramètres du partage indisponibles.');
- return r;
+ if(!validScope(r.scope)||typeof r.automatic!=='boolean'||r.background!==undefined&&typeof r.background!=='boolean'||r.background===true&&!r.automatic||!['off','ready','pending','error','review'].includes(r.status)||r.lastPublished!==null&&(!Number.isSafeInteger(r.lastPublished)||r.lastPublished<=0)||r.publishedScope!==null&&!validScope(r.publishedScope))throw Error('Paramètres du partage indisponibles.');
+ return {...r,background:r.background===true};
 }
 export function sameScope(a:RichScope,b:RichScope){return a.historique===b.historique&&a.libelles===b.libelles&&a.epargne===b.epargne&&JSON.stringify(a.familles)===JSON.stringify(b.familles);}
 export type SharingFamilyCounts=Record<ShareFamily,{transmitted:number;total:number}>;
@@ -57,26 +57,27 @@ export function sharingHistory(snapshot:LocalSnapshot,scope:RichScope){
 }
 
 /** One auto event, only from a successfully read local snapshot and while
- * the Android app is active. The native queue rechecks opt-in/service,
+ * the Android app is active or an explicit background grant is present. The native queue rechecks opt-in/service,
  * scope and account identity, plus the relay's atomic pending-command guard.
  * No retry loop, no network on an opted-out or legacy association. */
 export type AutoShareTransport={
  connectionStatus:()=>Promise<string>;
  sharingConfiguration:(service:'mcp')=>Promise<string>;
- publishAutomatic:(json:string,proof:string,accountIds:string,service:'mcp')=>Promise<boolean>;
+ publishAutomatic:(json:string,proof:string,accountIds:string,service:'mcp',background:boolean)=>Promise<boolean>;
  pauseAutomaticSharing:(service:'mcp',review:boolean)=>Promise<boolean>;
 };
-export async function publishAutomaticSharing(snapshot:LocalSnapshot,transport:AutoShareTransport,now:Date,publication:RichPublicationDetails=legacyPublication){
+export async function publishAutomaticSharing(snapshot:LocalSnapshot,transport:AutoShareTransport,now:Date,publication:RichPublicationDetails=legacyPublication,background=false,canSend:()=>Promise<boolean>=async()=>true){
  const current=JSON.parse(await transport.connectionStatus()) as {service:unknown;association:unknown;pending:unknown};
  if(current.service!=='mcp'||current.association!=='active'||current.pending!==false)return false;
  const config=parseShareConfiguration(await transport.sharingConfiguration('mcp'));
- if(!config.automatic)return false;
+ if(!config.automatic||background&&!config.background)return false;
  // A selective grant can never silently reuse a different or legacy approval.
  // Native persistence makes the same check atomically before any network call.
  if((config.scope.familles!==undefined||config.publishedScope!==null)&&(!config.publishedScope||!sameScope(config.scope,config.publishedScope))){await transport.pauseAutomaticSharing('mcp',true);return false;}
  if(stableUi(snapshot.prefs).hideAmounts){await transport.pauseAutomaticSharing('mcp',true);return false;}
  try{
   const p=richSnapshot(snapshot,config.scope,now,true,publication);
-  return await transport.publishAutomatic(p.json,p.proof,sharingAccountIdentity(snapshot,config.scope),'mcp');
+  if(!await canSend())return false;
+  return await transport.publishAutomatic(p.json,p.proof,sharingAccountIdentity(snapshot,config.scope),'mcp',background);
  }catch(e){try{await transport.pauseAutomaticSharing('mcp',false);}catch{}throw e;}
 }

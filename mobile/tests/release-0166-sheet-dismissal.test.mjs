@@ -15,6 +15,7 @@ const allowedLocks=new Map([
  ['JalonDeux.tsx',new Set(['!disabled','!saving','!locked'])],
  ['LiveBankPanel.tsx',new Set(['!disabled'])],
  ['src/design/AlertPanel.tsx',new Set(['!progress'])],
+ ['src/design/AutomaticBankSyncPanel.tsx',new Set(['!locked'])],
  ['src/design/ChatGptConnector.tsx',new Set(['!locked'])],
  ['src/design/CommitmentEditor.tsx',new Set(['!saving'])],
  ['src/design/DisplaySettingsPanel.tsx',new Set(['!locked'])],
@@ -69,6 +70,11 @@ test('all bottom sheets use the common dismissal contract, with reviewed transie
  assert.match(read('LiveBankPanel.tsx'),/const disabled=busy\|\|locked/);assert.match(read('LiveBankPanel.tsx'),/<BottomSheet title="Ajouter une banque"[^\n]*ownScroll><BankCatalogGrid/);
  assert.match(read('src/design/ChatGptConnector.tsx'),/locked=saving\|\|directBusy\|\|association==='lecture'/);
  for(const name of ['DisplaySettingsPanel','ReminderSettingsPanel'])assert.match(read(`src/design/${name}.tsx`),/locked=saving\|\|applying/);
+ const automatic=read('src/design/AutomaticBankSyncPanel.tsx');
+ assert.match(automatic,/const locked=saving\|\|busy,controlsLocked=locked\|\|pending/);
+ assert.match(automatic,/<BottomSheet title="Synchronisation automatique" close=\{\(\)=>\{if\(!locked\)edit\(false\);\}\} dismissible=\{!locked\}/);
+ assert.match(automatic,/finally\{applying.current=false;if\(mounted.current\)setBusy\(false\);\}/);
+ assert.match(automatic,/<Button label="Appliquer" disabled=\{controlsLocked\}/);
  assert.match(read('src/design/AlertPanel.tsx'),/progress=kind==='progress'/);
  assert.match(read('src/design/PocketOrderPanel.tsx'),/setActive\(id\)/);assert.match(read('src/design/PocketOrderPanel.tsx'),/setActive\(null\)/);
  // Explicit regression: the old panel was disabled permanently. This contract
