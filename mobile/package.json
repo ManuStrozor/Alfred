@@ -30,5 +30,5 @@
     "test": "node --test tests/*.test.ts tests/*.test.mjs",
     "typecheck": "tsc --noEmit"
   },
-  "version": "0.16.7"
+  "version": "0.16.8"
 }

@@ -1,5 +1,6 @@
 import React,{useEffect,useMemo,useRef,useState} from 'react';
-import {NativeModules,Platform} from 'react-native';
+import {Linking,NativeModules,Platform} from 'react-native';
+import {CHATGPT_CONNECT_URL,CHATGPT_CALLBACK,CHATGPT_CLIENT,chatGptContinueUrl,chatGptAppFlow,type ChatGptAppLink} from '../data/chatGptAppLinks';
 import {parisBudgetDay,type LocalSnapshot} from '../data/localRefresh';
 import {richSnapshot,sharingAccountIdentity,previewChange,previewBatch,isBatch,legacyPublication,validSharedReminderState,type RichPublicationDetails,type RichScope,type RequestedChange,type RequestedBatch,type RequestedCommand} from '../data/chatGptRich';
 import {initialShareConfiguration,parseShareConfiguration,publishAutomaticSharing,sharingHistory,sameScope,type ShareConfiguration} from '../data/chatGptSharing';
@@ -58,16 +59,18 @@ export async function validateChatGptBatch(snapshot:LocalSnapshot,scope:RichScop
 type Association='lecture'|'absente'|'active'|'expirée'|'révoquée'|'indisponible';
 type Panel='scope'|'disconnect'|'enroll'|'authorize'|'reset-owner-pair'|'finish-revoked';
 type Review={scope:RichScope;accountIdentity:string;accountNames:string[];from:string|null;to:string|null;accounts:number;pockets:number;operations:number;total:number;cycles:number;moves:number;moveTotal:number};
-type ConnectorProps={snapshot:LocalSnapshot;saving:boolean;shareRevision:number;publishRich:(scope:RichScope,service:DirectService,accounts:string,automatic:boolean)=>Promise<number>;applyChange:(scope:RichScope,cmd:RequestedCommand,service:DirectService,batchCapable:boolean,selection?:readonly string[],publication?:RichPublicationDetails)=>Promise<boolean>;afterReceipt:()=>void};
+type ConnectorProps={snapshot:LocalSnapshot;saving:boolean;shareRevision:number;publishRich:(scope:RichScope,service:DirectService,accounts:string,automatic:boolean)=>Promise<number>;applyChange:(scope:RichScope,cmd:RequestedCommand,service:DirectService,batchCapable:boolean,selection?:readonly string[],publication?:RichPublicationDetails)=>Promise<boolean>;afterReceipt:()=>void;appLink?:ChatGptAppLink;consumeAppLink?:(link:ChatGptAppLink)=>void};
 type Candidate={scope:RichScope;command:RequestedCommand;title:string;batchCapable:boolean;publication:RichPublicationDetails;before?:string;after?:string;rows?:{target:string;before:string;after:string}[]};
 const BATCH_PAGE=12;
 const associationLabel:Record<Association,string>={lecture:'Vérification de la connexion…',absente:'Non connecté',active:'Connecté sur cet appareil',expirée:'Association expirée',révoquée:'Accès ChatGPT révoqué',indisponible:'Connexion indisponible'};
 
-export function ChatGptConnector({snapshot,saving,shareRevision,publishRich,applyChange,afterReceipt}:ConnectorProps){
+export function ChatGptConnector({snapshot,saving,shareRevision,publishRich,applyChange,afterReceipt,appLink,consumeAppLink}:ConnectorProps){
  const [config,setConfig]=useState<ShareConfiguration>(initialShareConfiguration),[configLoaded,setConfigLoaded]=useState(false),scope=config.scope;
  const [owner,setOwner]=useState<OwnerStatus|null>(null),[ownerError,setOwnerError]=useState(false),[ownerReview,setOwnerReview]=useState<OwnerReview|null>(null),[allowProposals,setAllowProposals]=useState(false),[enrollment,setEnrollment]=useState<Enrollment|null>(null),[manualEnrollment,setManualEnrollment]=useState(false),[retired,setRetired]=useState<RetiredAudit|null>(null);
  const [richReview,setRichReview]=useState<Review|null>(null),[candidate,setCandidate]=useState<Candidate|null>(null),[selection,setSelection]=useState<string[]>([]),[batchPage,setBatchPage]=useState(0);
  const [association,setAssociation]=useState<Association>('lecture'),[code,setCode]=useState(''),[panel,setPanel]=useState<Panel|null>(null),[directBusy,setDirectBusy]=useState(false),[message,setMessage]=useState('');
+ const [authorizationDetails,setAuthorizationDetails]=useState(false);
+ const automaticReview=useRef<Extract<ChatGptAppLink,{kind:'authorize'}>|null>(null);
  const [pendingReceipts,setPendingReceipts]=useState(false),[legacyJournal,setLegacyJournal]=useState(false);
  const inFlight=useRef(false),statusEpoch=useRef(0),reviewRef=useRef<Review|null>(null),ownerReviewRef=useRef<OwnerReview|null>(null),candidateRef=useRef<typeof candidate>(null),selectionRef=useRef<string[]>([]);
  reviewRef.current=richReview;ownerReviewRef.current=ownerReview;candidateRef.current=candidate;
@@ -93,11 +96,12 @@ export function ChatGptConnector({snapshot,saving,shareRevision,publishRich,appl
    if(epoch!==statusEpoch.current)return;
    setLegacyJournal(response.legacyJournal===true);setAssociation(response.association as Association);setPendingReceipts(response.pending);setConfig(nextConfig??initialShareConfiguration);setConfigLoaded(nextConfig!==null);setRetired(response.association==='révoquée'?response.retired??null:null);
    if(checkOwner){setOwner(state);setOwnerError(failed);}
+   return {local:response.association as Association,owner:state};
   }catch{if(epoch===statusEpoch.current){setAssociation('indisponible');setConfigLoaded(false);}}
  };
  useEffect(()=>{if(!inFlight.current)void currentAssociation(association==='lecture')},[shareRevision]);
  const clearRichReview=()=>{reviewRef.current=null;setRichReview(null);};
- const clearOwnerReview=()=>{ownerReviewRef.current=null;setOwnerReview(null);};
+ const clearOwnerReview=()=>{ownerReviewRef.current=null;setOwnerReview(null);automaticReview.current=null;setAuthorizationDetails(false);chatGptAppFlow.clear();};
  const selectTargets=(next:string[])=>{selectionRef.current=next;setSelection(next);};
  const clearCandidate=()=>{candidateRef.current=null;setCandidate(null);selectTargets([]);setBatchPage(0);};
  useEffect(()=>{if(masked){clearRichReview();clearCandidate();}},[masked]);
@@ -138,22 +142,62 @@ export function ChatGptConnector({snapshot,saving,shareRevision,publishRich,appl
   catch(e){setMessage(e instanceof Error?e.message:'Inscription impossible.');}
   finally{finish();}
  };
- const inspect=async()=>{
-  if(!direct||!/^[A-Za-z0-9_-]{22}$/.test(code.trim())||!start())return;
-  const transient=code.trim();setCode('');setPanel(null);
+ const beginChatGpt=async()=>{
+  if(!direct||!owner?.registered||!start())return;
+  chatGptAppFlow.begin();
+  try{await Linking.openURL(CHATGPT_CONNECT_URL);}
+  catch{chatGptAppFlow.clear();setMessage('Impossible d’ouvrir ChatGPT. Utilise Autre méthode.');}
+  finally{finish();}
+ };
+ const inspect=async(link?:Extract<ChatGptAppLink,{kind:'authorize'}>)=>{
+  if(!direct||!link&&!/^[A-Za-z0-9_-]{22}$/.test(code.trim())||!start())return;
+  const transient=link?.code??code.trim();setCode('');setPanel(null);setAuthorizationDetails(!link);
   try{const review=JSON.parse(await direct.inspectOwnerAuthorization(transient,service)) as OwnerReview;
    if(review.code!==transient||!Array.isArray(review.scope)||!review.scope.includes('alfred:read')||review.scope.some(x=>x!=='alfred:read'&&x!=='alfred:propose')||!Number.isFinite(Date.parse(review.expiresAt))||Date.parse(review.expiresAt)<=Date.now()||typeof review.clientName!=='string'||typeof review.redirectUri!=='string')throw Error('Demande d’autorisation invalide.');
-   setAllowProposals(false);setOwnerReview(review);
-  }catch(e){setMessage(e instanceof Error?e.message:'Autorisation indisponible.');}
+   if(link&&(review.clientName!==CHATGPT_CLIENT||review.redirectUri!==CHATGPT_CALLBACK))throw Error('Demande d’autorisation invalide.');
+   automaticReview.current=link??null;setAllowProposals(false);setOwnerReview(review);
+  }catch{automaticReview.current=null;chatGptAppFlow.clear();setMessage('Autorisation indisponible. Recommence ou utilise Autre méthode.');}
   finally{finish();}
  };
  const decideOwner=async(approve:boolean)=>{
   if(!direct||!ownerReview||Date.parse(ownerReview.expiresAt)<=Date.now()||!start())return;
-  if(ownerReviewRef.current!==ownerReview){finish();return;}const review=ownerReview;clearOwnerReview();
-  try{await direct.decideOwnerAuthorization(review.code,approve,approve&&review.scope.includes('alfred:propose')&&allowProposals,service);await currentAssociation();setMessage(approve?'Autorisation accordée sur le téléphone. Retourne dans ChatGPT et clique sur Continuer, puis vérifie la connexion ici.':'Autorisation refusée.');}
-  catch(e){setMessage(e instanceof Error?e.message:'Autorisation impossible.');}
+  if(ownerReviewRef.current!==ownerReview){finish();return;}const review=ownerReview,link=automaticReview.current;
+  ownerReviewRef.current=null;setOwnerReview(null);automaticReview.current=null;setAuthorizationDetails(false);
+  try{
+   if(!await direct.decideOwnerAuthorization(review.code,approve,approve&&review.scope.includes('alfred:propose')&&allowProposals,service))throw Error();
+   if(link){
+    if(approve&&!chatGptAppFlow.approve())throw Error();
+    if(!approve)chatGptAppFlow.clear();
+    await Linking.openURL(chatGptContinueUrl(link));
+    setMessage(approve?'Finalisation de la connexion…':'Autorisation refusée.');
+   }else{
+    chatGptAppFlow.clear();await currentAssociation();setMessage(approve?'Autorisation accordée sur le téléphone. Retourne dans ChatGPT et clique sur Continuer, puis vérifie la connexion ici.':'Autorisation refusée.');
+   }
+  }catch{chatGptAppFlow.clear();setMessage('Autorisation impossible. Recommence ou utilise Autre méthode.');}
   finally{finish();}
  };
+ const completeAppLink=async()=>{
+  if(!direct||!start())return;
+  const localCompletion=chatGptAppFlow.completed();
+  try{
+   let verified=await currentAssociation();
+   if(localCompletion==='approved'&&verified?.owner?.registered&&verified.owner.authorized&&verified.owner.association==='absente'&&verified.local==='absente'){
+    if(!await direct.pairOwner(service))throw Error();
+    verified=await currentAssociation();
+   }
+   if(localCompletion&&verified?.owner?.registered&&verified.owner.authorized&&verified.owner.association==='active'&&verified.local==='active')setMessage('ChatGPT connecté.');
+   else setMessage('Connexion non confirmée. Vérifie la connexion ou utilise Autre méthode.');
+  }catch{setMessage('Connexion non confirmée. Réessaye depuis Alfred.');}
+  finally{finish();}
+ };
+ useEffect(()=>{
+  if(!appLink||locked||inFlight.current||ownerReview||richReview||candidate||panel)return;
+  consumeAppLink?.(appLink);
+  if(appLink.kind==='authorize'){
+   if(!owner?.registered||!chatGptAppFlow.claim()){setMessage('Demande non initiée dans Alfred. Recommence la connexion ou utilise Autre méthode.');return;}
+   void inspect(appLink);
+  }else void completeAppLink();
+ },[appLink,locked,owner,ownerReview,richReview,candidate,panel]);
  const ownerPair=async()=>{
   if(!direct||!owner?.authorized||owner.association!=='absente'||association!=='absente'||!start())return;
   try{await direct.pairOwner(service);await currentAssociation();setMessage('Alfred est associé. Aucun partage effectué.');}
@@ -210,7 +254,7 @@ export function ChatGptConnector({snapshot,saving,shareRevision,publishRich,appl
   finally{await currentAssociation();finish()}
  };
  const disconnect=async()=>{
-  if(!direct||!start())return;setPanel(null);
+  if(!direct||!start())return;setPanel(null);chatGptAppFlow.clear();
   try{
    const outcome=JSON.parse(await direct.disconnectMcp(service)) as RetiredAudit&{accessRevoked:boolean;localRetained:boolean};
    if(outcome.accessRevoked!==true||typeof outcome.relayRevoked!=='boolean'||typeof outcome.localRetained!=='boolean')throw Error('Réponse de révocation invalide.');
@@ -228,7 +272,8 @@ export function ChatGptConnector({snapshot,saving,shareRevision,publishRich,appl
  const closePanel=()=>{setCode('');setPanel(null)};
  return <>
  <Card>
-  <Text accessibilityRole="header" accessibilityLiveRegion="polite" style={{textAlign:'center',fontSize:21,fontWeight:'700'}}>{associationLabel[association]}</Text>
+  <Text accessibilityRole="header" accessibilityLiveRegion="polite" style={{textAlign:'center',fontSize:21,fontWeight:'700'}}>{association==='active'&&message==='ChatGPT connecté.'?'ChatGPT connecté':associationLabel[association]}</Text>
+  {association==='active'&&message==='ChatGPT connecté.'&&<Text accessibilityLabel="Connexion confirmée" style={{alignSelf:'center',textAlign:'center',color:'#34d399',fontSize:34,fontWeight:'700',backgroundColor:'#222238',borderRadius:32,width:64,height:64,textAlignVertical:'center'}}>✓</Text>}
   {legacyJournal&&<Text accessibilityRole="alert">Une ancienne association est conservée localement pour vérification de son journal. Elle ne peut plus être utilisée pour partager ou traiter une demande.</Text>}
   {association==='active'?<>
    <Text>{config.automatic?'Actualisation automatique activée lorsque Alfred est ouvert, après une lecture locale réussie.':'La publication nécessite ton accord.'} Toute modification attend ta validation sur cet appareil.</Text>
@@ -243,22 +288,22 @@ export function ChatGptConnector({snapshot,saving,shareRevision,publishRich,appl
    <Button label="Actualiser les données partagées" disabled={locked||masked||!configLoaded||!ownerReady} onPress={()=>{void reviewRich()}}/>
    <Button label="Demandes à valider" secondary disabled={locked||masked||!ownerReady} onPress={()=>{void readCommands()}}/>
    <Link label="Paramètres du partage" disabled={locked||!configLoaded} run={()=>setPanel('scope')}/>
-   {owner?.registered&&owner.association==='active'&&<Link label="Autoriser à nouveau ChatGPT" disabled={locked} run={()=>{setCode('');setPanel('authorize')}}/>}
+   {owner?.registered&&owner.association==='active'&&<><Link label="Autoriser à nouveau ChatGPT" disabled={locked} run={()=>{void beginChatGpt()}}/><Link label="Autre méthode" disabled={locked} run={()=>{chatGptAppFlow.clear();setCode('');setPanel('authorize')}}/></>}
    <Link label="Vérifier la connexion" disabled={locked} run={()=>{void retryStatus()}}/>
    <Link label="Déconnecter" disabled={locked} run={()=>setPanel('disconnect')}/>
   </>:association==='absente'?<>
-   <Text>Connexion ChatGPT par validation sur ce téléphone. Aucune donnée n’est partagée sans ton accord.</Text>
+   <Text>Connecte ChatGPT pour analyser les données que tu choisis de partager.</Text>
     {owner?.registered===false&&<Button label="Enregistrer ce téléphone" disabled={locked} onPress={()=>{setCode('');setEnrollment(null);setManualEnrollment(false);setPanel('enroll')}}/>}
     {owner?.registered&&<>
-     <Text>{owner.authorized?'Autorisation ChatGPT accordée.':'Téléphone propriétaire enregistré. Lance la connexion du plugin dans ChatGPT.'}</Text>
-     <Button label="Saisir un code ChatGPT" disabled={locked} onPress={()=>{setCode('');setPanel('authorize')}}/>
+     {owner.authorized&&<Text>Autorisation ChatGPT accordée.</Text>}
+     <Button label="Connecter ChatGPT" disabled={locked} onPress={()=>{void beginChatGpt()}}/><Link label="Autre méthode" disabled={locked} run={()=>{chatGptAppFlow.clear();setCode('');setPanel('authorize')}}/>
      {owner.authorized&&owner.association==='absente'&&<Button label="Associer Alfred" disabled={locked} onPress={()=>{void ownerPair()}}/>}
      {owner.association!=='absente'&&<Link label="Retirer l’association inachevée" disabled={locked} run={()=>setPanel('reset-owner-pair')}/>}
-     <Link label="Déconnecter" disabled={locked} run={()=>setPanel('disconnect')}/>
+     {(owner.authorized||owner.association!=='absente')&&<Link label="Déconnecter" disabled={locked} run={()=>setPanel('disconnect')}/>}
     </>}
     {ownerError&&<Text accessibilityRole="alert">Impossible de vérifier l’appareil propriétaire. Réessaye, ou saisis un nouveau code d’inscription si le propriétaire l’a renouvelé.</Text>}
 
-    <Button label="Vérifier la connexion" secondary disabled={locked} onPress={()=>{void retryStatus()}}/>
+    <Link label="Vérifier la connexion" disabled={locked} run={()=>{void retryStatus()}}/>
   </>:association==='expirée'?<>
    <Text>Retire cette association avant de reconnecter Alfred. Aucun nouvel ordre ni partage n’est possible.</Text>
    {pendingReceipts&&<Button label="Vérifier les demandes" secondary disabled={locked||masked} onPress={()=>{void readCommands()}}/>}
@@ -328,11 +373,12 @@ export function ChatGptConnector({snapshot,saving,shareRevision,publishRich,appl
   <TextInput accessibilityLabel="Code ChatGPT" placeholder="Coller le code" value={code} onChangeText={setCode} secureTextEntry autoCorrect={false} autoComplete="off" importantForAutofill="no" autoCapitalize="none" maxLength={22} editable={!locked}/>
   <Button label="Vérifier le code" disabled={locked||!/^[A-Za-z0-9_-]{22}$/.test(code.trim())} onPress={()=>{void inspect()}}/>
  </BottomSheet>}
- {ownerReview&&<BottomSheet title="Confirmer l’accès ChatGPT" close={clearOwnerReview} dismissible={!locked}>
-  <Text>Client : {ownerReview.clientName} · Destination : {ownerReview.redirectUri}</Text>
+ {ownerReview&&<BottomSheet title="Autoriser ChatGPT" close={clearOwnerReview} dismissible={!locked}>
   <Text>Lecture du dernier instantané publié uniquement. Aucun accès bancaire ni modification directe.</Text>
   {ownerReview.scope.includes('alfred:propose')&&<Selector label="Propositions de modification" value={allowProposals?'yes':'no'} set={v=>setAllowProposals(v==='yes')} choices={[{value:'no',label:'Refuser'},{value:'yes',label:'Autoriser (validation dans Alfred)'}]} disabled={locked}/>}
   <Text>Autorisation valable pour cette demande jusqu’à {new Date(ownerReview.expiresAt).toLocaleTimeString('fr-FR',{timeZone:'Europe/Paris'})}. Confirme uniquement si tu as demandé cette connexion.</Text>
+  <Link label="Détails de l’autorisation" run={()=>setAuthorizationDetails(v=>!v)}/>
+  {authorizationDetails&&<Text>Client : {ownerReview.clientName} · Destination : {ownerReview.redirectUri}</Text>}
   <Button label="Autoriser" disabled={locked} onPress={()=>{void decideOwner(true)}}/>
   <Button label="Refuser" destructive disabled={locked} onPress={()=>{void decideOwner(false)}}/>
  </BottomSheet>}

@@ -7,6 +7,7 @@ import {publishDonutWidget,invalidateDonutWidget,readWidgetAccount} from './src/
 import {publishPocketReminders,invalidatePocketReminders,readReminderTarget,configureReminders} from './src/design/ReminderBridge';
 import {reminderTargetExists,type ReminderTarget,type ReminderLead} from './src/design/pocketReminders';
 import {ReminderSettingsPanel} from './src/design/ReminderSettingsPanel';
+import {parseChatGptAppLink,type ChatGptAppLink} from './src/data/chatGptAppLinks';
 import {ChatGptConnector,publishChatGptRich,autoShareChatGpt,validateChatGptCommand,validateChatGptBatch,type DirectService} from './src/design/ChatGptConnector';
 import {PaginatedCard} from './src/design/PaginatedCard';
 import {createCarouselSync,type CarouselSync} from './src/design/carouselSync';
@@ -957,6 +958,19 @@ function Screen() {
   useEffect(()=>{let mounted=true;const open=(url:string|null)=>{if(!url||!/^alfred-prive:\/\/widget\/budget\/[1-9]\d{0,9}$/.test(url))return;void readWidgetAccount(url).then(account=>{if(mounted)setWidgetRoute({account});});};const link=Linking.addEventListener('url',e=>open(e.url));void Linking.getInitialURL().then(open).catch(()=>{});return()=>{mounted=false;link.remove();};},[]);
   const [reminderRoute,setReminderRoute]=useState<ReminderTarget|null>(null),[reminderEditor,setReminderEditor]=useState<ReminderTarget|null>(null);
   useEffect(()=>{let mounted=true;const open=(url:string|null)=>{void readReminderTarget(url).then(target=>{if(mounted&&target)setReminderRoute(target);});};const link=Linking.addEventListener('url',e=>open(e.url));void Linking.getInitialURL().then(open).catch(()=>{});return()=>{mounted=false;link.remove();};},[]);
+  const [chatGptLink,setChatGptLink]=useState<{link:ChatGptAppLink;received:number}|null>(null);
+  useEffect(()=>{
+    let mounted=true,last:{link:ChatGptAppLink;received:number}|null=null;
+    const open=(url:string|null)=>{
+      const link=parseChatGptAppLink(url),received=Date.now();
+      if(!mounted||!link||last&&received-last.received<2000&&JSON.stringify(last.link)===JSON.stringify(link))return;
+      last={link,received};setChatGptLink(previous=>previous&&JSON.stringify(previous.link)===JSON.stringify(link)?previous:{link,received});
+      // Clear transient deduplication data shortly after delivery.
+      const current=last;setTimeout(()=>{if(last===current)last=null;},2000);
+    };
+    const sub=Linking.addEventListener('url',e=>open(e.url));void Linking.getInitialURL().then(open).catch(()=>{});
+    return()=>{mounted=false;sub.remove();};
+  },[]);
   const pageSync=useMemo(()=>createCarouselSync(),[section]),titleBackdrop=useMemo(createPageTitleBackdrop,[]);
   
   const scroll=useRef<ScrollView>(null);
@@ -978,6 +992,7 @@ function Screen() {
   const tabTo=(next:NavSection)=>showRoute({kind:'tab',section:next});
   const back=()=>showRoute({kind:'back'});
   useEffect(()=>{const sub=BackHandler.addEventListener('hardwareBackPress',()=>{if(keyboardOpen||route.current.section==='home'&&!stack.current.length)return false;back();return true});return ()=>sub.remove();},[section,keyboardOpen,selected]);
+  useEffect(()=>{if(!chatGptLink||!snapshot||saving||pullRefreshing||bankWorking||autoSharing)return;if(Date.now()-chatGptLink.received>10*60_000){setChatGptLink(null);return;}if(route.current.section!=='chatgpt-connection')navigate('chatgpt-connection');},[chatGptLink,snapshot,saving,pullRefreshing,bankWorking,autoSharing]);
   const [error,setError] = useState(''), [notice,setNotice] = useState(''),[lastError,setLastError]=useState(''),[warning,setWarning]=useState('');
   const closeFeedback=()=>{setError('');setNotice('');setWarning('')};
   useEffect(()=>{if(!notice)return;const t=setTimeout(()=>setNotice(''),toastTimeout('notice')!);return ()=>clearTimeout(t)},[notice]);
@@ -1131,7 +1146,7 @@ function Screen() {
       {section==='operations'&&shared&&<AccountCard title="Relevé" {...accountProps} renderPage={id=><History key={id} {...shared} rows={rows} prefs={prefs} scope={id}/>}/>}
       {section==='estimate'&&data&&budgetRows.length>0&&<AccountCard title="Estimer une dépense" rows={budgetRows} selected={estimateScope} sync={pageSync} onPick={chooseScope} renderPage={id=><ExpenseEstimator data={data} rows={budgetRows} day={day} accountId={id} saving={saving} goal={prefs.dailyGoalEuros} schedule={prefs.paydaySchedule} unit={id?accountRhythm(prefs,id):prefs.budgetRhythm} thresholds={prefs.weatherThresholds} operationRules={prefs.operationRules} projection={projection??undefined}/>}/>}
       {section==='menu'&&([['Mon budget',[['operations','Opérations','history'],['verification','Règles et vérifications','sync']]],['Outils',[['estimate','Estimer','abacus']]],['Organisation',[['budget-settings','Réglages du budget','wallet'],['weather-settings','Rythme et confort','calendar'],['connections','Connexions bancaires','bank'],['chatgpt-connection','Connexion ChatGPT','shield'],['settings','Paramètres','settings']]]] as [string,[NavSection,string,IconName][]][]).map(([title,items])=><Card key={title}><CardTitle>{title}</CardTitle>{items.map(([id,label,icon])=><ListRow key={id} accessibilityRole="button" onPress={()=>navigate(id)}><Icon name={icon}/><Text style={[s.label,{flex:1}]}>{label}</Text><Text>›</Text></ListRow>)}</Card>)}
-      {section==='chatgpt-connection'&&snapshot&&<ChatGptConnector snapshot={snapshot} saving={saving||pullRefreshing||bankWorking||autoSharing} shareRevision={shareRevision} publishRich={publishRichAccount} applyChange={applyRichChange} afterReceipt={triggerShare}/>}
+      {section==='chatgpt-connection'&&snapshot&&<ChatGptConnector snapshot={snapshot} saving={saving||pullRefreshing||bankWorking||autoSharing} shareRevision={shareRevision} publishRich={publishRichAccount} applyChange={applyRichChange} afterReceipt={triggerShare} appLink={chatGptLink?.link} consumeAppLink={link=>setChatGptLink(p=>p?.link===link?null:p)}/>}
       {section==='settings'&&<><DisplaySettings profile={profile} saving={saving} save={save}/><ReminderSettingsPanel snapshot={snapshot} saving={saving} configure={configureReminderSettings}/><Text style={[s.muted,{textAlign:'center'}]}>Alfred {Constants.nativeAppVersion??Constants.expoConfig?.version??''}</Text></>}
       {section==='plans'&&data&&<AccountCard title="Revenus et dépenses prévus" {...accountProps} renderPage={id=>{const filtered=rows.filter(r=>r.account.id===id);return <List><PlannedFlows key={id} data={data} rows={filtered} day={day} save={save} saving={saving} prefs={prefs}/><LegacyPlans data={data} rows={filtered} save={save} saving={saving}/></List>;}}/>}
       {section==='forecast'&&data&&projection&&total&&<AnalysisCycles data={data} day={day} prefs={prefs} projection={projection} portfolio={total} rows={checkingRows} save={save} saving={saving}/>}

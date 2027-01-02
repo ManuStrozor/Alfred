@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 import { build } from 'esbuild';
 import { readFile } from 'node:fs/promises';
+import { runInNewContext } from 'node:vm';
 import { deviceRequest } from '../device-auth.mjs';
 import { richSnapshot, previewChange, previewBatch } from '../../mobile/src/data/chatGptRich.ts';
 import { budgetPrefs } from '../../mobile/src/data/dailyBudget.ts';
@@ -74,6 +75,61 @@ test('real Workerd OAuth + phone approval + consolidated MCP + transferred relay
   const closed=await mf.getWorker('closed');assert.equal((await closed.fetch(base+'/mcp')).status,503);
   assert.equal((await closed.fetch(base+'/.well-known/oauth-authorization-server')).status,503);
   assert.equal((await worker.fetch('https://evil.example/mcp')).status,400);
+  // The Android verifier is public even without OAuth configuration; no auth/DB state is required.
+  const assets=await closed.fetch(base+'/.well-known/assetlinks.json');
+  assert.equal(assets.status,200);assert.match(assets.headers.get('content-type'),/^application\/json/);
+  const links=await assets.json();assert.deepEqual(links,[{relation:['delegate_permission/common.handle_all_urls'],target:{
+   namespace:'android_app',package_name:'fr.manu.alfred.banque',
+   sha256_cert_fingerprints:['3B:32:A7:DB:EF:E2:3A:9B:64:3C:F9:F5:F5:7D:DA:8C:D1:D1:84:1B:5E:9A:EB:16:64:FD:1B:96:B6:01:75:F2']
+  }}]);
+  const bankWorker=await readFile(new URL('../bank-worker/worker.mjs',root),'utf8');
+  assert.ok(bankWorker.includes(links[0].target.sha256_cert_fingerprints[0]));
+  assert.equal((await worker.fetch('https://evil.example/.well-known/assetlinks.json')).status,400);
+  const appPath='/app/chatgpt';
+  for(const path of ['/authorize','/continue','/connected','/continue.js']){
+   assert.equal((await fetch(appPath+path+'?code=synthetic')).status,400);
+   assert.equal((await fetch(appPath+path,{method:'POST'})).status,405);
+   const p=await fetch(appPath+path);assert.equal(p.status,200);
+   assert.match(p.headers.get('content-security-policy'),/default-src 'none'/);
+   assert.equal(p.headers.get('cache-control'),'no-store');
+   assert.equal(p.headers.get('set-cookie'),null);
+  }
+  const continuePage=await fetch(appPath+'/continue');
+  const continueHtml=await continuePage.text();
+  assert.match(continueHtml,/<form id="continue" method="post" action="\/authorize" hidden>/);
+  assert.match(continuePage.headers.get('content-security-policy'),/script-src 'self'/);
+  assert.equal(continuePage.headers.get('referrer-policy'),'strict-origin');
+  assert.match(continueHtml,/<script src="\/app\/chatgpt\/continue.js"><\/script>/);
+  const handoffScript=await(await fetch(appPath+'/continue.js')).text();
+  // Execute the actual served script against inert synthetic DOM/location objects.
+  // Never send real device credentials or simulate a provider other than Workerd.
+  function runHandoff(path,fragment,{open=null,failErase=false,query=''}={}){
+   const fields={phone_code:{value:''},handle:{value:''}},manual={textContent:''},events=[];
+   const form={elements:{namedItem:n=>fields[n]},hidden:true,submit(){events.push('submit');}};
+   const location={hash:fragment,pathname:path,search:query,assign(v){events.push(['assign',v]);}};
+   const document={getElementById:id=>({'open-alfred':open,continue:form,'manual-code':manual})[id]};
+   const history={replaceState(_state,_title,uri){events.push(['erase',uri]);if(failErase)throw Error('erasure failed');location.hash='';location.search='';}};
+   const execute=()=>runInNewContext(handoffScript,{location,document,history});
+   if(failErase)assert.throws(execute,/Retour impossible/);else execute();
+   return {events,fields,manual,form};
+  }
+  const syntheticFragment='#code='+'c'.repeat(22)+'&handle='+'h'.repeat(43);
+  const resumedForm=runHandoff(appPath+'/continue',syntheticFragment);
+  assert.deepEqual(resumedForm.events,[['erase',appPath+'/continue'],'submit']);
+  assert.equal(resumedForm.fields.phone_code.value,'c'.repeat(22));
+  assert.equal(resumedForm.fields.handle.value,'h'.repeat(43));
+  const manual=runHandoff(appPath+'/authorize',syntheticFragment);
+  assert.deepEqual(manual.events,[['erase',appPath+'/authorize']]);
+  assert.equal(manual.manual.textContent,'c'.repeat(22));assert.equal(manual.form.hidden,false);
+  for(const malformed of ['',syntheticFragment+'&code=x',syntheticFragment+'&next=https://evil.example',syntheticFragment.replace('c','%63'),syntheticFragment.slice(0,-1),syntheticFragment.replace('&handle=','&handle=x#')]){
+   const result=runHandoff(appPath+'/continue',malformed);
+   assert.deepEqual(result.events,[['erase',appPath+'/continue']]);
+   assert.equal(result.fields.phone_code.value,'');assert.equal(result.fields.handle.value,'');
+  }
+  assert.deepEqual(runHandoff(appPath+'/continue',syntheticFragment,{failErase:true}).events,[['erase',appPath+'/continue']]);
+  assert.deepEqual(runHandoff(appPath+'/continue',syntheticFragment,{query:'?x=1'}).events,[['erase',appPath+'/continue']]);
+  assert.deepEqual(runHandoff('/authorize','',{open:{href:base+appPath+'/authorize'+syntheticFragment}}).events,[['assign',base+appPath+'/authorize'+syntheticFragment]]);
+
   const unauth=await rpc('tools/list');assert.equal(unauth.status,401);const metadataURL=/resource_metadata="([^"]+)"/.exec(unauth.headers.get('WWW-Authenticate'))[1];
   assert.equal(metadataURL,base+'/.well-known/oauth-protected-resource/mcp');
   const meta=await(await fetch(new URL(metadataURL).pathname)).json();assert.equal(meta.resource,resource);
@@ -111,6 +167,7 @@ test('real Workerd OAuth + phone approval + consolidated MCP + transferred relay
    const html=await r.text(),handle=/name="handle" value="([^"]+)"/.exec(html)[1],code=/name="phone_code" value="([^"]+)"/.exec(html)[1];
    assert.ok(/^[A-Za-z0-9_-]{22}$/.test(code));
    const params={handle,phone_code:code,decision:'continue'};
+   assert.ok(!html.includes("/app/chatgpt/authorize"));assert.ok(!html.includes("Autre méthode"));
    return {r,params,code,jar,verifier};
   }
   async function approve(a,allowProposals=false,extra={}){
@@ -173,7 +230,7 @@ test('real Workerd OAuth + phone approval + consolidated MCP + transferred relay
   await staleKV.put(staleClientKey,JSON.stringify(validClientRecord));
   // Wrong host, resource and PKCE method cannot begin usable approval.
   for(const options of [{redirect_uri:'https://evil.example/return'},{resource:'https://evil.example/mcp'},{code_challenge_method:'plain'}])assert.notEqual((await begin('alfred:read',options)).r.status,200);
-  const pending=await begin();assert.equal((await form('/authorize',pending.params,pending.jar)).status,200);
+  const pending=await begin('alfred:read',{alfred_app:'1'});assert.equal((await form('/authorize',pending.params,pending.jar)).status,200);
   assert.equal((await deviceCall('authorization/approve','POST',{code:pending.code,allowProposals:false},random())).status,401);
   assert.equal((await deviceCall('authorization/inspect','POST',{code:pending.code},ownerDevice,{Origin:'https://evil.example'})).status,403);
   assert.equal((await deviceCall('authorization/approve','POST',{code:pending.code,allowProposals:true},ownerDevice)).status,409);
@@ -260,22 +317,44 @@ test('real Workerd OAuth + phone approval + consolidated MCP + transferred relay
   // The actual Sites adapter runs in a separate Workerd worker with a separate D1.
   // No mock OAuth token and no actual finance data: the approved grant reads the synthetic relay fixture above.
   async function linkSite(allowProposals){
-   const siteStart=await siteRequest('/alfred/start',{method:'POST',headers:{Origin:site,'content-type':'application/x-www-form-urlencoded'},body:''});
+   if(allowProposals){const entry=await siteRequest('/?app=1');assert.equal(entry.status,200);assert.match(await entry.text(),/name="app" value="1"/);assert.equal(await bridgeDb.prepare('SELECT * FROM alfred_bridge').first(),null);}
+   const siteStart=await siteRequest('/alfred/start',{method:'POST',headers:{Origin:site,'content-type':'application/x-www-form-urlencoded'},body:allowProposals?'app=1':''});
    assert.equal(siteStart.status,303,await siteStart.clone().text());
    const siteBrowser=siteStart.headers.get('set-cookie').split(';')[0];
    const siteAuthUrl=new URL(siteStart.headers.get('location'));assert.equal(siteAuthUrl.origin,base);assert.equal(siteAuthUrl.searchParams.get('redirect_uri'),siteCb);
+   assert.equal(siteAuthUrl.searchParams.get('alfred_app'),allowProposals?'1':null);
    const externalAuth=await fetch(siteAuthUrl.pathname+siteAuthUrl.search,{headers:{'CF-Connecting-IP':'198.51.100.10'}});assert.equal(externalAuth.status,200,await externalAuth.clone().text());
    const externalJar=cookieMap();externalJar.receive(externalAuth);
    const externalHtml=await externalAuth.text(),externalHandle=/name="handle" value="([^"]+)"/.exec(externalHtml)[1],externalCode=/name="phone_code" value="([^"]+)"/.exec(externalHtml)[1];
+   let formData={handle:externalHandle,phone_code:externalCode,decision:'continue'};
+   if(allowProposals){
+    const appLink=/href="([^"]+)"[^>]*>Ouvrir Alfred<\/a>/.exec(externalHtml)[1].replace(/&#38;/g,'&');
+    assert.equal(appLink,base+appPath+'/authorize#code='+externalCode+'&handle='+externalHandle);
+    assert.equal(new URL(appLink).search,'');assert.match(externalHtml,/<details><summary>Autre méthode<\/summary>/);
+    const appForm=runHandoff(appPath+'/continue',new URL(appLink).hash);
+    formData={handle:appForm.fields.handle.value,phone_code:appForm.fields.phone_code.value,decision:'continue'};
+   }else{assert.doesNotMatch(externalHtml,/Ouvrir Alfred|Autre méthode/);assert.match(externalHtml,/Continuer après approbation/);}
+   assert.equal(externalHtml.includes('id="open-alfred"'),allowProposals);
+   assert.equal(externalHtml.includes('<script src="/app/chatgpt/continue.js">'),allowProposals);
+   const post=(values,origin=base,cookie=externalJar.header)=>fetch('/authorize',{method:'POST',headers:{Origin:origin,'Content-Type':'application/x-www-form-urlencoded',Cookie:cookie,'CF-Connecting-IP':'198.51.100.10'},body:new URLSearchParams(values)});
+   // GET handoff is inert and Continue before an explicit phone decision cannot grant.
+   assert.equal((await fetch(appPath+'/continue')).status,200);
+   assert.equal((await post(formData)).status,200);
+   assert.equal((await db.prepare('SELECT decision FROM device_authorizations WHERE handle_hash=?').bind((await digest(externalHandle)).toString('hex')).first()).decision,0);
    const externalInfo=await(await deviceCall('authorization/inspect','POST',{code:externalCode},ownerDevice)).json();
    assert.equal(externalInfo.redirectUri,siteCb);
    assert.deepEqual(externalInfo.scope,['alfred:read','alfred:propose']);
    assert.equal((await deviceCall('authorization/approve','POST',{code:externalCode,allowProposals},ownerDevice)).status,200);
-   const externalRedirect=await fetch('/authorize',{method:'POST',headers:{Origin:base,'Content-Type':'application/x-www-form-urlencoded',Cookie:externalJar.header,'CF-Connecting-IP':'198.51.100.10'},body:new URLSearchParams({handle:externalHandle,phone_code:externalCode,decision:'continue'})});
+   assert.notEqual((await post(formData,'https://evil.example')).status,302);
+   assert.notEqual((await post(formData,base,'')).status,302);
+   assert.notEqual((await post({...formData,phone_code:'X'.repeat(22)})).status,302);
+   const externalRedirect=await post(formData);
    assert.equal(externalRedirect.status,302,await externalRedirect.clone().text());
+   assert.notEqual((await post(formData)).status,302);
    const siteReturn=new URL(externalRedirect.headers.get('location'));assert.equal(siteReturn.origin,site);assert.equal(siteReturn.searchParams.get('iss'),base);
    assert.equal((await siteRequest(siteReturn.pathname+siteReturn.search,{owner:'other-site-owner',headers:{cookie:siteBrowser}})).status,403);
-   const siteDone=await siteRequest(siteReturn.pathname+siteReturn.search,{headers:{cookie:siteBrowser}});assert.equal(siteDone.status,303,await siteDone.clone().text());
+   const siteDone=await siteRequest(siteReturn.pathname+siteReturn.search,{headers:{cookie:siteBrowser}});assert.equal(siteDone.status,allowProposals?200:303,await siteDone.clone().text());
+   if(allowProposals){const html=await siteDone.text();assert.match(html,/ChatGPT connecté/);assert.ok(html.includes(base+appPath+'/connected'));assert.match(html,/Revenir à Alfred/);assert.match(siteDone.headers.get('set-cookie'),/Max-Age=0/);}else assert.equal(siteDone.headers.get('location'),'/');
    assert.equal((await siteRequest(siteReturn.pathname+siteReturn.search,{headers:{cookie:siteBrowser}})).status,403);
    const bridgeStatus=await siteTool('tester_connexion_alfred');assert.equal(bridgeStatus.isError,false,JSON.stringify(bridgeStatus));assert.equal(JSON.parse(bridgeStatus.content[0].text).propositions,allowProposals);
   }
