@@ -15,7 +15,7 @@ function gridHarness(){
  const hooks={useState(initial){const i=cursor++;if(!(i in state))state[i]=initial;return [state[i],v=>{state[i]=typeof v==='function'?v(state[i]):v;}];},useRef(initial){const i=cursor++;if(!(i in state))state[i]={current:initial};return state[i];},useMemo:fn=>fn(),useCallback:fn=>fn,useWindowDimensions:()=>({width,height:830,fontScale})};
  const segment=source.slice(source.indexOf('const catalogKey='),source.indexOf('export type LocalAccess'));
  const compiled=ts.transpileModule(segment,{compilerOptions:{jsx:ts.JsxEmit.React,target:ts.ScriptTarget.ESNext,module:ts.ModuleKind.CommonJS}}).outputText;
- const scope={React,...hooks,...catalog,View:'View',FlatList:'FlatList',SearchField:'SearchField',EmptyState:'EmptyState',Pressable:'Pressable',Logo:'Logo'};
+ const scope={React,...hooks,...catalog,View:'View',FlatList:'FlatList',SearchField:'SearchField',EmptyState:'EmptyState',Pressable:'Pressable',Logo:'Logo',Text:'Text'};
  const Grid=new Function(...Object.keys(scope),compiled+';return BankCatalogGrid;')(...Object.values(scope));
  return {render(props){cursor=0;const node=Grid(props);node.props.ref.current={scrollToOffset:v=>commands.push(v)};return node;},commands,get count(){return itemsCreated;},dimensions(w,f){width=w;fontScale=f;}};
 }
@@ -36,4 +36,12 @@ test('fast search filters locally without a result cap, resets scroll and preser
  h.dimensions(250,2);list=h.render(props);assert.equal(list.props.numColumns,1);assert.equal(list.props.columnWrapperStyle,undefined);assert.equal(list.props.data.length,10);assert.equal(list.props.ListHeaderComponent.props.value,'BANQUE 099');
  list.props.ListHeaderComponent.props.set('inconnue');list=h.render(props);assert.equal(list.props.data.length,0);assert.equal(list.props.ListEmptyComponent.type,'EmptyState');
  list.props.ListHeaderComponent.props.set('');list=h.render(props);assert.equal(list.props.data.length,1000);assert.equal(h.count,0);
+});
+
+test('catalogue keeps full regional names without truncation or mini-cards, even with repeated or missing logos',()=>{
+ const h=gridHarness(),selected=[],same='https://enablebanking.com/brands/FR/Same/';
+ const banks=[{name:'Crédit Agricole Alpes Provence',logo:same},{name:'Crédit Agricole Atlantique Vendée',logo:same},{name:'Banque sans logo',logo:null}];
+ const list=h.render({banks,connections:[],disabled:false,onSelect:n=>selected.push(n)});
+ for(const [index,bank] of banks.entries()){const tile=list.props.renderItem({item:bank,index});const [logo,label]=tile.children;assert.equal(logo.props.value,bank.logo);assert.equal(label.type,'Text');assert.equal(label.children[0],bank.name);assert.equal(label.props.style.fontSize,10);assert.equal(label.props.numberOfLines,undefined);assert.equal(tile.props.style.backgroundColor,undefined);assert.equal(tile.props.style.borderRadius,undefined);assert.equal(tile.props.accessibilityLabel,bank.name);tile.props.onPress();}
+ assert.deepEqual(selected,banks.map(b=>b.name));assert.equal(h.count,3);
 });

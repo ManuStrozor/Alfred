@@ -113,9 +113,11 @@ async function banks(c){const v=await api(c,'/aspsps?country=FR&service=AIS&psu_
 // connections have their own bounded encrypted collection; old clients never see them.
 const maxBanks=12;
 const multi=arg=>arg.protocol===2;
+// The French AIS catalogue may reference a brand image hosted under another
+// country code. Keep the provider host/path boundary, not a FR-only asset rule.
 export function bankLogo(value){
  if(typeof value!=='string'||value.length>512)return null;
- try{const u=new URL(value);return u.protocol==='https:'&&u.hostname==='enablebanking.com'&&!u.username&&!u.password&&!u.port&&!u.search&&!u.hash&&/^\/brands\/FR\/[^/]+\/$/.test(u.pathname)&&!/%(?:2f|5c|00|0a|0d)/i.test(u.pathname)?u.href:null;}catch{return null;}
+ try{const u=new URL(value);return u.protocol==='https:'&&u.hostname==='enablebanking.com'&&!u.username&&!u.password&&!u.port&&!u.search&&!u.hash&&/^\/brands\/[A-Z]{2}\/[^/]+\/$/.test(u.pathname)&&!/%(?:2f|5c|00|0a|0d)/i.test(u.pathname)?u.href:null;}catch{return null;}
 }
 async function sessions(c){
  const primary=await load(c,'session'),extra=await load(c,'extra_sessions')||[];

@@ -1,9 +1,10 @@
-/** Only brand logo URLs already supplied by Enable Banking; no guessing from
+/** Only brand logo URLs already supplied by Enable Banking, regardless of
+ * the brand asset country (which may differ from the institution country); no guessing from
  * account names, no identifiers or balances in cache. */
 export type BankBrands=Record<string,string>;
 export function logoURL(v?:unknown){
- if(typeof v!=='string'||v.length>300)return null;
- try{const u=new URL(v);return u.protocol==='https:'&&u.hostname==='enablebanking.com'&&!u.port&&!u.username&&!u.password&&!u.search&&!u.hash&&/^\/brands\/FR\/[^/]+\/$/.test(u.pathname)&&!/%(?:2f|5c|00|0a|0d)/i.test(u.pathname)?u.href:null;}catch{return null;}
+ if(typeof v!=='string'||v.length>512)return null;
+ try{const u=new URL(v);return u.protocol==='https:'&&u.hostname==='enablebanking.com'&&!u.port&&!u.username&&!u.password&&!u.search&&!u.hash&&/^\/brands\/[A-Z]{2}\/[^/]+\/$/.test(u.pathname)&&!/%(?:2f|5c|00|0a|0d)/i.test(u.pathname)?u.href:null;}catch{return null;}
 }
 /** Ask the provider for a bounded, aspect-preserving thumbnail, rather than
  * transferring its potentially multi-megapixel original. Buckets keep cache

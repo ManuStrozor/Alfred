@@ -21,8 +21,8 @@ type Connection={institution:string;logo?:string|null;status:'active'|'expired';
 type Pending={institution:string;ready:boolean;returnId?:string;unknown?:boolean};
 const parisToday=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Paris'}).format(new Date());
 const button=(name:string,run:()=>void,disabled=false,selected?:boolean)=><Button key={name} label={name} accessibilityLabel={name==='+'?'Ajouter une banque':name==='↻'?'Synchroniser toutes les banques':name} onPress={run} disabled={disabled} selected={selected} secondary={name!=='Déconnecter'} destructive={name==='Déconnecter'}/>;
-const Logo=memo(function Logo({name,value,size=36,identify=false}:{name:string;value?:string|null;size?:number;identify?:boolean}){
- return <BankBrandLogo value={value} size={size} borderRadius={9} fallbackBackground="#363655" flexibleFallback={identify} fallback={<Text style={{fontWeight:'700',...(identify?{fontSize:12,textAlign:'center',paddingHorizontal:4,paddingVertical:5}:{color:'#c7d2fe'})}}>{identify?name:name.slice(0,2).toUpperCase()}</Text>}/>;
+const Logo=memo(function Logo({name,value,size=36}:{name:string;value?:string|null;size?:number}){
+ return <BankBrandLogo value={value} size={size} borderRadius={9} fallbackBackground="#363655" fallback={<Text style={{fontWeight:'700',color:'#c7d2fe'}}>{name.slice(0,2).toUpperCase()}</Text>}/>;
 });
 /** The shared panel owns dismissal; this single native FlatList owns scrolling.
  * It virtualizes rows (numColumns), not the provider results. Only mounted
@@ -35,7 +35,7 @@ function BankCatalogGrid({banks,connections,disabled,onSelect}:{banks:readonly B
  const layout=useMemo(()=>bankGridLayout(measured?Math.min(measured,sheetWidth):sheetWidth,fontScale),[measured,sheetWidth,fontScale]);
  const results=useMemo(()=>availableCatalogBanks(banks,connections,query),[banks,connections,query]);
  const setQuery=useCallback((value:string)=>{search(value);list.current?.scrollToOffset({offset:0,animated:false});},[]);
- const renderBank=useCallback<ListRenderItem<Bank>>(({item:bank})=><Pressable accessibilityRole="button" accessibilityLabel={bank.name} accessibilityState={{disabled}} disabled={disabled} onPress={()=>onSelect(bank.name)} style={{width:layout.tileWidth,minHeight:layout.tileHeight,padding:8,borderRadius:12,backgroundColor:'#20202f',alignItems:'center',justifyContent:'center',opacity:disabled?.45:1}}><Logo name={bank.name} value={bank.logo} size={layout.logoSize} identify/></Pressable>,[disabled,onSelect,layout]);
+ const renderBank=useCallback<ListRenderItem<Bank>>(({item:bank})=><Pressable accessibilityRole="button" accessibilityLabel={bank.name} accessibilityState={{disabled}} disabled={disabled} onPress={()=>onSelect(bank.name)} style={{width:layout.tileWidth,minHeight:layout.tileHeight,paddingVertical:8,paddingHorizontal:2,gap:5,alignItems:'center',justifyContent:'flex-start',opacity:disabled?.45:1}}><Logo name={bank.name} value={bank.logo} size={layout.logoSize}/><Text accessible={false} style={{fontSize:10,lineHeight:12,textAlign:'center',alignSelf:'stretch'}}>{bank.name}</Text></Pressable>,[disabled,onSelect,layout]);
  // The search input stays the first scrollable item, as in the original
  // sheet. A column-count change remounts FlatList (React Native requirement),
  // not this owner, so the query survives rotation and larger text settings.

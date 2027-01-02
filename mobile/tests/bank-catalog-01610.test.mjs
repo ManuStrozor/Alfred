@@ -24,7 +24,7 @@ test('four-column geometry on standard phones and accessible adaptive targets',(
   assert.ok(columns*tileWidth+(columns-1)*BANK_GRID_GAP<=width);assert.ok(logoSize<=tileWidth-16);
  }
 });
-test('live Android picker uses the complete grid, standard sheet and exact bank action with accessible logo-only tiles',()=>{
+test('live Android picker uses the complete grid, standard sheet and exact bank action with accessible logo and full name',()=>{
  const panel=readFileSync(new URL('../LiveBankPanel.tsx',import.meta.url),'utf8');
  const sheet=panel.slice(panel.indexOf('<BottomSheet title="Ajouter une banque"'),panel.indexOf('{connections.map(b=>'));
  const grid=panel.slice(panel.indexOf('function BankCatalogGrid'),panel.indexOf('export type LocalAccess'));
@@ -32,11 +32,11 @@ test('live Android picker uses the complete grid, standard sheet and exact bank 
  assert.match(grid,/SearchField label="Rechercher une banque" value=\{query\} set=\{setQuery\}/);
  assert.match(sheet,/close=\{\(\)=>\{setCatalog\(false\)\}\} dismissible=\{!disabled\} ownScroll/);
  assert.match(sheet,/BankCatalogGrid banks=\{banks\} connections=\{connections\} disabled=\{disabled\} onSelect=\{name=>run\(\(\)=>begin\(name\)\)\}/);
- assert.doesNotMatch(sheet+grid,/\.slice\(|<Text\s|<Text>/);
+ assert.doesNotMatch(sheet+grid,/\.slice\(/);
  assert.match(grid,/<FlatList<Bank>/);assert.match(grid,/numColumns=\{layout.columns\}/);assert.match(grid,/data=\{results\}/);assert.match(grid,/availableCatalogBanks\(banks,connections,query\)/);assert.doesNotMatch(grid,/banks\.map\(/);
  assert.match(grid,/accessibilityRole="button" accessibilityLabel=\{bank.name\} accessibilityState=\{\{disabled\}\}/);
  assert.match(grid,/onPress=\{\(\)=>onSelect\(bank.name\)\}/);
- assert.match(grid,/<Logo name=\{bank.name\} value=\{bank.logo\} size=\{layout.logoSize\} identify\/>/);
- assert.match(logo,/<BankBrandLogo value=\{value\} size=\{size\}/);assert.match(logo,/identify\?name:name.slice\(0,2\)/);const common=readFileSync(new URL('../src/design/BankLogo.tsx',import.meta.url),'utf8');assert.match(common,/bankLogoThumbnail\(value,imageSize,PixelRatio.get\(\)\)/);assert.match(common,/resizeMethod="resize" fadeDuration=\{0\}/);
+ assert.match(grid,/<Logo name=\{bank.name\} value=\{bank.logo\} size=\{layout.logoSize\}\/>/);
+ assert.match(logo,/<BankBrandLogo value=\{value\} size=\{size\}/);assert.match(logo,/name.slice\(0,2\)/);const common=readFileSync(new URL('../src/design/BankLogo.tsx',import.meta.url),'utf8');assert.match(common,/bankLogoThumbnail\(value,imageSize,PixelRatio.get\(\)\)/);assert.match(common,/resizeMethod="resize" fadeDuration=\{0\}/);
  assert.match(panel,/<Card title="Connexions bancaires">/);
 });
