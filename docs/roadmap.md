@@ -22,7 +22,12 @@ Maintenir une intégration responsable, tests synthétiques et contre-vérificat
 
 ## Pistes non validées
 
-- Pistes d'audit non validées : filtre « Non classées », aperçu d'impact d'une pochette, meilleure présentation du classement automatique. La limitation de données Trade Republic est documentée par Enable Banking ; ne pas inventer d'opération ou de libellé et ne pas changer son import sans nouvelle preuve.
+- Lot Android 0.16.15 proposé, aperçus soumis, en attente de Go :
+  - Filtres du relevé : « À classer » (dépenses sans affectation budgétaire effective, totale ou partielle) et « Sans catégorie », indépendamment des autres filtres. Réutiliser les règles du calcul budgétaire, sans compter les opérations internes, ignorées ou le salaire comme dépenses à classer.
+  - Règles automatiques : distinguer classement et rapprochement bancaire, expliciter la condition existante et rendre accessibles les opérations correspondantes, sans application rétroactive implicite.
+  - Pochettes : aperçu du reste disponible avant/après enregistrement, calculé localement à partir des mêmes règles que le budget, sans écriture ni mouvement bancaire ; absence d'estimation si le formulaire ne permet pas un calcul fiable.
+  - Bank, MCP et passerelle hors périmètre. Aucun développement avant validation des aperçus et Go.
+- La limitation de données Trade Republic est documentée par Enable Banking ; ne pas inventer d'opération ou de libellé et ne pas changer son import sans nouvelle preuve.
 - Préparation de toute modification visuelle selon la [procédure de livraison](livraison.md#critères-avant-livraison) : maquette à valider avant implémentation. Corrections non visuelles regroupées, Go global et autorisations de livraison distinctes conservés.
 
 ## Automatisations ultérieures (non Go)
