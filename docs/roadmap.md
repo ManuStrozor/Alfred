@@ -20,6 +20,10 @@ Maintenir une intégration responsable, tests synthétiques et contre-vérificat
 
 - Parcours visuel validé : démarrage dans Alfred, transfert HTTPS vérifié vers le téléphone, validation explicite, finalisation OAuth dans le navigateur d’origine, retour et vérification réelle. Code manuel en secours ; aucune architecture multi-utilisateur ni nouveau service. Retour 0.16.9 : rendre la finalisation robuste après retour au premier plan, bouton explicite si le navigateur bloque le retour automatique. Déploiements Site et signature Android séparément autorisés ; autres Workers inchangés.
 
+## Lot Android 0.16.16 — proposé (non Go)
+
+- Icônes : remplacer le bouclier de « Connexion ChatGPT » dans le menu (proposition : bulle de conversation avec étincelles, style commun) et la cloche de la barre d'état Android (proposition : silhouette monochrome du logo Alfred, fond transparent, lisible à petite taille et teintée par le système). Aperçu soumis à validation ; aucune modification du comportement des rappels ni des services.
+
 ## Pistes non validées
 
 - La limitation de données Trade Republic est documentée par Enable Banking ; ne pas inventer d'opération ou de libellé et ne pas changer son import sans nouvelle preuve.
